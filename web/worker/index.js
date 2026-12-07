@@ -841,35 +841,70 @@ function renderSpecimenHtml({
     specimen.location?.buurtName,
   ].filter(Boolean);
 
+  const neighborhoodText =
+    neighborhoodParts.length > 0 ? neighborhoodParts.join(" / ") : "Outside Amsterdam";
+  const hasCoords =
+    typeof specimen.location?.latitude === "number" &&
+    typeof specimen.location?.longitude === "number";
+  const rawColorHex = specimen.ml?.dominantColorHex;
+  const validColorHex =
+    typeof rawColorHex === "string" && /^#[0-9a-fA-F]{6}$/.test(rawColorHex)
+      ? rawColorHex
+      : null;
+
+  const filterLinkClass =
+    "underline underline-offset-2 decoration-[var(--line-hairline)] hover:decoration-[var(--ink-primary)]";
+
+  const neighborhoodHtml = hasCoords
+    ? `${escapeHtml(neighborhoodText)} <a href="/map?plate=${escapeHtml(key)}" class="ml-2 ${filterLinkClass}">Map</a>`
+    : escapeHtml(neighborhoodText);
+
+  const brandHtml = specimen.taxonomy?.bikeBrand
+    ? `<a href="/?brand=${escapeHtml(encodeURIComponent(specimen.taxonomy.bikeBrand))}" class="${filterLinkClass}">${escapeHtml(brandLabel)}</a>`
+    : escapeHtml(brandLabel);
+
+  const originHtml = specimen.taxonomy?.bagOrigin
+    ? `<a href="/?origin=${escapeHtml(encodeURIComponent(specimen.taxonomy.bagOrigin))}" class="${filterLinkClass}">${escapeHtml(originLabel)}</a>`
+    : escapeHtml(originLabel);
+
+  const colorTextHtml = specimen.taxonomy?.bagColor
+    ? `<a href="/?color=${escapeHtml(encodeURIComponent(specimen.taxonomy.bagColor))}" class="${filterLinkClass}">${escapeHtml(bagColorLabel)}</a>`
+    : `<span>${escapeHtml(bagColorLabel)}</span>`;
+  const colorSwatchHtml = validColorHex
+    ? `<span aria-hidden="true" class="inline-block h-2 w-2 rounded-full border border-[var(--line-hairline)]" style="background-color:${escapeHtml(validColorHex)}"></span>`
+    : "";
+  const bagColorHtml = `<span class="inline-flex items-center justify-end gap-1.5">${colorSwatchHtml}${colorTextHtml}</span>`;
+
   const rows = [
-    ["Captured", capturedDay],
-    [
-      "Neighborhood",
-      neighborhoodParts.length > 0 ? neighborhoodParts.join(" / ") : "Outside Amsterdam",
-    ],
-    ["Bike brand", brandLabel],
-    ["Bag origin", originLabel],
-    ["Bag type", bagTypeLabel],
-    ["Bag color", bagColorLabel],
-    ["Integrity", integrityLabel],
+    ["Captured", escapeHtml(capturedDay)],
+    ["Neighborhood", neighborhoodHtml],
+    ["Bike brand", brandHtml],
+    ["Bag origin", originHtml],
+    ["Bag type", escapeHtml(bagTypeLabel)],
+    ["Bag color", bagColorHtml],
+    ["Integrity", escapeHtml(integrityLabel)],
     ...(Array.isArray(specimen.ml?.ocrTokens) && specimen.ml.ocrTokens.length > 0
-      ? [["Detected text", specimen.ml.ocrTokens.slice(0, 6).join(", ")]]
+      ? [["Detected text", escapeHtml(specimen.ml.ocrTokens.slice(0, 6).join(", "))]]
       : []),
-    ["Camera profile", cameraProfileLabel],
-    ["Camera", specimen.camera?.cameraModel || "Unknown"],
-    ["Lens", specimen.camera?.lensModel || "Unknown"],
+    ["Camera profile", escapeHtml(cameraProfileLabel)],
+    ["Camera", escapeHtml(specimen.camera?.cameraModel || "Unknown")],
+    ["Lens", escapeHtml(specimen.camera?.lensModel || "Unknown")],
     [
       "Focal length",
-      specimen.camera?.focalLength35mm
-        ? `${specimen.camera.focalLength35mm}mm (35mm eq)`
-        : "Unknown",
+      escapeHtml(
+        specimen.camera?.focalLength35mm
+          ? `${specimen.camera.focalLength35mm}mm (35mm eq)`
+          : "Unknown"
+      ),
     ],
-    ["Aspect ratio", String(specimen.framing?.aspectRatio || "4:5")],
+    ["Aspect ratio", escapeHtml(String(specimen.framing?.aspectRatio || "4:5"))],
     [
       "Optical long edge",
-      `${specimen.framing?.effectiveLongEdgePx || 0} px${specimen.framing?.belowResolutionFloor ? " (below print floor)" : ""}`,
+      escapeHtml(
+        `${specimen.framing?.effectiveLongEdgePx || 0} px${specimen.framing?.belowResolutionFloor ? " (below print floor)" : ""}`
+      ),
     ],
-    ["Source captures", String(specimen.captureCount || 1)],
+    ["Source captures", escapeHtml(String(specimen.captureCount || 1))],
   ];
 
   const jsonLd = JSON.stringify({
@@ -897,10 +932,10 @@ function renderSpecimenHtml({
 
   const rowsHtml = rows
     .map(
-      ([label, value]) =>
+      ([label, valueHtml]) =>
         `<div class="flex items-baseline justify-between gap-4 py-2">\n` +
         `  <dt class="text-[var(--ink-muted)]">${escapeHtml(label)}</dt>\n` +
-        `  <dd class="mono-meta text-right text-[var(--ink-primary)]">${escapeHtml(value)}</dd>\n` +
+        `  <dd class="mono-meta text-right text-[var(--ink-primary)]">${valueHtml}</dd>\n` +
         `</div>`
     )
     .join("\n            ");
@@ -912,26 +947,42 @@ function renderSpecimenHtml({
       `</div>`
     : "";
 
-  const prevHtml = prev
-    ? `<a href="/specimen/${escapeHtml(publicSpecimenKey(prev))}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Previous</a>`
+  const prevUrl = prev ? `/specimen/${publicSpecimenKey(prev)}` : null;
+  const nextUrl = next ? `/specimen/${publicSpecimenKey(next)}` : null;
+
+  const prevHtml = prevUrl
+    ? `<a href="${escapeHtml(prevUrl)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Previous</a>`
     : "<span></span>";
 
-  const nextHtml = next
-    ? `<a href="/specimen/${escapeHtml(publicSpecimenKey(next))}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Next</a>`
+  const nextHtml = nextUrl
+    ? `<a href="${escapeHtml(nextUrl)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Next</a>`
     : "<span></span>";
 
   const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
+  const pageTitle = `${shortPlace} (${capturedDay}) | Dry`;
   const description = `${altText}.`;
+  const canonicalUrl = `${origin}/specimen/${key}`;
+  const ogImageUrl = `${origin}${img1600}`;
   const subtitleText = taxonomySubtitle ? `${capturedDay} · ${taxonomySubtitle}` : capturedDay;
+  const navScript = `<script>(function(){var p=${JSON.stringify(prevUrl).replace(/</g, "\\u003c")},n=${JSON.stringify(nextUrl).replace(/</g, "\\u003c")};document.addEventListener("keydown",function(e){if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;var t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;if(e.key==="ArrowLeft"&&p){location.href=p;}else if(e.key==="ArrowRight"&&n){location.href=n;}});})();</script>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${escapeHtml(shortPlace)} (${escapeHtml(capturedDay)}) | Dry</title>
+    <title>${escapeHtml(pageTitle)}</title>
     <meta name="description" content="${escapeHtml(description)}">
-    <link rel="canonical" href="${escapeHtml(origin)}/specimen/${escapeHtml(key)}">
+    <meta property="og:type" content="article">
+    <meta property="og:title" content="${escapeHtml(pageTitle)}">
+    <meta property="og:description" content="${escapeHtml(description)}">
+    <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+    <meta property="og:image" content="${escapeHtml(ogImageUrl)}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${escapeHtml(pageTitle)}">
+    <meta name="twitter:description" content="${escapeHtml(description)}">
+    <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
+    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
     <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
     ${stylesheetLinks}
   </head>
@@ -994,6 +1045,7 @@ function renderSpecimenHtml({
         </div>
       </div>
     </footer>
+    ${navScript}
   </body>
 </html>
 `;

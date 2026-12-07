@@ -1,10 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 
 export function SiteHeader() {
   const { bundle } = useLiveArchive();
+  const pathname = usePathname() || "/";
+
+  const navLinkClass = (active: boolean) =>
+    active
+      ? "font-medium text-[var(--ink-primary)]"
+      : "transition-colors hover:text-[var(--ink-primary)]";
 
   return (
     <header className="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
@@ -25,22 +32,13 @@ export function SiteHeader() {
           aria-label="Primary"
           className="flex items-center gap-6 text-sm text-[var(--ink-muted)]"
         >
-          <Link
-            href="/"
-            className="transition-colors hover:text-[var(--ink-primary)]"
-          >
+          <Link href="/" className={navLinkClass(pathname === "/")}>
             Archive
           </Link>
-          <Link
-            href="/map"
-            className="transition-colors hover:text-[var(--ink-primary)]"
-          >
+          <Link href="/map" className={navLinkClass(pathname === "/map")}>
             Map
           </Link>
-          <Link
-            href="/about"
-            className="transition-colors hover:text-[var(--ink-primary)]"
-          >
+          <Link href="/about" className={navLinkClass(pathname === "/about")}>
             About
           </Link>
         </nav>

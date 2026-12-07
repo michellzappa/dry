@@ -246,6 +246,7 @@ public struct ExportSheet: View {
         defer { isExporting = false }
 
         let destURL = URL(fileURLWithPath: outputFolderPath, isDirectory: true)
+        let mlContext = service.makeWebPlateMLContext(specimens: specimens)
 
         do {
             if target == .web {
@@ -258,7 +259,8 @@ public struct ExportSheet: View {
                     destinationDirectory: destURL,
                     gpsPolicy: gpsPolicy,
                     resolutionFloorPx: service.resolutionFloorPx,
-                    allowNetworkDownload: service.allowNetworkDownload
+                    allowNetworkDownload: service.allowNetworkDownload,
+                    mlContext: mlContext
                 ) { progress in
                     progressCompleted = progress.completed
                     progressTotal = progress.total
@@ -283,7 +285,8 @@ public struct ExportSheet: View {
                     destinationDirectory: destURL,
                     trimShortEdgeMm: printTrimShortEdgeMm,
                     resolutionFloorPx: service.resolutionFloorPx,
-                    allowNetworkDownload: service.allowNetworkDownload
+                    allowNetworkDownload: service.allowNetworkDownload,
+                    mlContext: mlContext
                 ) { progress in
                     progressCompleted = progress.completed
                     progressTotal = progress.total

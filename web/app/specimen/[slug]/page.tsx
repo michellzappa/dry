@@ -51,10 +51,27 @@ export async function generateMetadata({
 
   const place = formatNeighborhood(specimen);
   const capturedDay = specimen.capturedAt.slice(0, 10);
+  const title = `${place} (${capturedDay}) | Dry`;
+  const description = `${formatSpecimenAlt(specimen, taxonomy)}.`;
+  const imageUrl = mediaUrlFor(specimen.images.w1600);
+  const publicKey = publicSpecimenKey(specimen);
 
   return {
-    title: `${place} (${capturedDay}) | Dry`,
-    description: `${formatSpecimenAlt(specimen, taxonomy)}.`,
+    title,
+    description,
+    openGraph: {
+      type: "article",
+      title,
+      description,
+      url: `/specimen/${publicKey}`,
+      images: [{ url: imageUrl }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [imageUrl],
+    },
   };
 }
 
@@ -143,39 +160,110 @@ export default async function SpecimenPage({
     taxonomy.cameraProfile
   );
 
-  const rows: Array<[string, string]> = [
-    ["Captured", specimen.capturedAt.slice(0, 10)],
-    [
-      "Neighborhood",
-      neighborhoodParts.length > 0
-        ? neighborhoodParts.join(" / ")
-        : "Outside Amsterdam",
-    ],
-    ["Bike brand", brand],
-    ["Bag origin", origin],
-    ["Bag type", bagType],
-    ["Bag color", bagColor],
-    ["Integrity", integrity],
+  const rawColorHex = specimen.ml?.dominantColorHex;
+  const validColorHex =
+    rawColorHex && /^#[0-9a-fA-F]{6}$/.test(rawColorHex) ? rawColorHex : null;
+  const hasCoords =
+    typeof specimen.location.latitude === "number" &&
+    typeof specimen.location.longitude === "number";
+  const neighborhoodText =
+    neighborhoodParts.length > 0
+      ? neighborhoodParts.join(" / ")
+      : "Outside Amsterdam";
+
+  const filterLinkClass =
+    "underline underline-offset-2 decoration-[var(--line-hairline)] hover:decoration-[var(--ink-primary)]";
+
+  const rows: Array<{ label: string; content: React.ReactNode }> = [
+    { label: "Captured", content: specimen.capturedAt.slice(0, 10) },
+    {
+      label: "Neighborhood",
+      content: (
+        <>
+          <span>{neighborhoodText}</span>
+          {hasCoords && (
+            <Link href={`/map?plate=${publicKey}`} className={`ml-2 ${filterLinkClass}`}>
+              Map
+            </Link>
+          )}
+        </>
+      ),
+    },
+    {
+      label: "Bike brand",
+      content: specimen.taxonomy.bikeBrand ? (
+        <Link
+          href={`/?brand=${encodeURIComponent(specimen.taxonomy.bikeBrand)}`}
+          className={filterLinkClass}
+        >
+          {brand}
+        </Link>
+      ) : (
+        brand
+      ),
+    },
+    {
+      label: "Bag origin",
+      content: specimen.taxonomy.bagOrigin ? (
+        <Link
+          href={`/?origin=${encodeURIComponent(specimen.taxonomy.bagOrigin)}`}
+          className={filterLinkClass}
+        >
+          {origin}
+        </Link>
+      ) : (
+        origin
+      ),
+    },
+    { label: "Bag type", content: bagType },
+    {
+      label: "Bag color",
+      content: (
+        <span className="inline-flex items-center justify-end gap-1.5">
+          {validColorHex && (
+            <span
+              aria-hidden="true"
+              className="inline-block h-2 w-2 rounded-full border border-[var(--line-hairline)]"
+              style={{ backgroundColor: validColorHex }}
+            />
+          )}
+          {specimen.taxonomy.bagColor ? (
+            <Link
+              href={`/?color=${encodeURIComponent(specimen.taxonomy.bagColor)}`}
+              className={filterLinkClass}
+            >
+              {bagColor}
+            </Link>
+          ) : (
+            <span>{bagColor}</span>
+          )}
+        </span>
+      ),
+    },
+    { label: "Integrity", content: integrity },
     ...(specimen.ml?.ocrTokens && specimen.ml.ocrTokens.length > 0
-      ? ([
-          ["Detected text", specimen.ml.ocrTokens.slice(0, 6).join(", ")],
-        ] as Array<[string, string]>)
+      ? [
+          {
+            label: "Detected text",
+            content: specimen.ml.ocrTokens.slice(0, 6).join(", "),
+          },
+        ]
       : []),
-    ["Camera profile", cameraProfile],
-    ["Camera", specimen.camera.cameraModel || "Unknown"],
-    ["Lens", specimen.camera.lensModel || "Unknown"],
-    [
-      "Focal length",
-      specimen.camera.focalLength35mm
+    { label: "Camera profile", content: cameraProfile },
+    { label: "Camera", content: specimen.camera.cameraModel || "Unknown" },
+    { label: "Lens", content: specimen.camera.lensModel || "Unknown" },
+    {
+      label: "Focal length",
+      content: specimen.camera.focalLength35mm
         ? `${specimen.camera.focalLength35mm}mm (35mm eq)`
         : "Unknown",
-    ],
-    ["Aspect ratio", specimen.framing.aspectRatio],
-    [
-      "Optical long edge",
-      `${specimen.framing.effectiveLongEdgePx} px${specimen.framing.belowResolutionFloor ? " (below print floor)" : ""}`,
-    ],
-    ["Source captures", String(specimen.captureCount)],
+    },
+    { label: "Aspect ratio", content: specimen.framing.aspectRatio },
+    {
+      label: "Optical long edge",
+      content: `${specimen.framing.effectiveLongEdgePx} px${specimen.framing.belowResolutionFloor ? " (below print floor)" : ""}`,
+    },
+    { label: "Source captures", content: String(specimen.captureCount) },
   ];
 
   const jsonLd = {
@@ -247,14 +335,14 @@ export default async function SpecimenPage({
           </div>
 
           <dl className="divide-y divide-[var(--line-hairline)] border-y border-[var(--line-hairline)] text-xs">
-            {rows.map(([label, value]) => (
+            {rows.map((row) => (
               <div
-                key={label}
+                key={row.label}
                 className="flex items-baseline justify-between gap-4 py-2"
               >
-                <dt className="text-[var(--ink-muted)]">{label}</dt>
+                <dt className="text-[var(--ink-muted)]">{row.label}</dt>
                 <dd className="mono-meta text-right text-[var(--ink-primary)]">
-                  {value}
+                  {row.content}
                 </dd>
               </div>
             ))}

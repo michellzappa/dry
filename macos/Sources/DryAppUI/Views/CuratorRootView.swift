@@ -54,6 +54,9 @@ public struct CuratorRootView: View {
                 service = created
                 if created.isAuthorized {
                     await created.syncAlbum(retryPendingExif: false)
+                    if !created.isScanningBagML {
+                        created.scanAllForBagML(publishOnCompletion: true)
+                    }
                 }
                 created.scheduleLivePublish()
             }
@@ -126,6 +129,21 @@ public struct CuratorRootView: View {
                     .fixedSize()
 
                 liveStatusMenu(service: service)
+
+                if service.isScanningBagML {
+                    Button {
+                        showBagMLSheet = true
+                    } label: {
+                        Text(verbatim: "ML \(service.bagMLProgressCompleted)/\(max(service.bagMLProgressTotal, 1))")
+                            .font(.caption.monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .help("Scanning photos with Apple Vision on-device")
+                }
 
                 Button {
                     showBagMLSheet = true

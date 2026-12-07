@@ -8,9 +8,11 @@ import type { TaxonomyCatalog } from "@/lib/schema";
 function BreakdownCard({
   title,
   entries,
+  filterParam,
 }: {
   title: string;
   entries: CountEntry[];
+  filterParam?: "origin" | "brand" | "color" | "camera";
 }) {
   const maxCount = entries.length > 0 ? Math.max(...entries.map((e) => e.count), 1) : 1;
 
@@ -23,8 +25,8 @@ function BreakdownCard({
         <dl className="mt-3 space-y-2.5 text-xs">
           {entries.slice(0, 12).map((entry) => {
             const pct = Math.max(Math.round((entry.count / maxCount) * 100), 3);
-            return (
-              <div key={entry.key} className="space-y-1">
+            const rowInner = (
+              <>
                 <div className="flex items-center justify-between">
                   <dt className="truncate">{entry.label}</dt>
                   <dd className="mono-meta text-[var(--ink-muted)]">
@@ -37,6 +39,19 @@ function BreakdownCard({
                     style={{ width: `${pct}%` }}
                   />
                 </div>
+              </>
+            );
+            return filterParam ? (
+              <a
+                key={entry.key}
+                href={`/?${filterParam}=${encodeURIComponent(entry.key)}`}
+                className="-mx-1 block space-y-1 rounded px-1 py-0.5 transition-colors hover:bg-[var(--bg-paper)]"
+              >
+                {rowInner}
+              </a>
+            ) : (
+              <div key={entry.key} className="space-y-1">
+                {rowInner}
               </div>
             );
           })}
@@ -87,11 +102,11 @@ export function AboutStatsClient({
       </section>
 
       <section className="grid gap-4 md:grid-cols-2">
-        <BreakdownCard title="Bag origins" entries={stats.byBagOrigin} />
-        <BreakdownCard title="Bike brands" entries={stats.byBikeBrand} />
-        <BreakdownCard title="Bag colors" entries={stats.byBagColor} />
+        <BreakdownCard title="Bag origins" entries={stats.byBagOrigin} filterParam="origin" />
+        <BreakdownCard title="Bike brands" entries={stats.byBikeBrand} filterParam="brand" />
+        <BreakdownCard title="Bag colors" entries={stats.byBagColor} filterParam="color" />
         <BreakdownCard title="Districts" entries={stats.byWijk} />
-        <BreakdownCard title="Cameras" entries={stats.byCameraProfile} />
+        <BreakdownCard title="Cameras" entries={stats.byCameraProfile} filterParam="camera" />
       </section>
     </div>
   );

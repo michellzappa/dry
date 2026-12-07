@@ -50,13 +50,16 @@ public final class WebBundleExporter {
         gpsPolicy: GPSPolicy,
         resolutionFloorPx: Int,
         allowNetworkDownload: Bool,
+        mlContext: WebPlateMLContext? = nil,
         onProgress: @MainActor (ExportProgress) -> Void
     ) async throws -> WebExportResult {
         let built = WebPlateBuilder.buildJobs(
             specimens: specimens,
             geoResolver: geoResolver,
             gpsPolicy: gpsPolicy,
-            resolutionFloorPx: resolutionFloorPx
+            resolutionFloorPx: resolutionFloorPx,
+            includeAuto: true,
+            mlContext: mlContext
         )
         let jobs = built.jobs
         var skippedMissing = built.skippedMissingCount
@@ -65,7 +68,9 @@ public final class WebBundleExporter {
         try FileManager.default.createDirectory(at: imagesRoot, withIntermediateDirectories: true)
 
         var exportedSpecimens: [BundleSpecimen] = []
+        var exportedJobs: [WebPlateJob] = []
         exportedSpecimens.reserveCapacity(jobs.count)
+        exportedJobs.reserveCapacity(jobs.count)
         var belowFloorCount = 0
 
         for (index, job) in jobs.enumerated() {
@@ -99,6 +104,7 @@ public final class WebBundleExporter {
                 belowFloorCount += 1
             }
 
+            exportedJobs.append(job)
             exportedSpecimens.append(
                 WebPlateBuilder.makeBundleSpecimen(
                     job: job,
@@ -115,7 +121,8 @@ public final class WebBundleExporter {
             exportedAt: Date(),
             taxonomyVersion: taxonomy.version,
             gpsPolicy: gpsPolicy,
-            specimens: exportedSpecimens
+            specimens: exportedSpecimens,
+            mlSummary: mlContext.map { WebPlateBuilder.buildMLSummary(jobs: exportedJobs, mlContext: $0) }
         )
         let manifestURL = destinationDirectory.appendingPathComponent("specimens.json")
         let manifestData = try WebBundleCodec.encode(manifest)

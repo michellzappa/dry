@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import {
   formatNeighborhood,
@@ -37,6 +37,61 @@ export function ArchiveGridClient({
   const [cameraFilter, setCameraFilter] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [filtersHydrated, setFiltersHydrated] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const n = params.get("neighborhood") || "";
+    const o = params.get("origin") || "";
+    const t = params.get("type") || "";
+    const c = params.get("color") || "";
+    const b = params.get("brand") || "";
+    const i = params.get("integrity") || "";
+    const cam = params.get("camera") || "";
+    const s = params.get("sort") || "";
+
+    if (n) setNeighborhoodFilter(n);
+    if (o) setBagOriginFilter(o);
+    if (t) setBagTypeFilter(t);
+    if (c) setBagColorFilter(c);
+    if (b) setBikeBrandFilter(b);
+    if (i) setIntegrityFilter(i);
+    if (cam) setCameraFilter(cam);
+    if (s === "newest" || s === "oldest" || s === "neighborhood") {
+      setSortMode(s);
+    }
+    setFiltersHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!filtersHydrated) return;
+    const params = new URLSearchParams();
+    if (neighborhoodFilter) params.set("neighborhood", neighborhoodFilter);
+    if (bagOriginFilter) params.set("origin", bagOriginFilter);
+    if (bagTypeFilter) params.set("type", bagTypeFilter);
+    if (bagColorFilter) params.set("color", bagColorFilter);
+    if (bikeBrandFilter) params.set("brand", bikeBrandFilter);
+    if (integrityFilter) params.set("integrity", integrityFilter);
+    if (cameraFilter) params.set("camera", cameraFilter);
+    if (sortMode !== "newest") params.set("sort", sortMode);
+
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [
+    filtersHydrated,
+    neighborhoodFilter,
+    bagOriginFilter,
+    bagTypeFilter,
+    bagColorFilter,
+    bikeBrandFilter,
+    integrityFilter,
+    cameraFilter,
+    sortMode,
+  ]);
 
   const filterOptions = useMemo(() => {
     const collect = (values: Array<string | null | undefined>) =>
@@ -309,6 +364,13 @@ export function ArchiveGridClient({
               const img1600 = mediaUrlFor(specimen.images.w1600, mediaBaseUrl);
               const publicKey = publicSpecimenKey(specimen);
               const taxonomySummary = formatTaxonomySummary(specimen, taxonomy);
+              const rawHex = specimen.ml?.dominantColorHex;
+              const validColorHex =
+                rawHex && /^#[0-9a-fA-F]{6}$/.test(rawHex) ? rawHex : null;
+              const fallbackColorLabel = specimen.taxonomy.bagColor
+                ? labelFor(specimen.taxonomy.bagColor, taxonomy.bagColor)
+                : null;
+              const secondaryLabel = taxonomySummary || fallbackColorLabel;
 
               return (
                 <a
@@ -336,9 +398,18 @@ export function ArchiveGridClient({
                           {specimen.capturedAt.slice(0, 10)}
                         </span>
                       </div>
-                      {taxonomySummary !== null && (
-                        <p className="truncate text-[var(--ink-muted)]">
-                          {taxonomySummary}
+                      {(validColorHex !== null || secondaryLabel !== null) && (
+                        <p className="flex items-center gap-1.5 truncate text-[var(--ink-muted)]">
+                          {validColorHex !== null && (
+                            <span
+                              aria-hidden="true"
+                              className="inline-block h-[7px] w-[7px] shrink-0 rounded-full border border-[var(--line-hairline)]"
+                              style={{ backgroundColor: validColorHex }}
+                            />
+                          )}
+                          {secondaryLabel !== null && (
+                            <span className="truncate">{secondaryLabel}</span>
+                          )}
                         </p>
                       )}
                     </figcaption>

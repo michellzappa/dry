@@ -590,6 +590,9 @@ public final class PhotoIngestionService {
         persistAndBackup()
         lastSyncSummary = "Synced \(albumAssets.count) photos (\(unseenAssets.count) new, \(retryTargets.count) retried)."
         syncGeneration += 1
+        if !unseenAssets.isEmpty && enableBagML && !isScanningBagML {
+            scanAllForBagML(publishOnCompletion: true)
+        }
     }
 
     // MARK: - Triage Mutations & Undo
@@ -730,6 +733,35 @@ public final class PhotoIngestionService {
         if enableBagML {
             recomputeBagMLPredictions()
         }
+        syncGeneration += 1
+    }
+
+    public func setBagType(_ value: String?, for specimens: [Specimen]) {
+        let normalized = normalizedOptional(value)
+        let targets = uniqueSpecimens(specimens).filter {
+            normalizedOptional($0.bagType) != normalized
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(normalized == nil ? "Clear Bag Type" : "Set Bag Type", for: targets)
+        for specimen in targets {
+            specimen.bagType = normalized
+        }
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    public func setIntegrity(_ value: BagIntegrity?, for specimens: [Specimen]) {
+        let targets = uniqueSpecimens(specimens).filter {
+            $0.integrity != value
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(value == nil ? "Clear Integrity" : "Set Integrity", for: targets)
+        for specimen in targets {
+            specimen.integrity = value
+        }
+        persistAndBackup()
         syncGeneration += 1
     }
 
@@ -1217,12 +1249,6 @@ public final class PhotoIngestionService {
         return nil
     }
 
-    private func allocateNextSlug() -> String {
-        let specimens = fetchAllSpecimens()
-        let existing = Set(specimens.compactMap(\.slug))
-        return SlugAllocator.nextSlug(existingSlugs: existing)
-    }
-
     private func fetchAlbum(named title: String) -> PHAssetCollection? {
         let collections = PHAssetCollection.fetchAssetCollections(
             with: .album,
@@ -1620,7 +1646,7 @@ public final class PhotoIngestionService {
         }
     }
 
-    private func makeWebPlateMLContext(specimens: [Specimen]) -> WebPlateMLContext {
+    public func makeWebPlateMLContext(specimens: [Specimen]) -> WebPlateMLContext {
         let cached = bagMLService.allCachedRecords()
         var trainingRecords: [(label: String, record: BagMLFeatureRecord)] = []
         for specimen in specimens {
@@ -1783,7 +1809,7 @@ public final class PhotoIngestionService {
         setBikeBrand(label, for: [specimen])
     }
 
-    public func scanAllForBagML() {
+    public func scanAllForBagML(publishOnCompletion: Bool = true) {
         guard enableBagML, !isScanningBagML else { return }
         bagMLError = nil
         isScanningBagML = true
@@ -1843,6 +1869,7 @@ public final class PhotoIngestionService {
 
             let batchSize = 4
             var idx = 0
+            var extractedCount = 0
             while idx < jobs.count {
                 if Task.isCancelled { break }
                 let end = min(idx + batchSize, jobs.count)
@@ -1874,6 +1901,7 @@ public final class PhotoIngestionService {
                     for await record in group {
                         if let record {
                             serviceRef.store(record)
+                            extractedCount += 1
                         }
                     }
                 }
@@ -1888,6 +1916,9 @@ public final class PhotoIngestionService {
 
             try? serviceRef.saveCache()
             self.recomputeBagMLPredictions()
+            if !Task.isCancelled && publishOnCompletion && extractedCount > 0 {
+                self.scheduleLivePublish()
+            }
         }
     }
 

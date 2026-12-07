@@ -434,10 +434,10 @@ public struct TriageView: View {
                             ),
                             value: Binding(
                                 get: { specimen.bagOrigin },
-                                set: { specimen.bagOrigin = $0 }
+                                set: { service.setBagOrigin($0, for: [specimen]) }
                             ),
                             isFocused: $isTextInputFocused,
-                            onCommit: { service.notifyBagOriginChanged(for: specimen) }
+                            onCommit: {}
                         )
 
                         bagMLStrip(for: specimen, prediction: mlPrediction, effectiveTags: effectiveTags)
@@ -451,13 +451,10 @@ public struct TriageView: View {
                                 ),
                                 value: Binding(
                                     get: { specimen.bagColor },
-                                    set: { specimen.bagColor = $0 }
+                                    set: { service.setBagColor($0, for: [specimen]) }
                                 ),
                                 isFocused: $isTextInputFocused,
-                                onCommit: {
-                                    service.saveAndBackup()
-                                    service.recomputeBagMLPredictions()
-                                }
+                                onCommit: {}
                             )
 
                             if effectiveTags.bagColorSource == .model, let colorID = effectiveTags.bagColor {
@@ -492,10 +489,10 @@ public struct TriageView: View {
                             ),
                             value: Binding(
                                 get: { specimen.bagType },
-                                set: { specimen.bagType = $0 }
+                                set: { service.setBagType($0, for: [specimen]) }
                             ),
                             isFocused: $isTextInputFocused,
-                            onCommit: { service.saveAndBackup() }
+                            onCommit: {}
                         )
 
                         VStack(alignment: .leading, spacing: 4) {
@@ -507,13 +504,10 @@ public struct TriageView: View {
                                 ),
                                 value: Binding(
                                     get: { specimen.bikeBrand },
-                                    set: { specimen.bikeBrand = $0 }
+                                    set: { service.setBikeBrand($0, for: [specimen]) }
                                 ),
                                 isFocused: $isTextInputFocused,
-                                onCommit: {
-                                    service.saveAndBackup()
-                                    service.recomputeBagMLPredictions()
-                                }
+                                onCommit: {}
                             )
 
                             if effectiveTags.bikeBrandSource == .model, let brandID = effectiveTags.bikeBrand {
@@ -548,10 +542,7 @@ public struct TriageView: View {
                             Picker(
                                 selection: Binding(
                                     get: { specimen.integrity },
-                                    set: { newValue in
-                                        specimen.integrity = newValue
-                                        service.saveAndBackup()
-                                    }
+                                    set: { service.setIntegrity($0, for: [specimen]) }
                                 )
                             ) {
                                 Text("Unset").tag(Optional<BagIntegrity>.none)

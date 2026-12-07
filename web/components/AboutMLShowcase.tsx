@@ -436,15 +436,15 @@ export function AboutMLShowcase({
                       width={758}
                       height={398}
                       rx={4}
-                      fill="#faf9f6"
-                      stroke="#e3e1d9"
+                      fill="var(--bg-paper)"
+                      stroke="var(--line-hairline)"
                     />
                     <line
                       x1={380}
                       y1={16}
                       x2={380}
                       y2={384}
-                      stroke="#eceae2"
+                      stroke="var(--line-hairline)"
                       strokeDasharray="3 4"
                     />
                     <line
@@ -452,7 +452,7 @@ export function AboutMLShowcase({
                       y1={200}
                       x2={744}
                       y2={200}
-                      stroke="#eceae2"
+                      stroke="var(--line-hairline)"
                       strokeDasharray="3 4"
                     />
                     {embeddedPoints.map((s) => {

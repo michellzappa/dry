@@ -520,4 +520,117 @@ final class CentaurCorrectionTests: XCTestCase {
         XCTAssertEqual(service.effectiveTags(for: s3).bagColor, "blue")
         XCTAssertEqual(service.effectiveTags(for: s3).bagColorSource, .model)
     }
+
+    func testBagTypeIntegrityUndoAndExporterMLContextParity() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-parity-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer {
+            testDefaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-parity-ml-\(UUID().uuidString).plist")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-parity-sync-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "ex-1",
+            slug: "dry-0001",
+            status: .curated,
+            capturedAt: now,
+            bagOrigin: "hema"
+        )
+        let s2 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "ex-2",
+            slug: "dry-0002",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(30)
+        )
+        try context.save()
+
+        let hist = makeBlueHistogram()
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s1.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "ex-1", framing: s1.framing),
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: hist,
+                ocrTokens: ["HEMA"]
+            )
+        )
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s2.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "ex-2", framing: s2.framing),
+                featureVector: BagMLClassifier.l2Normalize([0, 1, 0]),
+                colorHistogram: hist,
+                ocrTokens: ["Albert Heijn", "VanMoof"]
+            )
+        )
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults
+        )
+
+        service.setBagType("grocery", for: [s1, s2])
+        service.setIntegrity(.torn, for: [s1, s2])
+        XCTAssertEqual(s1.bagType, "grocery")
+        XCTAssertEqual(s2.bagType, "grocery")
+        XCTAssertEqual(s1.integrity, .torn)
+        XCTAssertEqual(s2.integrity, .torn)
+
+        service.undo()
+        XCTAssertNil(s1.integrity)
+        XCTAssertNil(s2.integrity)
+        service.undo()
+        XCTAssertNil(s1.bagType)
+        XCTAssertNil(s2.bagType)
+
+        service.redo()
+        service.redo()
+        XCTAssertEqual(s1.bagType, "grocery")
+        XCTAssertEqual(s2.integrity, .torn)
+
+        let mlContext = service.makeWebPlateMLContext(specimens: [s1, s2])
+        let built = WebPlateBuilder.buildJobs(
+            specimens: [s1, s2],
+            geoResolver: nil,
+            gpsPolicy: .coarsen150m,
+            resolutionFloorPx: 1600,
+            includeAuto: true,
+            mlContext: mlContext
+        )
+        XCTAssertEqual(built.jobs.count, 2)
+
+        let job2 = try XCTUnwrap(built.jobs.first(where: { $0.id == s2.id }))
+        XCTAssertEqual(job2.bagOrigin, "albert-heijn")
+        XCTAssertEqual(job2.bagColor, "blue")
+        XCTAssertEqual(job2.bikeBrand, "vanmoof")
+        XCTAssertEqual(job2.ml?.bagOriginSource, .model)
+
+        let summary = WebPlateBuilder.buildMLSummary(jobs: built.jobs, mlContext: mlContext)
+        XCTAssertEqual(summary.scannedCount, 2)
+        XCTAssertEqual(summary.handLabeledBagOriginCount, 1)
+        XCTAssertEqual(summary.modelClassifiedBagOriginCount, 1)
+        XCTAssertEqual(summary.modelClassifiedBagColorCount, 2)
+        XCTAssertEqual(summary.modelClassifiedBikeBrandCount, 1)
+    }
 }

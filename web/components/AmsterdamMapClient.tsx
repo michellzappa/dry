@@ -177,6 +177,7 @@ export function AmsterdamMapClient({
   const buurtLayerRef = useRef<LeafletNS.GeoJSON | null>(null);
   const markerLayerRef = useRef<LeafletNS.LayerGroup | null>(null);
   const hasInitialAutoFitRef = useRef(false);
+  const pendingPlateKeyRef = useRef<string | null>(null);
 
   const districtSpecimens = useMemo(() => {
     if (!selectedDistrict) return specimens;
@@ -250,6 +251,15 @@ export function AmsterdamMapClient({
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches;
     setBasemapMode(prefersDark ? "dark" : "light");
+
+    if (typeof window !== "undefined") {
+      const plateParam =
+        new URLSearchParams(window.location.search)
+          .get("plate")
+          ?.trim()
+          .toLowerCase() || null;
+      pendingPlateKeyRef.current = plateParam;
+    }
 
     import("leaflet").then((mod) => {
       const L = (mod.default ?? mod) as unknown as typeof LeafletNS;
@@ -509,12 +519,29 @@ export function AmsterdamMapClient({
       }
     }
 
+    if (pendingPlateKeyRef.current && specimens.length > 0) {
+      const targetKey = pendingPlateKeyRef.current;
+      pendingPlateKeyRef.current = null;
+      const match = specimens.find((s) => s.key.toLowerCase() === targetKey);
+      if (match) {
+        hasInitialAutoFitRef.current = true;
+        setSelectedKey(match.key);
+        setSelectedBuurtCode(match.buurtCode);
+        setShowAllSidebar(false);
+        if (match.lat !== null && match.lon !== null) {
+          map.setView([match.lat, match.lon], 16);
+        }
+        return;
+      }
+    }
+
     if (mappedSpecimens.length > 0 && !hasInitialAutoFitRef.current) {
       hasInitialAutoFitRef.current = true;
       fitMapToList(mappedSpecimens, true);
     }
   }, [
     mapReady,
+    specimens,
     districtSpecimens,
     mappedSpecimens,
     selectedKey,
@@ -657,6 +684,9 @@ export function AmsterdamMapClient({
                   setSelectedBuurtCode(null);
                   setSelectedKey(null);
                   setShowAllSidebar(false);
+                  if (typeof window !== "undefined" && window.location.search) {
+                    window.history.replaceState(null, "", "/map");
+                  }
                 }}
                 className="rounded border border-[var(--line-hairline)] px-2 py-0.5 text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
               >

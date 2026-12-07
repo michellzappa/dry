@@ -101,7 +101,7 @@ public struct SettingsView: View {
             }
 
             Section("Live Web Archive") {
-                Toggle("Auto-publish curated bikes", isOn: $service.livePublishEnabled)
+                Toggle("Auto-publish non-excluded bikes", isOn: $service.livePublishEnabled)
 
                 TextField("Endpoint URL", text: $service.livePublishEndpoint)
 

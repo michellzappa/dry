@@ -63,6 +63,7 @@ public final class PrintPackExporter {
         trimShortEdgeMm: Double = 148.0,
         resolutionFloorPx: Int = 1600,
         allowNetworkDownload: Bool,
+        mlContext: WebPlateMLContext? = nil,
         onProgress: @MainActor (WebBundleExporter.ExportProgress) -> Void
     ) async throws -> PrintExportResult {
         let curated = specimens
@@ -94,10 +95,21 @@ public final class PrintPackExporter {
                 slug = allocated
             }
 
-            let bikeLabel = taxonomy.label(for: specimen.bikeBrand, in: taxonomy.bikeBrand) ?? "Unknown"
-            let originLabel = taxonomy.label(for: specimen.bagOrigin, in: taxonomy.bagOrigin) ?? "Unknown"
+            let effective = mlContext.map { ctx in
+                WebPlateBuilder.resolveEffectiveTags(
+                    specimen: specimen,
+                    prediction: ctx.predictions[specimen.id],
+                    colorPrediction: ctx.colorPredictions[specimen.id],
+                    bikeBrandPrediction: ctx.bikeBrandPredictions[specimen.id],
+                    ocrTokens: ctx.records[specimen.id]?.ocrTokens ?? [],
+                    isAutoAcceptedOrigin: ctx.autoAcceptedBagOriginIDs.contains(specimen.id)
+                )
+            }
+
+            let bikeLabel = taxonomy.label(for: effective?.bikeBrand ?? specimen.bikeBrand, in: taxonomy.bikeBrand) ?? "Unknown"
+            let originLabel = taxonomy.label(for: effective?.bagOrigin ?? specimen.bagOrigin, in: taxonomy.bagOrigin) ?? "Unknown"
             let typeLabel = taxonomy.label(for: specimen.bagType, in: taxonomy.bagType) ?? "Unknown"
-            let colorLabel = taxonomy.label(for: specimen.bagColor, in: taxonomy.bagColor) ?? "Unknown"
+            let colorLabel = taxonomy.label(for: effective?.bagColor ?? specimen.bagColor, in: taxonomy.bagColor) ?? "Unknown"
             let integrityLabel = specimen.integrity?.displayLabel ?? "Unknown"
             let buurt = specimen.neighborhoodOverride ?? specimen.buurtName ?? "Unknown"
 
