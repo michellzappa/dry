@@ -6,12 +6,14 @@ Operational guide for every coding agent in this repository. `CLAUDE.md` imports
 
 Dry is a personal macOS curation app and a public static web archive for Amsterdam bicycle saddles covered in plastic bags.
 
-Current status: Phase 1 Curator v0 and Phase 2 Exporters with optional AI Assist are built in `macos/`. See [docs/06-roadmap.md](docs/06-roadmap.md).
+Current status: Phase 1 Curator, Phase 2 Exporters, and Phase 3 public web archive (`web/`) are built. See [docs/06-roadmap.md](docs/06-roadmap.md).
 
 ## Running checks
 
 - Sync check: `node scripts/sync-spec.mjs --check`
 - macOS core tests and XcodeGen: `cd macos && swift test && xcodegen generate`
+- Web typecheck and static build: `cd web && pnpm typecheck && pnpm build`
+- Web bundle import and media sync: `cd web && pnpm import:bundle && pnpm media:sync`
 
 ## Where things live
 

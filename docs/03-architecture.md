@@ -23,11 +23,13 @@ dry/
 │   └── Tests/
 │       ├── DryCoreTests/  # Pure unit tests with zero live Photos dependency
 │       └── DryAppUITests/ # In-memory SwiftData and backup round-trip tests
-└── web/                   # Next.js static archive and Cloudflare Worker (Phase 3+)
-    ├── app/
-    ├── data/              # Committed specimens.json metadata only
-    ├── lib/
-    ├── scripts/
+└── web/                   # Next.js static archive and Cloudflare Worker (Phase 3 built)
+    ├── app/               # Static App Router pages (/, /map, /specimen/[slug], /about)
+    ├── components/        # Interactive ArchiveGridClient and AmsterdamMapClient
+    ├── data/              # Committed specimens.json, taxonomy.json, amsterdam-buurten.json
+    ├── lib/               # Zod schemas, archive loaders, SVG map projection
+    ├── scripts/           # validate-bundle.mjs, import-bundle.mjs, media-sync.mjs, postbuild.mjs, sync-geo.mjs
+    ├── worker/            # Cloudflare Worker serving static assets and .md twins
     └── wrangler.jsonc
 ```
 

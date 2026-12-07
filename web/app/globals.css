@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+:root {
+  --bg-paper: #f6f5f1;
+  --bg-surface: #ffffff;
+  --ink-primary: #181816;
+  --ink-muted: #63625c;
+  --line-hairline: #e3e1d9;
+  --accent-blue: #1c4e80;
+}
+
+html,
+body {
+  background-color: var(--bg-paper);
+  color: var(--ink-primary);
+  font-feature-settings: "tnum" 1;
+}
+
+.mono-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dry-archive",
+  "account_id": "50894cc73fc5188e3efb7eb9819c54e9",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  // Add custom domain routes once a domain is chosen:
+  // "routes": [
+  //   { "pattern": "example.com", "custom_domain": true }
+  // ],
+  // Exported images live in R2 bucket "dry-media" (synced by `pnpm media:sync`).
+  "assets": {
+    "directory": "./out",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

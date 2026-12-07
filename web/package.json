@@ -1,0 +1,28 @@
+{
+  "name": "dry-archive",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "typecheck": "tsc --noEmit",
+    "sync:geo": "node scripts/sync-geo.mjs",
+    "validate": "node scripts/validate-bundle.mjs",
+    "import:bundle": "node scripts/import-bundle.mjs",
+    "media:sync": "node scripts/media-sync.mjs",
+    "postbuild": "node scripts/postbuild.mjs",
+    "build": "node scripts/validate-bundle.mjs && next build --webpack && node scripts/postbuild.mjs"
+  },
+  "dependencies": {
+    "next": "^16.4.5",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3"
+  }
+}
