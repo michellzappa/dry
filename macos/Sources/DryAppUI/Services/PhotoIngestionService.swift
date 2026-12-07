@@ -80,7 +80,9 @@ public final class PhotoIngestionService {
     public let imageLoader: PhotoImageLoader
     public let visionService: VisionSuggestionService
     public let livePublishService: LivePublishService
+    public let bagMLService: OnDeviceBagMLService
     private let enableLivePublish: Bool
+    private let enableBagML: Bool
 
     public var albumTitle: String {
         didSet { UserDefaults.standard.set(albumTitle, forKey: DefaultsKey.albumTitle) }
@@ -143,11 +145,20 @@ public final class PhotoIngestionService {
     public var lastLivePublishAt: Date?
     public var livePublishError: String?
     public var isLivePublishing: Bool = false
+    public var bagMLPredictions: [UUID: BagMLPrediction] = [:]
+    public var bagMLEvaluation: BagMLEvaluationSummary = .empty
+    public var bagMLCachedCount: Int = 0
+    public var isScanningBagML: Bool = false
+    public var isPredictingSingleBagML: Bool = false
+    public var bagMLProgressCompleted: Int = 0
+    public var bagMLProgressTotal: Int = 0
+    public var bagMLError: String?
 
     private var undoStack: [UndoSnapshot] = []
     private var redoStack: [UndoSnapshot] = []
     private var observerBridge: PhotoLibraryChangeBridge?
     private var livePublishDebounceTask: Task<Void, Never>?
+    private var bagMLScanTask: Task<Void, Never>?
     private var needsFollowUpLivePublish: Bool = false
     private var pendingForceFullLivePublish: Bool = false
 
@@ -157,15 +168,19 @@ public final class PhotoIngestionService {
         imageLoader: PhotoImageLoader = PhotoImageLoader(),
         visionService: VisionSuggestionService = VisionSuggestionService(),
         livePublishService: LivePublishService = LivePublishService(),
+        bagMLService: OnDeviceBagMLService = OnDeviceBagMLService(),
         observeLibraryChanges: Bool = true,
-        enableLivePublish: Bool = true
+        enableLivePublish: Bool = true,
+        enableBagML: Bool = true
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
         self.imageLoader = imageLoader
         self.visionService = visionService
         self.livePublishService = livePublishService
+        self.bagMLService = bagMLService
         self.enableLivePublish = enableLivePublish
+        self.enableBagML = enableBagML
 
         let defaults = UserDefaults.standard
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
@@ -211,6 +226,10 @@ public final class PhotoIngestionService {
         }
 
         refreshLivePublishStatus()
+        if enableBagML {
+            _ = bagMLService.loadCache()
+            recomputeBagMLPredictions()
+        }
     }
 
     public var isAuthorized: Bool {
@@ -474,12 +493,12 @@ public final class PhotoIngestionService {
             let centered = NormalizedRect.centeredAspectCrop(
                 imageWidth: Double(max(hero.orientedPixelWidth, 1)),
                 imageHeight: Double(max(hero.orientedPixelHeight, 1)),
-                aspectRatio: specimen.aspectRatio
+                aspectRatio: .fourByFive
             )
             specimen.framing = FramingState(
                 crop: centered,
                 rotationDegrees: specimen.rotationDegrees,
-                aspectRatio: specimen.aspectRatio
+                aspectRatio: .fourByFive
             )
         }
         persistAndBackup()
@@ -487,11 +506,19 @@ public final class PhotoIngestionService {
     }
 
     public func updateFraming(_ framing: FramingState, for specimen: Specimen, recordUndoEntry: Bool = true) {
-        guard specimen.framing != framing else { return }
+        let imgW = Double(max(specimen.heroCapture?.orientedPixelWidth ?? 1, 1))
+        let imgH = Double(max(specimen.heroCapture?.orientedPixelHeight ?? 1, 1))
+        let lockedCrop = framing.crop.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
+        let locked = FramingState(
+            crop: lockedCrop,
+            rotationDegrees: framing.rotationDegrees,
+            aspectRatio: .fourByFive
+        )
+        guard specimen.framing != locked else { return }
         if recordUndoEntry {
             recordUndo("Adjust Framing", for: specimen)
         }
-        specimen.framing = framing
+        specimen.framing = locked
         persistAndBackup()
         syncGeneration += 1
     }
@@ -502,12 +529,12 @@ public final class PhotoIngestionService {
         let centered = NormalizedRect.centeredAspectCrop(
             imageWidth: Double(max(hero.orientedPixelWidth, 1)),
             imageHeight: Double(max(hero.orientedPixelHeight, 1)),
-            aspectRatio: specimen.aspectRatio
+            aspectRatio: .fourByFive
         )
         specimen.framing = FramingState(
             crop: centered,
             rotationDegrees: 0.0,
-            aspectRatio: specimen.aspectRatio
+            aspectRatio: .fourByFive
         )
         persistAndBackup()
         syncGeneration += 1
@@ -558,7 +585,7 @@ public final class PhotoIngestionService {
         let initialCrop = NormalizedRect.centeredAspectCrop(
             imageWidth: Double(max(capture.orientedPixelWidth, 1)),
             imageHeight: Double(max(capture.orientedPixelHeight, 1)),
-            aspectRatio: specimen.aspectRatio
+            aspectRatio: .fourByFive
         )
         let splitSpecimen = Specimen(
             status: .inbox,
@@ -570,7 +597,7 @@ public final class PhotoIngestionService {
             cropWidth: initialCrop.width,
             cropHeight: initialCrop.height,
             rotationDegrees: 0.0,
-            aspectRatio: specimen.aspectRatio
+            aspectRatio: .fourByFive
         )
         if let geo = geoResolver?.resolve(latitude: capture.latitude, longitude: capture.longitude) {
             splitSpecimen.applyGeoResolution(geo)
@@ -720,10 +747,13 @@ public final class PhotoIngestionService {
         recordUndo("Accept AI Suggestions", for: specimen)
 
         if let crop = suggestion.crop {
+            let imgW = Double(max(specimen.heroCapture?.orientedPixelWidth ?? 1, 1))
+            let imgH = Double(max(specimen.heroCapture?.orientedPixelHeight ?? 1, 1))
+            let lockedCrop = crop.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
             specimen.framing = FramingState(
-                crop: crop,
+                crop: lockedCrop,
                 rotationDegrees: specimen.rotationDegrees,
-                aspectRatio: specimen.aspectRatio
+                aspectRatio: .fourByFive
             )
         }
         if isBlank(specimen.bikeBrand), let value = suggestion.bikeBrand {
@@ -744,16 +774,22 @@ public final class PhotoIngestionService {
 
         specimen.pendingSuggestionJSON = nil
         persistAndBackup()
+        if enableBagML && specimen.bagOrigin != nil {
+            recomputeBagMLPredictions()
+        }
         syncGeneration += 1
     }
 
     public func acceptSuggestedCrop(for specimen: Specimen) {
         guard let suggestion = pendingSuggestion(for: specimen), let crop = suggestion.crop else { return }
         recordUndo("Accept AI Crop", for: specimen)
+        let imgW = Double(max(specimen.heroCapture?.orientedPixelWidth ?? 1, 1))
+        let imgH = Double(max(specimen.heroCapture?.orientedPixelHeight ?? 1, 1))
+        let lockedCrop = crop.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
         specimen.framing = FramingState(
-            crop: crop,
+            crop: lockedCrop,
             rotationDegrees: specimen.rotationDegrees,
-            aspectRatio: specimen.aspectRatio
+            aspectRatio: .fourByFive
         )
         let updated = TriageSuggestion(
             crop: nil,
@@ -1112,6 +1148,253 @@ public final class PhotoIngestionService {
         } catch {
             return error.localizedDescription
         }
+    }
+
+    // MARK: - On-Device Trainable Bag ML
+
+    public func recomputeBagMLPredictions() {
+        guard enableBagML else { return }
+        let specimens = fetchAllSpecimens()
+        let cached = bagMLService.allCachedRecords()
+
+        var labeled: [(label: String, record: BagMLFeatureRecord)] = []
+        var customLabelsSet = Set<String>()
+        for specimen in specimens {
+            guard let raw = specimen.bagOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !raw.isEmpty else {
+                continue
+            }
+            customLabelsSet.insert(raw)
+            if let record = cached[specimen.id] {
+                labeled.append((raw, record))
+            }
+        }
+        let customLabels = Array(customLabelsSet).sorted()
+
+        bagMLEvaluation = BagMLClassifier.evaluateLeaveOneOut(
+            labeled: labeled,
+            customLabels: customLabels
+        )
+
+        var nextPredictions: [UUID: BagMLPrediction] = [:]
+        nextPredictions.reserveCapacity(specimens.count)
+        for specimen in specimens {
+            guard let record = cached[specimen.id] else { continue }
+            nextPredictions[specimen.id] = BagMLClassifier.predict(
+                target: record,
+                trainingSet: labeled,
+                customLabels: customLabels,
+                excludeSpecimenID: specimen.id
+            )
+        }
+        bagMLPredictions = nextPredictions
+        bagMLCachedCount = cached.count
+    }
+
+    public func ensureBagMLPrediction(for specimen: Specimen) async {
+        guard enableBagML else { return }
+        guard let hero = specimen.heroCapture, !hero.missingFromPhotos else { return }
+
+        let framing = lockedFourByFiveFraming(for: specimen)
+        let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: hero.localIdentifier, framing: framing)
+
+        if bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp) != nil {
+            if bagMLPredictions[specimen.id] == nil {
+                recomputeBagMLPredictions()
+            }
+            return
+        }
+
+        isPredictingSingleBagML = true
+        defer { isPredictingSingleBagML = false }
+
+        guard let image = await imageLoader.loadImage(
+            localIdentifier: hero.localIdentifier,
+            targetLongEdge: 1024,
+            allowNetworkAccess: allowNetworkDownload
+        ) else {
+            return
+        }
+
+        do {
+            let record = try await bagMLService.extractFeatures(
+                from: image,
+                framing: framing,
+                specimenID: specimen.id,
+                imageFingerprint: fp
+            )
+            bagMLService.store(record)
+            try? bagMLService.saveCache()
+            bagMLError = nil
+            recomputeBagMLPredictions()
+        } catch {
+            bagMLError = error.localizedDescription
+        }
+    }
+
+    public func notifyBagOriginChanged(for specimen: Specimen) {
+        persistAndBackup()
+        syncGeneration += 1
+        guard enableBagML else { return }
+
+        recomputeBagMLPredictions()
+        Task { @MainActor [weak self] in
+            await self?.ensureBagMLPrediction(for: specimen)
+        }
+    }
+
+    public func acceptBagMLOrigin(_ label: String, for specimen: Specimen) {
+        recordUndo("Accept ML Bag Origin", for: specimen)
+        specimen.bagOrigin = label
+        notifyBagOriginChanged(for: specimen)
+    }
+
+    public func acceptBagMLBikeBrand(_ label: String, for specimen: Specimen) {
+        recordUndo("Accept ML Bike Brand", for: specimen)
+        specimen.bikeBrand = label
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    public func scanAllForBagML() {
+        guard enableBagML, !isScanningBagML else { return }
+        bagMLError = nil
+        isScanningBagML = true
+        bagMLProgressCompleted = 0
+
+        let allSpecimens = fetchAllSpecimens()
+        // Prioritize already-labeled specimens first so predictions learn immediately.
+        let ordered = allSpecimens.sorted { lhs, rhs in
+            let lhsLabeled = !(lhs.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let rhsLabeled = !(rhs.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if lhsLabeled != rhsLabeled {
+                return lhsLabeled && !rhsLabeled
+            }
+            return lhs.capturedAt < rhs.capturedAt
+        }
+
+        struct ScanJob: Sendable {
+            let specimenID: UUID
+            let heroLocalIdentifier: String
+            let framing: FramingState
+            let fingerprint: String
+        }
+
+        var jobs: [ScanJob] = []
+        jobs.reserveCapacity(ordered.count)
+        for specimen in ordered {
+            guard let hero = specimen.heroCapture, !hero.missingFromPhotos else { continue }
+            let framing = lockedFourByFiveFraming(for: specimen)
+            let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: hero.localIdentifier, framing: framing)
+            if bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp) == nil {
+                jobs.append(ScanJob(
+                    specimenID: specimen.id,
+                    heroLocalIdentifier: hero.localIdentifier,
+                    framing: framing,
+                    fingerprint: fp
+                ))
+            }
+        }
+
+        bagMLProgressTotal = jobs.count
+        if jobs.isEmpty {
+            recomputeBagMLPredictions()
+            isScanningBagML = false
+            return
+        }
+
+        let serviceRef = bagMLService
+        let loader = imageLoader
+        let allowNet = allowNetworkDownload
+
+        bagMLScanTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.isScanningBagML = false
+                self.bagMLScanTask = nil
+            }
+
+            let batchSize = 4
+            var idx = 0
+            while idx < jobs.count {
+                if Task.isCancelled { break }
+                let end = min(idx + batchSize, jobs.count)
+                let slice = Array(jobs[idx..<end])
+
+                var loadedPairs: [(ScanJob, CGImage)] = []
+                for job in slice {
+                    if Task.isCancelled { break }
+                    if let img = await loader.loadImage(
+                        localIdentifier: job.heroLocalIdentifier,
+                        targetLongEdge: 1024,
+                        allowNetworkAccess: allowNet
+                    ) {
+                        loadedPairs.append((job, img))
+                    }
+                }
+
+                await withTaskGroup(of: BagMLFeatureRecord?.self) { group in
+                    for (job, img) in loadedPairs {
+                        group.addTask {
+                            try? await serviceRef.extractFeatures(
+                                from: img,
+                                framing: job.framing,
+                                specimenID: job.specimenID,
+                                imageFingerprint: job.fingerprint
+                            )
+                        }
+                    }
+                    for await record in group {
+                        if let record {
+                            serviceRef.store(record)
+                        }
+                    }
+                }
+
+                idx = end
+                self.bagMLProgressCompleted = idx
+                if idx % 24 == 0 || idx >= jobs.count {
+                    try? serviceRef.saveCache()
+                    self.recomputeBagMLPredictions()
+                }
+            }
+
+            try? serviceRef.saveCache()
+            self.recomputeBagMLPredictions()
+        }
+    }
+
+    public func cancelBagMLScan() {
+        bagMLScanTask?.cancel()
+        bagMLScanTask = nil
+        isScanningBagML = false
+        try? bagMLService.saveCache()
+        recomputeBagMLPredictions()
+    }
+
+    public func exportCreateMLDataset(to folderURL: URL) async throws -> Int {
+        let specimens = fetchAllSpecimens()
+        return try await bagMLService.exportCreateMLDataset(
+            specimens: specimens,
+            imageLoader: imageLoader,
+            destinationFolder: folderURL,
+            allowNetworkDownload: allowNetworkDownload
+        ) { [weak self] completed, total in
+            self?.bagMLProgressCompleted = completed
+            self?.bagMLProgressTotal = total
+        }
+    }
+
+    private func lockedFourByFiveFraming(for specimen: Specimen) -> FramingState {
+        let imgW = Double(max(specimen.heroCapture?.orientedPixelWidth ?? 1, 1))
+        let imgH = Double(max(specimen.heroCapture?.orientedPixelHeight ?? 1, 1))
+        let current = specimen.framing
+        let lockedCrop = current.crop.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
+        return FramingState(
+            crop: lockedCrop,
+            rotationDegrees: current.rotationDegrees,
+            aspectRatio: .fourByFive
+        )
     }
 
     private func persistAndBackup() {

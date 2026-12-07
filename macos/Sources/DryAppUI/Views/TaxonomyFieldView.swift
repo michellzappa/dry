@@ -35,6 +35,7 @@ public struct TaxonomyFieldView: View {
                 TextField(title, text: $draftText)
                     .textFieldStyle(.roundedBorder)
                     .focused(isFocused)
+                    .frame(maxWidth: .infinity)
                     .onSubmit {
                         commitDraft()
                     }
@@ -60,11 +61,13 @@ public struct TaxonomyFieldView: View {
                     }
                 } label: {
                     Image(systemName: "chevron.up.chevron.down")
-                        .frame(width: 18, height: 18)
+                        .font(.caption)
+                        .frame(width: 22, height: 22)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .frame(width: 24)
+                .frame(width: 24, height: 22)
+                .fixedSize()
 
                 if value != nil {
                     Button {
@@ -76,6 +79,7 @@ public struct TaxonomyFieldView: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .fixedSize()
                 }
             }
         }

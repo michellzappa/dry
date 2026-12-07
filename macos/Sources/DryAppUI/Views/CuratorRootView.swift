@@ -29,6 +29,7 @@ public struct CuratorRootView: View {
     @State private var selectedSpecimenID: UUID?
     @State private var showSettings: Bool = false
     @State private var showExportSheet: Bool = false
+    @State private var showBagMLSheet: Bool = false
 
     public init() {}
 
@@ -67,7 +68,10 @@ public struct CuratorRootView: View {
                         TriageView(
                             service: service,
                             specimens: allSpecimens,
-                            selectedSpecimenID: $selectedSpecimenID
+                            selectedSpecimenID: $selectedSpecimenID,
+                            onOpenBagML: {
+                                showBagMLSheet = true
+                            }
                         )
                     case .catalog:
                         CatalogView(
@@ -91,14 +95,16 @@ public struct CuratorRootView: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Picker("Mode", selection: $workspaceMode) {
+                Picker(selection: $workspaceMode) {
                     ForEach(WorkspaceMode.allCases, id: \.self) { mode in
                         Text(mode.displayLabel).tag(mode)
                     }
+                } label: {
+                    EmptyView()
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 170)
+                .fixedSize()
             }
 
             ToolbarItemGroup(placement: .automatic) {
@@ -107,8 +113,18 @@ public struct CuratorRootView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
+                    .fixedSize()
 
                 liveStatusMenu(service: service)
+
+                Button {
+                    showBagMLSheet = true
+                } label: {
+                    Label("Bag ML", systemImage: "cpu")
+                }
+                .help("Train & Scan Bag Brands On-Device (⌘L)")
+                .keyboardShortcut("l", modifiers: .command)
+                .fixedSize()
 
                 Button {
                     service.undo()
@@ -168,6 +184,16 @@ public struct CuratorRootView: View {
         }
         .sheet(isPresented: $showExportSheet) {
             ExportSheet(service: service, specimens: allSpecimens)
+        }
+        .sheet(isPresented: $showBagMLSheet) {
+            BagMLSheet(
+                service: service,
+                specimens: allSpecimens,
+                onOpenInTriage: { specimen in
+                    selectedSpecimenID = specimen.id
+                    workspaceMode = .triage
+                }
+            )
         }
         .background {
             Group {
@@ -296,6 +322,8 @@ public struct CuratorRootView: View {
             .background(.quaternary, in: Capsule())
         }
         .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
         .help(presentation.detail)
     }
 

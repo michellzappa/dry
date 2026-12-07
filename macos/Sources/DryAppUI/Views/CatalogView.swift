@@ -50,6 +50,7 @@ public struct CatalogView: View {
     @State private var selectedCameraProfile: CameraProfile?
     @State private var onlyLowResolution: Bool = false
     @State private var onlyMissingFromPhotos: Bool = false
+    @State private var onlyHasMLPrediction: Bool = false
     @State private var searchText: String = ""
     @State private var selectedSpecimenID: UUID?
 
@@ -126,6 +127,10 @@ public struct CatalogView: View {
             if onlyMissingFromPhotos && !specimen.hasMissingHero {
                 return false
             }
+            if onlyHasMLPrediction {
+                let hasML = !(service.bagMLPredictions[specimen.id]?.topCandidates.isEmpty ?? true)
+                if !hasML { return false }
+            }
 
             if !query.isEmpty {
                 let haystack = [
@@ -192,89 +197,128 @@ public struct CatalogView: View {
     private var filterToolbar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Picker("View", selection: $displayMode) {
+                Picker(selection: $displayMode) {
                     ForEach(CatalogDisplayMode.allCases, id: \.self) { mode in
                         Text(mode.displayLabel).tag(mode)
                     }
+                } label: {
+                    EmptyView()
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 140)
+                .labelsHidden()
+                .fixedSize()
 
-                Picker("Status", selection: $statusFilter) {
+                Picker(selection: $statusFilter) {
                     ForEach(TriageQueueFilter.allCases, id: \.self) { status in
                         Text(status.displayLabel).tag(status)
                     }
+                } label: {
+                    EmptyView()
                 }
-                .frame(width: 120)
+                .labelsHidden()
+                .fixedSize()
 
-                Picker("Sort", selection: $sortOrder) {
+                Picker(selection: $sortOrder) {
                     ForEach(CatalogSortOrder.allCases, id: \.self) { order in
-                        Text(order.displayLabel).tag(order)
+                        Text(verbatim: "Sort: \(order.displayLabel)").tag(order)
                     }
+                } label: {
+                    EmptyView()
                 }
-                .frame(width: 140)
+                .labelsHidden()
+                .fixedSize()
 
                 TextField("Search slug, notes, tags...", text: $searchText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 240)
+                    .frame(minWidth: 160, maxWidth: 260)
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 Text(verbatim: "\(filteredSpecimens.count) / \(specimens.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .fixedSize()
 
                 Button("Reset Filters") {
                     resetFilters()
                 }
+                .fixedSize()
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    Picker("Neighborhood", selection: $selectedNeighborhood) {
+                HStack(spacing: 8) {
+                    Picker(selection: $selectedNeighborhood) {
                         Text("All Neighborhoods").tag("")
                         ForEach(availableNeighborhoods, id: \.self) { name in
                             Text(verbatim: name).tag(name)
                         }
+                    } label: {
+                        EmptyView()
                     }
+                    .labelsHidden()
+                    .fixedSize()
 
-                    Picker("Brand", selection: $selectedBikeBrand) {
+                    Picker(selection: $selectedBikeBrand) {
                         Text("All Brands").tag("")
                         ForEach(availableBrands, id: \.self) { brand in
                             Text(verbatim: service.taxonomy.label(for: brand, in: service.taxonomy.bikeBrand) ?? brand).tag(brand)
                         }
+                    } label: {
+                        EmptyView()
                     }
+                    .labelsHidden()
+                    .fixedSize()
 
-                    Picker("Bag", selection: $selectedBagOrigin) {
+                    Picker(selection: $selectedBagOrigin) {
                         Text("All Origins").tag("")
                         ForEach(availableOrigins, id: \.self) { origin in
                             Text(verbatim: service.taxonomy.label(for: origin, in: service.taxonomy.bagOrigin) ?? origin).tag(origin)
                         }
+                    } label: {
+                        EmptyView()
                     }
+                    .labelsHidden()
+                    .fixedSize()
 
-                    Picker("Color", selection: $selectedBagColor) {
+                    Picker(selection: $selectedBagColor) {
                         Text("All Colors").tag("")
                         ForEach(availableColors, id: \.self) { color in
                             Text(verbatim: service.taxonomy.label(for: color, in: service.taxonomy.bagColor) ?? color).tag(color)
                         }
+                    } label: {
+                        EmptyView()
                     }
+                    .labelsHidden()
+                    .fixedSize()
 
-                    Picker("Integrity", selection: $selectedIntegrity) {
+                    Picker(selection: $selectedIntegrity) {
                         Text("All Integrity").tag(Optional<BagIntegrity>.none)
                         ForEach(BagIntegrity.allCases, id: \.self) { item in
                             Text(item.displayLabel).tag(Optional(item))
                         }
+                    } label: {
+                        EmptyView()
                     }
+                    .labelsHidden()
+                    .fixedSize()
 
-                    Picker("Camera", selection: $selectedCameraProfile) {
+                    Picker(selection: $selectedCameraProfile) {
                         Text("All Cameras").tag(Optional<CameraProfile>.none)
                         ForEach(CameraProfile.allCases, id: \.self) { profile in
                             Text(verbatim: profile.displayLabel).tag(Optional(profile))
                         }
+                    } label: {
+                        EmptyView()
                     }
+                    .labelsHidden()
+                    .fixedSize()
 
                     Toggle("Low Res", isOn: $onlyLowResolution)
+                        .fixedSize()
                     Toggle("Missing", isOn: $onlyMissingFromPhotos)
+                        .fixedSize()
+                    Toggle("Has ML", isOn: $onlyHasMLPrediction)
+                        .fixedSize()
                 }
             }
         }
@@ -391,6 +435,7 @@ public struct CatalogView: View {
         selectedCameraProfile = nil
         onlyLowResolution = false
         onlyMissingFromPhotos = false
+        onlyHasMLPrediction = false
         searchText = ""
     }
 }
@@ -449,6 +494,15 @@ private struct CatalogTileView: View {
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                } else if let mlTop = service.bagMLPredictions[specimen.id]?.topCandidates.first {
+                    let mlLabel = service.taxonomy.label(for: mlTop.label, in: service.taxonomy.bagOrigin) ?? mlTop.label
+                    let pct = Int((mlTop.confidence * 100.0).rounded())
+                    Text(verbatim: "ML: \(mlLabel) \(pct)%")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(.quaternary.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
                 }
                 if let brand = service.taxonomy.label(for: specimen.bikeBrand, in: service.taxonomy.bikeBrand) {
                     Text(verbatim: brand)

@@ -30,17 +30,22 @@ public struct TriageView: View {
     @State private var guide: FramingGuide = .saddleSilhouette
     @State private var heroImage: CGImage?
     @State private var showMergeError: String?
+    @State private var showNeighborhoodOverride: Bool = false
 
     @FocusState private var isTextInputFocused: Bool
+
+    public let onOpenBagML: () -> Void
 
     public init(
         service: PhotoIngestionService,
         specimens: [Specimen],
-        selectedSpecimenID: Binding<UUID?>
+        selectedSpecimenID: Binding<UUID?>,
+        onOpenBagML: @escaping () -> Void = {}
     ) {
         self.service = service
         self.specimens = specimens
         self._selectedSpecimenID = selectedSpecimenID
+        self.onOpenBagML = onOpenBagML
     }
 
     private var queue: [Specimen] {
@@ -95,6 +100,10 @@ public struct TriageView: View {
         .onChange(of: specimens.count) { _, _ in
             alignSelectionToQueue()
         }
+        .onChange(of: selectedSpecimenID) { _, _ in
+            let hasOverride = !(activeSpecimen?.neighborhoodOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            showNeighborhoodOverride = hasOverride
+        }
         .alert(
             "Merge Note",
             isPresented: Binding(
@@ -109,66 +118,81 @@ public struct TriageView: View {
     }
 
     private var queueHeaderBar: some View {
-        HStack(spacing: 12) {
-            Picker("Queue", selection: $queueFilter) {
+        HStack(spacing: 10) {
+            Picker(selection: $queueFilter) {
                 ForEach(TriageQueueFilter.allCases, id: \.self) { filter in
                     Text(filter.displayLabel).tag(filter)
                 }
+            } label: {
+                EmptyView()
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 260)
+            .fixedSize()
 
             if let specimen = activeSpecimen, let idx = activeIndex {
-                Text(verbatim: "\(idx + 1) / \(queue.count)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary, in: Capsule())
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Text(verbatim: "\(idx + 1) / \(queue.count)")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: Capsule())
+                            .fixedSize()
 
-                if let slug = specimen.slug {
-                    Text(verbatim: slug)
-                        .font(.caption.monospaced().weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
-                }
+                        if let slug = specimen.slug {
+                            Text(verbatim: slug)
+                                .font(.caption.monospaced().weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+                                .fixedSize()
+                        }
 
-                Text(specimen.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                        Text(specimen.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
 
-                Text(verbatim: specimen.displayNeighborhood)
-                    .font(.caption)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                        Text(verbatim: specimen.displayNeighborhood)
+                            .font(.caption)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                            .fixedSize()
 
-                if let hero = specimen.heroCapture {
-                    Text(verbatim: hero.cameraProfile.displayLabel)
-                        .font(.caption2)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
-                }
+                        if let hero = specimen.heroCapture {
+                            Text(verbatim: hero.cameraProfile.displayLabel)
+                                .font(.caption2)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                                .fixedSize()
+                        }
 
-                if let res = specimen.resolutionAssessment(floorPx: service.resolutionFloorPx) {
-                    HStack(spacing: 4) {
-                        Text(verbatim: "\(res.croppedWidthPx)x\(res.croppedHeightPx) px")
-                            .font(.caption.monospacedDigit())
-                        if res.belowResolutionFloor {
-                            Label(
-                                "Opt eq \(res.effectiveOpticalLongEdgePx)px < \(res.floorPx)px",
-                                systemImage: "exclamationmark.triangle.fill"
-                            )
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
+                        if let res = specimen.resolutionAssessment(floorPx: service.resolutionFloorPx) {
+                            HStack(spacing: 4) {
+                                Text(verbatim: "\(res.croppedWidthPx)x\(res.croppedHeightPx) px")
+                                    .font(.caption.monospacedDigit())
+                                    .fixedSize()
+                                if res.belowResolutionFloor {
+                                    Label(
+                                        "Opt eq \(res.effectiveOpticalLongEdgePx)px < \(res.floorPx)px",
+                                        systemImage: "exclamationmark.triangle.fill"
+                                    )
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                                    .fixedSize()
+                                }
+                            }
+                            .fixedSize()
                         }
                     }
+                    .padding(.vertical, 1)
                 }
+            } else {
+                Spacer()
             }
-
-            Spacer()
 
             HStack(spacing: 6) {
                 Button {
@@ -177,6 +201,7 @@ public struct TriageView: View {
                     Image(systemName: "chevron.left")
                 }
                 .disabled((activeIndex ?? 0) <= 0)
+                .fixedSize()
 
                 Button {
                     moveSelection(delta: 1)
@@ -184,7 +209,9 @@ public struct TriageView: View {
                     Image(systemName: "chevron.right")
                 }
                 .disabled(activeIndex == nil || (activeIndex ?? 0) >= queue.count - 1)
+                .fixedSize()
             }
+            .fixedSize()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -239,12 +266,15 @@ public struct TriageView: View {
                 if !Task.isCancelled {
                     heroImage = loaded
                 }
+                if !Task.isCancelled {
+                    await service.ensureBagMLPrediction(for: specimen)
+                }
             }
 
             Divider()
 
             inspectorSidebar(for: specimen)
-                .frame(width: 292)
+                .frame(width: 312)
         }
     }
 
@@ -279,205 +309,316 @@ public struct TriageView: View {
     }
 
     private func inspectorSidebar(for specimen: Specimen) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Status")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Picker(
-                        "Status",
-                        selection: Binding(
-                            get: { specimen.status },
-                            set: { newStatus in
-                                service.setStatus(newStatus, for: specimen)
-                            }
-                        )
-                    ) {
-                        ForEach(SpecimenStatus.allCases, id: \.self) { status in
-                            Text(status.displayLabel).tag(status)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
+        let hasOverride = !(specimen.neighborhoodOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let mlPrediction = service.bagMLPredictions[specimen.id]
 
-                Divider()
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Location")
-                        .font(.caption.weight(.semibold))
-                    if let stadsdeel = specimen.stadsdeelName, let wijk = specimen.wijkName, let buurt = specimen.buurtName {
-                        Text(verbatim: "\(stadsdeel) · \(wijk) · \(buurt)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Text(verbatim: specimen.displayNeighborhood)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    TextField(
-                        "Neighborhood Override",
-                        text: Binding(
-                            get: { specimen.neighborhoodOverride ?? "" },
-                            set: { newValue in
-                                service.setNeighborhoodOverride(newValue, for: specimen)
-                            }
-                        )
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isTextInputFocused)
-                }
-
-                Divider()
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Taxonomy")
-                        .font(.caption.weight(.semibold))
-
-                    TaxonomyFieldView(
-                        title: "Bike Brand",
-                        options: service.taxonomy.mergedOptions(
-                            base: service.taxonomy.bikeBrand,
-                            customValues: service.customValues(for: \.bikeBrand)
-                        ),
-                        value: Binding(
-                            get: { specimen.bikeBrand },
-                            set: { specimen.bikeBrand = $0 }
-                        ),
-                        isFocused: $isTextInputFocused,
-                        onCommit: { service.saveAndBackup() }
-                    )
-
-                    TaxonomyFieldView(
-                        title: "Bag Origin",
-                        options: service.taxonomy.mergedOptions(
-                            base: service.taxonomy.bagOrigin,
-                            customValues: service.customValues(for: \.bagOrigin)
-                        ),
-                        value: Binding(
-                            get: { specimen.bagOrigin },
-                            set: { specimen.bagOrigin = $0 }
-                        ),
-                        isFocused: $isTextInputFocused,
-                        onCommit: { service.saveAndBackup() }
-                    )
-
-                    TaxonomyFieldView(
-                        title: "Bag Type",
-                        options: service.taxonomy.mergedOptions(
-                            base: service.taxonomy.bagType,
-                            customValues: service.customValues(for: \.bagType)
-                        ),
-                        value: Binding(
-                            get: { specimen.bagType },
-                            set: { specimen.bagType = $0 }
-                        ),
-                        isFocused: $isTextInputFocused,
-                        onCommit: { service.saveAndBackup() }
-                    )
-
-                    TaxonomyFieldView(
-                        title: "Bag Color",
-                        options: service.taxonomy.mergedOptions(
-                            base: service.taxonomy.bagColor,
-                            customValues: service.customValues(for: \.bagColor)
-                        ),
-                        value: Binding(
-                            get: { specimen.bagColor },
-                            set: { specimen.bagColor = $0 }
-                        ),
-                        isFocused: $isTextInputFocused,
-                        onCommit: { service.saveAndBackup() }
-                    )
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Integrity")
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Status")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Picker(
-                            "Integrity",
                             selection: Binding(
-                                get: { specimen.integrity },
-                                set: { newValue in
-                                    specimen.integrity = newValue
-                                    service.saveAndBackup()
+                                get: { specimen.status },
+                                set: { newStatus in
+                                    service.setStatus(newStatus, for: specimen)
                                 }
                             )
                         ) {
-                            Text("Unset").tag(Optional<BagIntegrity>.none)
-                            ForEach(BagIntegrity.allCases, id: \.self) { item in
-                                Text(item.displayLabel).tag(Optional(item))
+                            ForEach(SpecimenStatus.allCases, id: \.self) { status in
+                                Text(status.displayLabel).tag(status)
                             }
+                        } label: {
+                            EmptyView()
                         }
+                        .pickerStyle(.segmented)
                         .labelsHidden()
                     }
-                }
 
-                Divider()
+                    Divider()
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Notes")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField(
-                        "Field notes",
-                        text: Binding(
-                            get: { specimen.notes ?? "" },
-                            set: { newValue in
-                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                                specimen.notes = trimmed.isEmpty ? nil : newValue
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Location")
+                                .font(.caption.weight(.semibold))
+                            Spacer()
+                            Button(showNeighborhoodOverride || hasOverride ? "Hide Override" : "Override") {
+                                showNeighborhoodOverride.toggle()
                             }
-                        ),
-                        axis: .vertical
-                    )
-                    .lineLimit(3...6)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isTextInputFocused)
-                    .onSubmit {
-                        service.saveAndBackup()
+                            .buttonStyle(.borderless)
+                            .font(.caption2)
+                            .controlSize(.mini)
+                        }
+
+                        if let stadsdeel = specimen.stadsdeelName, let wijk = specimen.wijkName, let buurt = specimen.buurtName {
+                            Text(verbatim: "\(stadsdeel) · \(wijk) · \(buurt)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(verbatim: specimen.displayNeighborhood)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if showNeighborhoodOverride || hasOverride {
+                            TextField(
+                                "Neighborhood Override",
+                                text: Binding(
+                                    get: { specimen.neighborhoodOverride ?? "" },
+                                    set: { newValue in
+                                        service.setNeighborhoodOverride(newValue, for: specimen)
+                                    }
+                                )
+                            )
+                            .textFieldStyle(.roundedBorder)
+                            .focused($isTextInputFocused)
+                        }
                     }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Taxonomy")
+                            .font(.caption.weight(.semibold))
+
+                        TaxonomyFieldView(
+                            title: "Bag Origin",
+                            options: service.taxonomy.mergedOptions(
+                                base: service.taxonomy.bagOrigin,
+                                customValues: service.customValues(for: \.bagOrigin)
+                            ),
+                            value: Binding(
+                                get: { specimen.bagOrigin },
+                                set: { specimen.bagOrigin = $0 }
+                            ),
+                            isFocused: $isTextInputFocused,
+                            onCommit: { service.notifyBagOriginChanged(for: specimen) }
+                        )
+
+                        bagMLStrip(for: specimen, prediction: mlPrediction)
+
+                        TaxonomyFieldView(
+                            title: "Bag Color",
+                            options: service.taxonomy.mergedOptions(
+                                base: service.taxonomy.bagColor,
+                                customValues: service.customValues(for: \.bagColor)
+                            ),
+                            value: Binding(
+                                get: { specimen.bagColor },
+                                set: { specimen.bagColor = $0 }
+                            ),
+                            isFocused: $isTextInputFocused,
+                            onCommit: { service.saveAndBackup() }
+                        )
+
+                        TaxonomyFieldView(
+                            title: "Bag Type",
+                            options: service.taxonomy.mergedOptions(
+                                base: service.taxonomy.bagType,
+                                customValues: service.customValues(for: \.bagType)
+                            ),
+                            value: Binding(
+                                get: { specimen.bagType },
+                                set: { specimen.bagType = $0 }
+                            ),
+                            isFocused: $isTextInputFocused,
+                            onCommit: { service.saveAndBackup() }
+                        )
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            TaxonomyFieldView(
+                                title: "Bike Brand",
+                                options: service.taxonomy.mergedOptions(
+                                    base: service.taxonomy.bikeBrand,
+                                    customValues: service.customValues(for: \.bikeBrand)
+                                ),
+                                value: Binding(
+                                    get: { specimen.bikeBrand },
+                                    set: { specimen.bikeBrand = $0 }
+                                ),
+                                isFocused: $isTextInputFocused,
+                                onCommit: { service.saveAndBackup() }
+                            )
+
+                            if isBlank(specimen.bikeBrand), let brandGuess = mlPrediction?.predictedBikeBrand {
+                                let label = service.taxonomy.label(for: brandGuess, in: service.taxonomy.bikeBrand) ?? brandGuess
+                                Button {
+                                    service.acceptBagMLBikeBrand(brandGuess, for: specimen)
+                                } label: {
+                                    Text(verbatim: "OCR: \(label)")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Integrity")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Picker(
+                                selection: Binding(
+                                    get: { specimen.integrity },
+                                    set: { newValue in
+                                        specimen.integrity = newValue
+                                        service.saveAndBackup()
+                                    }
+                                )
+                            ) {
+                                Text("Unset").tag(Optional<BagIntegrity>.none)
+                                ForEach(BagIntegrity.allCases, id: \.self) { item in
+                                    Text(item.displayLabel).tag(Optional(item))
+                                }
+                            } label: {
+                                EmptyView()
+                            }
+                            .labelsHidden()
+                        }
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Notes")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField(
+                            "Field notes",
+                            text: Binding(
+                                get: { specimen.notes ?? "" },
+                                set: { newValue in
+                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    specimen.notes = trimmed.isEmpty ? nil : newValue
+                                }
+                            ),
+                            axis: .vertical
+                        )
+                        .lineLimit(2...4)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($isTextInputFocused)
+                        .onSubmit {
+                            service.saveAndBackup()
+                        }
+                    }
+
+                    Divider()
+
+                    aiSuggestionSection(for: specimen)
+                }
+                .padding(14)
+            }
+
+            Divider()
+
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("Split (⌥S)") {
+                        splitActiveHero(specimen)
+                    }
+                    .disabled(specimen.captures.count <= 1)
+                    .frame(maxWidth: .infinity)
+
+                    Button("Merge Prev (⌘M)") {
+                        mergeWithPrevious(specimen)
+                    }
+                    .disabled((activeIndex ?? 0) <= 0)
+                    .frame(maxWidth: .infinity)
                 }
 
-                Divider()
-
-                aiSuggestionSection(for: specimen)
-
-                Divider()
-
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Button("Split (⌥S)") {
-                            splitActiveHero(specimen)
-                        }
-                        .disabled(specimen.captures.count <= 1)
-                        .frame(maxWidth: .infinity)
-
-                        Button("Merge Prev (⌘M)") {
-                            mergeWithPrevious(specimen)
-                        }
-                        .disabled((activeIndex ?? 0) <= 0)
-                        .frame(maxWidth: .infinity)
+                HStack(spacing: 8) {
+                    Button("Archive (⌫)") {
+                        archiveAndAdvance(specimen)
                     }
+                    .frame(maxWidth: .infinity)
 
-                    HStack(spacing: 8) {
-                        Button("Archive (⌫)") {
-                            archiveAndAdvance(specimen)
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        Button("Curate (↩)") {
-                            curateAndAdvance(specimen)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .frame(maxWidth: .infinity)
+                    Button("Curate (↩)") {
+                        curateAndAdvance(specimen)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .padding(14)
+            .padding(12)
+            .background(.background)
         }
         .background(.background)
+    }
+
+    @ViewBuilder
+    private func bagMLStrip(for specimen: Specimen, prediction: BagMLPrediction?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if service.isPredictingSingleBagML && prediction == nil {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Analyzing bag...")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let prediction {
+                if !prediction.matchedOCRTokens.isEmpty {
+                    Text(verbatim: "OCR text: \(prediction.matchedOCRTokens.joined(separator: ", "))")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if !prediction.topCandidates.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(Array(prediction.topCandidates.enumerated()), id: \.element.label) { index, candidate in
+                                let label = service.taxonomy.label(for: candidate.label, in: service.taxonomy.bagOrigin) ?? candidate.label
+                                let pct = Int((candidate.confidence * 100.0).rounded())
+                                let shortcutTag = (index == 0 && isBlank(specimen.bagOrigin)) ? " (B)" : ""
+                                let title = "\(label) \(pct)%\(shortcutTag)"
+                                Button {
+                                    service.acceptBagMLOrigin(candidate.label, for: specimen)
+                                } label: {
+                                    Text(verbatim: title)
+                                        .font(.caption2.weight(index == 0 ? .semibold : .regular))
+                                        .fixedSize()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(index == 0 ? .accentColor : .secondary)
+                                .controlSize(.mini)
+                                .help("Source: \(candidate.source.displayLabel)")
+                            }
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Text("No bag match yet.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button("Train (⌘L)") {
+                            onOpenBagML()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption2)
+                    }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    Text("Tag brands or run Batch Scan.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button("Train (⌘L)") {
+                        onOpenBagML()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                }
+            }
+        }
+        .padding(7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func isBlank(_ value: String?) -> Bool {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
     }
 
     private var emptyQueueView: some View {
@@ -567,6 +708,11 @@ public struct TriageView: View {
             }
 
             switch chars {
+            case "b":
+                if let topOrigin = service.bagMLPredictions[specimen.id]?.topCandidates.first?.label {
+                    service.acceptBagMLOrigin(topOrigin, for: specimen)
+                }
+                return .handled
             case "c":
                 isCropEditing.toggle()
                 return .handled
@@ -672,7 +818,7 @@ public struct TriageView: View {
 
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("AI Assist")
+                Text("Cloud AI")
                     .font(.caption.weight(.semibold))
                 Spacer()
                 if service.isRequestingSuggestion {

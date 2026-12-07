@@ -91,6 +91,41 @@ public struct NormalizedRect: Codable, Equatable, Sendable {
         )
         return rect.clamped()
     }
+
+    /// Returns a normalized crop preserving center while locking exact oriented pixel aspect ratio.
+    public func enforcingAspectRatio(
+        _ aspectRatio: AspectRatio,
+        imageWidth: Double,
+        imageHeight: Double
+    ) -> NormalizedRect {
+        guard imageWidth > 0, imageHeight > 0 else {
+            return clamped()
+        }
+
+        let base = clamped()
+        let cx = min(max(base.x + base.width * 0.5, 0.0), 1.0)
+        let cy = min(max(base.y + base.height * 0.5, 0.0), 1.0)
+
+        let targetRatio = aspectRatio.numericRatio
+        let heightPerWidth = imageWidth / (targetRatio * imageHeight)
+        guard heightPerWidth > 0 else { return base }
+
+        let curWpx = base.width * imageWidth
+        let curHpx = base.height * imageHeight
+
+        var desiredW = (curWpx / max(curHpx, 1.0)) > targetRatio
+            ? (curHpx * targetRatio) / imageWidth
+            : base.width
+
+        let maxW = min(1.0, 1.0 / heightPerWidth)
+        let minW = min(max(Self.minSize, Self.minSize / heightPerWidth), maxW)
+        desiredW = min(max(desiredW, minW), maxW)
+        let desiredH = desiredW * heightPerWidth
+
+        let finalX = min(max(cx - desiredW * 0.5, 0.0), 1.0 - desiredW)
+        let finalY = min(max(cy - desiredH * 0.5, 0.0), 1.0 - desiredH)
+        return NormalizedRect(x: finalX, y: finalY, width: desiredW, height: desiredH)
+    }
 }
 
 /// Combined crop rectangle, straighten angle, and aspect lock for one Specimen.

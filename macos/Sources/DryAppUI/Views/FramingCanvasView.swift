@@ -134,7 +134,18 @@ public struct FramingCanvasView: View {
         self.onToggleCropEditing = onToggleCropEditing
         self.onCycleGuide = onCycleGuide
         self.onResetFraming = onResetFraming
-        self._draftFraming = State(initialValue: framing)
+        let lockedCrop = framing.crop.enforcingAspectRatio(
+            .fourByFive,
+            imageWidth: max(orientedSize.width, 1),
+            imageHeight: max(orientedSize.height, 1)
+        )
+        self._draftFraming = State(
+            initialValue: FramingState(
+                crop: lockedCrop,
+                rotationDegrees: framing.rotationDegrees,
+                aspectRatio: .fourByFive
+            )
+        )
     }
 
     public var body: some View {
@@ -176,7 +187,16 @@ public struct FramingCanvasView: View {
         }
         .onChange(of: framing) { _, newValue in
             if dragStartCrop == nil {
-                draftFraming = newValue
+                let lockedCrop = newValue.crop.enforcingAspectRatio(
+                    .fourByFive,
+                    imageWidth: max(orientedSize.width, 1),
+                    imageHeight: max(orientedSize.height, 1)
+                )
+                draftFraming = FramingState(
+                    crop: lockedCrop,
+                    rotationDegrees: newValue.rotationDegrees,
+                    aspectRatio: .fourByFive
+                )
             }
         }
     }
@@ -348,7 +368,7 @@ public struct FramingCanvasView: View {
         let dy = translation.height / max(imageRect.height, 1)
         let imgW = max(orientedSize.width, 1)
         let imgH = max(orientedSize.height, 1)
-        let targetRatio = draftFraming.aspectRatio.numericRatio
+        let targetRatio = AspectRatio.fourByFive.numericRatio
 
         // Normalized height = normalizedWidth * imgW / (targetRatio * imgH)
         let heightPerWidth = imgW / (targetRatio * imgH)
@@ -441,6 +461,7 @@ public struct FramingCanvasView: View {
             }
             .buttonStyle(.bordered)
             .tint(isCropEditing ? .accentColor : .secondary)
+            .fixedSize()
 
             Button {
                 onCycleGuide()
@@ -448,20 +469,22 @@ public struct FramingCanvasView: View {
                 Label("Guide: \(guide.displayLabel) (G)", systemImage: "viewfinder")
             }
             .buttonStyle(.bordered)
+            .fixedSize()
 
-            Picker("Aspect", selection: aspectBinding) {
-                ForEach(AspectRatio.allCases, id: \.self) { ratio in
-                    Text(verbatim: ratio.displayLabel).tag(ratio)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 150)
+            Text(verbatim: "4:5")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.quaternary, in: Capsule())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .help("Aspect ratio is locked to 4:5 across the archive.")
 
             HStack(spacing: 6) {
                 Text("Straighten")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 Slider(
                     value: Binding(
                         get: { draftFraming.rotationDegrees },
@@ -476,40 +499,23 @@ public struct FramingCanvasView: View {
                         }
                     }
                 )
-                .frame(width: 120)
+                .frame(width: 130)
                 Text(verbatim: String(format: "%.1f°", draftFraming.rotationDegrees))
                     .font(.caption.monospacedDigit())
                     .frame(width: 44, alignment: .trailing)
+                    .fixedSize()
             }
+            .fixedSize()
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Button("Reset (R)") {
                 onResetFraming()
             }
             .buttonStyle(.bordered)
+            .fixedSize()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-    }
-
-    private var aspectBinding: Binding<AspectRatio> {
-        Binding(
-            get: { draftFraming.aspectRatio },
-            set: { newRatio in
-                let centered = NormalizedRect.centeredAspectCrop(
-                    imageWidth: max(orientedSize.width, 1),
-                    imageHeight: max(orientedSize.height, 1),
-                    aspectRatio: newRatio
-                )
-                let updated = FramingState(
-                    crop: centered,
-                    rotationDegrees: draftFraming.rotationDegrees,
-                    aspectRatio: newRatio
-                )
-                draftFraming = updated
-                onCommitFraming(updated)
-            }
-        )
     }
 }

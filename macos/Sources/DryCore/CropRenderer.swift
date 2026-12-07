@@ -77,6 +77,44 @@ public enum CropRenderer {
         sourceImage: CGImage,
         request: CropRenderRequest
     ) throws -> CropRenderResult {
+        let rendered = try renderCGContextImage(sourceImage: sourceImage, request: request)
+        let encoded = try encodeImage(
+            rendered.image,
+            format: request.format,
+            jpegQuality: request.jpegQuality,
+            dpi: request.dpi
+        )
+
+        return CropRenderResult(
+            data: encoded,
+            width: rendered.width,
+            height: rendered.height,
+            bleedClipped: rendered.bleedClipped
+        )
+    }
+
+    /// Renders an oriented, straightened, and cropped CGImage directly in memory without JPEG encoding.
+    public static func renderCroppedCGImage(
+        sourceImage: CGImage,
+        framing: FramingState,
+        maxLongEdgePx: Int = 1024,
+        colorSpace: ExportColorSpace = .srgb
+    ) throws -> CGImage {
+        let request = CropRenderRequest(
+            framing: framing,
+            maxLongEdgePx: maxLongEdgePx,
+            colorSpace: colorSpace,
+            format: .jpeg,
+            jpegQuality: 0.9,
+            dpi: 72
+        )
+        return try renderCGContextImage(sourceImage: sourceImage, request: request).image
+    }
+
+    private static func renderCGContextImage(
+        sourceImage: CGImage,
+        request: CropRenderRequest
+    ) throws -> (image: CGImage, width: Int, height: Int, bleedClipped: Bool) {
         let srcW = Double(sourceImage.width)
         let srcH = Double(sourceImage.height)
         guard srcW >= 1, srcH >= 1 else {
@@ -174,19 +212,7 @@ public enum CropRenderer {
             throw CropRendererError.failedToSnapshotImage
         }
 
-        let encoded = try encodeImage(
-            outputImage,
-            format: request.format,
-            jpegQuality: request.jpegQuality,
-            dpi: request.dpi
-        )
-
-        return CropRenderResult(
-            data: encoded,
-            width: pixelW,
-            height: pixelH,
-            bleedClipped: bleedClipped
-        )
+        return (outputImage, pixelW, pixelH, bleedClipped)
     }
 
     /// Encodes an EXIF/GPS-stripped sRGB JPEG preview of the uncropped source image for AI assist.
