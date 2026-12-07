@@ -4,61 +4,1157 @@ const SECURITY_HEADERS = [
   ["X-Frame-Options", "DENY"],
 ];
 
-function twinPathFor(pathname) {
-  if (pathname === "/" || pathname === "") return "/index.md";
-  const cleaned = pathname.replace(/\/+$/, "");
-  if (cleaned === "/map" || cleaned === "/about") return `${cleaned}.md`;
-  if (/^\/specimen\/[a-z0-9-]+$/.test(cleaned)) return `${cleaned}.md`;
-  return null;
-}
+const MAX_MANIFEST_BYTES = 5 * 1024 * 1024;
+const MAX_MASTER_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_VARIANT_IMAGE_BYTES = 5 * 1024 * 1024;
 
-function wantsMarkdown(request) {
-  const accept = request.headers.get("Accept") || "";
-  return accept.includes("text/markdown");
-}
+const GPS_POLICIES = new Set(["coarsen150m", "buurtCentroid", "exact", "omit"]);
+const CAMERA_PROFILES = new Set(["iphone15Pro5x", "iphoneAir2x", "other"]);
+const ASPECT_RATIOS = new Set(["4:5", "1:1", "3:4"]);
 
-function withHeaders(response, { isMarkdown = false, includeVaryAccept = false } = {}) {
-  const res = new Response(response.body, response);
+const FALLBACK_TAXONOMY = {
+  version: 1,
+  bagOrigin: [],
+  bagType: [],
+  bagColor: [],
+  bikeBrand: [],
+  integrity: [],
+  cameraProfile: [],
+  aspectRatios: [],
+};
+
+function withSecurityHeaders(response, { includeVaryAccept = false, cacheControl = null, robotsTag = null } = {}) {
+  const noBody = response.status === 204 || response.status === 304;
+  const res = new Response(noBody ? null : response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+
   for (const [key, value] of SECURITY_HEADERS) {
     res.headers.set(key, value);
   }
   if (includeVaryAccept) {
-    res.headers.append("Vary", "Accept");
+    const existingVary = res.headers.get("Vary") || "";
+    const parts = existingVary
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!parts.some((p) => p.toLowerCase() === "accept")) {
+      res.headers.append("Vary", "Accept");
+    }
   }
-  if (isMarkdown) {
-    res.headers.set("Content-Type", "text/markdown; charset=utf-8");
-    return res;
+  if (cacheControl) {
+    res.headers.set("Cache-Control", cacheControl);
   }
+  if (robotsTag) {
+    res.headers.set("X-Robots-Tag", robotsTag);
+  }
+
   const contentType = res.headers.get("Content-Type") || "";
-  if (/^text\/(html|plain)$/.test(contentType)) {
+  if (/^text\/(html|plain)$/i.test(contentType)) {
     res.headers.set("Content-Type", `${contentType}; charset=utf-8`);
   }
   return res;
+}
+
+function jsonResponse(payload, status = 200, extraHeaders = {}) {
+  const headers = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
+  return withSecurityHeaders(
+    new Response(JSON.stringify(payload), { status, headers })
+  );
+}
+
+function textResponse(body, contentType, status = 200, options = {}) {
+  const headers = new Headers({
+    "Content-Type": contentType,
+  });
+  if (options.etag) {
+    headers.set("ETag", options.etag);
+  }
+  return withSecurityHeaders(new Response(body, { status, headers }), options);
+}
+
+function wantsMarkdown(request) {
+  const accept = request.headers.get("Accept") || "";
+  return accept.toLowerCase().includes("text/markdown");
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function emptyBundleManifest() {
+  return {
+    schemaVersion: 1,
+    exportedAt: "1970-01-01T00:00:00.000Z",
+    taxonomyVersion: 1,
+    gpsPolicy: "coarsen150m",
+    specimens: [],
+  };
+}
+
+function normalizeEtag(etag) {
+  return String(etag || "")
+    .trim()
+    .replace(/^W\//i, "")
+    .replace(/^"+|"+$/g, "");
+}
+
+function matchesIfNoneMatch(headerValue, etag) {
+  if (!headerValue || !etag) return false;
+  if (headerValue.trim() === "*") return true;
+  const target = normalizeEtag(etag);
+  return headerValue
+    .split(",")
+    .map((part) => normalizeEtag(part))
+    .some((candidate) => candidate === target);
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNullableString(value) {
+  return value === null || typeof value === "string";
+}
+
+function isNullableFiniteNumber(value) {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
+
+function isIsoDateTimeString(value) {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function hasExactAllowedKeys(obj, requiredKeys, optionalKeys = []) {
+  const allowed = new Set([...requiredKeys, ...optionalKeys]);
+  for (const key of requiredKeys) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) {
+      return `missing key "${key}"`;
+    }
+  }
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      return `unexpected key "${key}"`;
+    }
+  }
+  return null;
+}
+
+function validateManifest(data) {
+  if (!isPlainObject(data)) {
+    return "Bundle root must be an object.";
+  }
+  const rootKeyErr = hasExactAllowedKeys(data, [
+    "schemaVersion",
+    "exportedAt",
+    "taxonomyVersion",
+    "gpsPolicy",
+    "specimens",
+  ]);
+  if (rootKeyErr) return `Root ${rootKeyErr}.`;
+
+  if (data.schemaVersion !== 1) {
+    return "schemaVersion must be 1.";
+  }
+  if (!isIsoDateTimeString(data.exportedAt)) {
+    return "exportedAt must be an ISO-8601 date-time string.";
+  }
+  if (!Number.isInteger(data.taxonomyVersion) || data.taxonomyVersion < 1) {
+    return "taxonomyVersion must be an integer >= 1.";
+  }
+  if (!GPS_POLICIES.has(data.gpsPolicy)) {
+    return "gpsPolicy is invalid.";
+  }
+  if (!Array.isArray(data.specimens)) {
+    return "specimens must be an array.";
+  }
+
+  const seenSlugs = new Set();
+  for (let i = 0; i < data.specimens.length; i += 1) {
+    const s = data.specimens[i];
+    const p = `specimens[${i}]`;
+    if (!isPlainObject(s)) return `${p} must be an object.`;
+
+    const specErr = hasExactAllowedKeys(
+      s,
+      [
+        "id",
+        "slug",
+        "capturedAt",
+        "curatedAt",
+        "location",
+        "taxonomy",
+        "camera",
+        "framing",
+        "images",
+        "captureCount",
+      ],
+      ["notes"]
+    );
+    if (specErr) return `${p} ${specErr}.`;
+
+    if (
+      typeof s.id !== "string" ||
+      !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s.id)
+    ) {
+      return `${p}.id must be a UUID string.`;
+    }
+    if (typeof s.slug !== "string" || !/^[a-z0-9-]+$/.test(s.slug)) {
+      return `${p}.slug is invalid.`;
+    }
+    if (seenSlugs.has(s.slug)) {
+      return `Duplicate slug: ${s.slug}.`;
+    }
+    seenSlugs.add(s.slug);
+
+    if (!isIsoDateTimeString(s.capturedAt)) {
+      return `${p}.capturedAt is invalid.`;
+    }
+    if (!isIsoDateTimeString(s.curatedAt)) {
+      return `${p}.curatedAt is invalid.`;
+    }
+    if (!Number.isInteger(s.captureCount) || s.captureCount < 1) {
+      return `${p}.captureCount must be >= 1.`;
+    }
+    if (Object.prototype.hasOwnProperty.call(s, "notes") && !isNullableString(s.notes)) {
+      return `${p}.notes must be string or null.`;
+    }
+
+    // Location
+    if (!isPlainObject(s.location)) return `${p}.location must be an object.`;
+    const locErr = hasExactAllowedKeys(
+      s.location,
+      ["buurtCode", "buurtName", "wijkName", "stadsdeelName", "outsideAmsterdam"],
+      ["latitude", "longitude"]
+    );
+    if (locErr) return `${p}.location ${locErr}.`;
+    if (
+      !isNullableString(s.location.buurtCode) ||
+      !isNullableString(s.location.buurtName) ||
+      !isNullableString(s.location.wijkName) ||
+      !isNullableString(s.location.stadsdeelName) ||
+      typeof s.location.outsideAmsterdam !== "boolean"
+    ) {
+      return `${p}.location fields are invalid.`;
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(s.location, "latitude") &&
+      (!isNullableFiniteNumber(s.location.latitude) ||
+        (s.location.latitude !== null &&
+          (s.location.latitude < -90 || s.location.latitude > 90)))
+    ) {
+      return `${p}.location.latitude is invalid.`;
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(s.location, "longitude") &&
+      (!isNullableFiniteNumber(s.location.longitude) ||
+        (s.location.longitude !== null &&
+          (s.location.longitude < -180 || s.location.longitude > 180)))
+    ) {
+      return `${p}.location.longitude is invalid.`;
+    }
+
+    // Taxonomy
+    if (!isPlainObject(s.taxonomy)) return `${p}.taxonomy must be an object.`;
+    const taxErr = hasExactAllowedKeys(s.taxonomy, [
+      "bikeBrand",
+      "bagOrigin",
+      "bagType",
+      "bagColor",
+      "integrity",
+    ]);
+    if (taxErr) return `${p}.taxonomy ${taxErr}.`;
+    for (const key of ["bikeBrand", "bagOrigin", "bagType", "bagColor", "integrity"]) {
+      if (!isNullableString(s.taxonomy[key])) {
+        return `${p}.taxonomy.${key} must be string or null.`;
+      }
+    }
+
+    // Camera
+    if (!isPlainObject(s.camera)) return `${p}.camera must be an object.`;
+    const camErr = hasExactAllowedKeys(s.camera, [
+      "profile",
+      "cameraModel",
+      "lensModel",
+      "focalLength35mm",
+      "digitalZoomRatio",
+    ]);
+    if (camErr) return `${p}.camera ${camErr}.`;
+    if (
+      !CAMERA_PROFILES.has(s.camera.profile) ||
+      !isNullableString(s.camera.cameraModel) ||
+      !isNullableString(s.camera.lensModel)
+    ) {
+      return `${p}.camera fields are invalid.`;
+    }
+    if (
+      s.camera.focalLength35mm !== null &&
+      (!Number.isInteger(s.camera.focalLength35mm) || s.camera.focalLength35mm < 1)
+    ) {
+      return `${p}.camera.focalLength35mm is invalid.`;
+    }
+    if (
+      s.camera.digitalZoomRatio !== null &&
+      (typeof s.camera.digitalZoomRatio !== "number" ||
+        !Number.isFinite(s.camera.digitalZoomRatio) ||
+        s.camera.digitalZoomRatio < 0)
+    ) {
+      return `${p}.camera.digitalZoomRatio is invalid.`;
+    }
+
+    // Framing
+    if (!isPlainObject(s.framing)) return `${p}.framing must be an object.`;
+    const frameErr = hasExactAllowedKeys(s.framing, [
+      "aspectRatio",
+      "rotationDegrees",
+      "effectiveLongEdgePx",
+      "belowResolutionFloor",
+    ]);
+    if (frameErr) return `${p}.framing ${frameErr}.`;
+    if (
+      !ASPECT_RATIOS.has(s.framing.aspectRatio) ||
+      typeof s.framing.rotationDegrees !== "number" ||
+      !Number.isFinite(s.framing.rotationDegrees) ||
+      s.framing.rotationDegrees < -15 ||
+      s.framing.rotationDegrees > 15 ||
+      !Number.isInteger(s.framing.effectiveLongEdgePx) ||
+      s.framing.effectiveLongEdgePx < 1 ||
+      typeof s.framing.belowResolutionFloor !== "boolean"
+    ) {
+      return `${p}.framing fields are invalid.`;
+    }
+
+    // Images
+    if (!isPlainObject(s.images)) return `${p}.images must be an object.`;
+    const imgErr = hasExactAllowedKeys(s.images, [
+      "master",
+      "w1600",
+      "w800",
+      "width",
+      "height",
+    ]);
+    if (imgErr) return `${p}.images ${imgErr}.`;
+    if (
+      typeof s.images.master !== "string" ||
+      s.images.master.length === 0 ||
+      typeof s.images.w1600 !== "string" ||
+      s.images.w1600.length === 0 ||
+      typeof s.images.w800 !== "string" ||
+      s.images.w800.length === 0 ||
+      !Number.isInteger(s.images.width) ||
+      s.images.width < 1 ||
+      !Number.isInteger(s.images.height) ||
+      s.images.height < 1
+    ) {
+      return `${p}.images fields are invalid.`;
+    }
+  }
+
+  return null;
+}
+
+async function verifyPublishAuth(request, env) {
+  const configured = typeof env.DRY_PUBLISH_TOKEN === "string" ? env.DRY_PUBLISH_TOKEN.trim() : "";
+  if (configured.length < 16) {
+    return jsonResponse(
+      { error: "Publish endpoint is not configured on the server." },
+      503
+    );
+  }
+
+  const authHeader = request.headers.get("Authorization") || "";
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  const provided = match ? match[1].trim() : "";
+  if (!provided) {
+    return jsonResponse({ error: "Missing bearer token." }, 401);
+  }
+
+  const encoder = new TextEncoder();
+  const [providedHash, expectedHash] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(configured)),
+  ]);
+
+  if (!crypto.subtle.timingSafeEqual(providedHash, expectedHash)) {
+    return jsonResponse({ error: "Invalid bearer token." }, 401);
+  }
+
+  return null;
+}
+
+async function readLiveBundle(env) {
+  if (!env.MEDIA) {
+    const bundle = emptyBundleManifest();
+    return {
+      exists: false,
+      etag: '"empty-v1"',
+      rawText: JSON.stringify(bundle, null, 2),
+      bundle,
+    };
+  }
+
+  const obj = await env.MEDIA.get("data/specimens.json");
+  if (!obj) {
+    const bundle = emptyBundleManifest();
+    return {
+      exists: false,
+      etag: '"empty-v1"',
+      rawText: JSON.stringify(bundle, null, 2),
+      bundle,
+    };
+  }
+
+  const rawText = await obj.text();
+  try {
+    const parsed = JSON.parse(rawText);
+    return {
+      exists: true,
+      etag: obj.httpEtag || '"live-v1"',
+      rawText,
+      bundle: parsed,
+    };
+  } catch {
+    const bundle = emptyBundleManifest();
+    return {
+      exists: false,
+      etag: '"empty-v1"',
+      rawText: JSON.stringify(bundle, null, 2),
+      bundle,
+    };
+  }
+}
+
+async function loadInternalAssetJson(env, assetPath, requestUrl, fallbackValue) {
+  if (!env.ASSETS) return fallbackValue;
+  try {
+    const assetUrl = new URL(assetPath, requestUrl);
+    const res = await env.ASSETS.fetch(new Request(assetUrl.toString()));
+    if (!res.ok) return fallbackValue;
+    return await res.json();
+  } catch {
+    return fallbackValue;
+  }
+}
+
+function labelFor(value, list) {
+  if (!value) return "Unknown";
+  const match = (list || []).find(
+    (item) => String(item.id || "").toLowerCase() === String(value).toLowerCase()
+  );
+  return match ? match.label : value;
+}
+
+function formatNeighborhood(specimen) {
+  if (specimen.location?.outsideAmsterdam) {
+    return specimen.location.buurtName || "Outside Amsterdam";
+  }
+  const parts = [specimen.location?.wijkName, specimen.location?.buurtName].filter(
+    (part) => typeof part === "string" && part.trim().length > 0
+  );
+  if (parts.length === 2 && parts[0] === parts[1]) {
+    return parts[0];
+  }
+  if (parts.length > 0) {
+    return parts.join(" / ");
+  }
+  return specimen.location?.stadsdeelName || "Amsterdam";
+}
+
+function buildIndexMarkdown(bundle, taxonomy, origin) {
+  const specimens = bundle.specimens || [];
+  return [
+    "# Dry",
+    "",
+    "A typological archive of Amsterdam bicycle saddles covered in plastic bags.",
+    "",
+    `Total cataloged specimens: ${specimens.length}`,
+    "",
+    ...specimens.slice(0, 50).map(
+      (s) =>
+        `- [${s.slug}](${origin}/specimen/${s.slug}.md): ${s.location?.buurtName || "Outside Amsterdam"} | ${labelFor(s.taxonomy?.bagOrigin, taxonomy.bagOrigin)} | ${labelFor(s.taxonomy?.bikeBrand, taxonomy.bikeBrand)}`
+    ),
+    "",
+  ].join("\n");
+}
+
+function buildMapMarkdown(bundle) {
+  const specimens = bundle.specimens || [];
+  return [
+    "# Dry: Amsterdam Map",
+    "",
+    "Geographic distribution across Amsterdam administrative neighborhoods using 150-meter coarsened coordinates.",
+    "",
+    `Cataloged specimens: ${specimens.length}`,
+    "",
+  ].join("\n");
+}
+
+function buildAboutMarkdown(bundle) {
+  const specimens = bundle.specimens || [];
+  return [
+    "# About Dry",
+    "",
+    "Dry documents makeshift rain protection on Amsterdam bicycles. Each plate records one parked bicycle saddle wrapped in a grocery bag, produce bag, mailer, or cover.",
+    "",
+    `Cataloged specimens: ${specimens.length}`,
+    `GPS policy: ${bundle.gpsPolicy || "coarsen150m"}`,
+    "",
+  ].join("\n");
+}
+
+function buildSpecimenMarkdown(s, taxonomy) {
+  const neighborhood =
+    [s.location?.stadsdeelName, s.location?.wijkName, s.location?.buurtName]
+      .filter(Boolean)
+      .join(" / ") || "Outside Amsterdam";
+  return [
+    `# ${s.slug}`,
+    "",
+    `- Captured: ${s.capturedAt}`,
+    `- Neighborhood: ${neighborhood}`,
+    `- Bike brand: ${labelFor(s.taxonomy?.bikeBrand, taxonomy.bikeBrand)}`,
+    `- Bag origin: ${labelFor(s.taxonomy?.bagOrigin, taxonomy.bagOrigin)}`,
+    `- Bag type: ${labelFor(s.taxonomy?.bagType, taxonomy.bagType)}`,
+    `- Bag color: ${labelFor(s.taxonomy?.bagColor, taxonomy.bagColor)}`,
+    `- Integrity: ${labelFor(s.taxonomy?.integrity, taxonomy.integrity)}`,
+    `- Camera profile: ${labelFor(s.camera?.profile, taxonomy.cameraProfile)}`,
+    s.notes ? `- Notes: ${s.notes}` : null,
+    "",
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+}
+
+function buildSitemapXml(bundle, origin) {
+  const specimens = bundle.specimens || [];
+  const routes = ["/", "/map", "/about", ...specimens.map((s) => `/specimen/${s.slug}`)];
+  const entries = routes
+    .map((route) => `  <url>\n    <loc>${escapeHtml(origin + route)}</loc>\n  </url>`)
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
+}
+
+function buildRobotsTxt(origin) {
+  return `User-agent: *\nAllow: /\nDisallow: /specimen/_empty\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n# Agent index: ${origin}/llms.txt\n`;
+}
+
+function buildLlmsTxt(bundle, origin) {
+  const specimens = bundle.specimens || [];
+  return [
+    "# Dry",
+    "",
+    "> Typological photo archive of Amsterdam bicycle saddles covered in plastic bags.",
+    "",
+    "## Pages",
+    "",
+    `- [Archive grid](${origin}/index.md): ${specimens.length} cataloged plates`,
+    `- [Amsterdam map](${origin}/map.md): Neighborhood distribution`,
+    `- [About and stats](${origin}/about.md): Methodology and aggregate counts`,
+    "",
+  ].join("\n");
+}
+
+function buildLlmsFullTxt(bundle, taxonomy, origin) {
+  const indexMd = buildIndexMarkdown(bundle, taxonomy, origin);
+  const mapMd = buildMapMarkdown(bundle);
+  const aboutMd = buildAboutMarkdown(bundle);
+  const fullDocs = [indexMd, "---", mapMd, "---", aboutMd];
+  for (const s of bundle.specimens || []) {
+    fullDocs.push("---", buildSpecimenMarkdown(s, taxonomy));
+  }
+  return fullDocs.join("\n");
+}
+
+function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, origin }) {
+  const specimens = bundle.specimens || [];
+  const prev = index > 0 ? specimens[index - 1] : null;
+  const next = index < specimens.length - 1 ? specimens[index + 1] : null;
+
+  const img1600 = `/media/${String(specimen.images.w1600).replace(/^\/+/, "")}`;
+  const imgMaster = `/media/${String(specimen.images.master).replace(/^\/+/, "")}`;
+
+  const originLabel = labelFor(specimen.taxonomy?.bagOrigin, taxonomy.bagOrigin);
+  const brandLabel = labelFor(specimen.taxonomy?.bikeBrand, taxonomy.bikeBrand);
+  const bagTypeLabel = labelFor(specimen.taxonomy?.bagType, taxonomy.bagType);
+  const bagColorLabel = labelFor(specimen.taxonomy?.bagColor, taxonomy.bagColor);
+  const integrityLabel = labelFor(specimen.taxonomy?.integrity, taxonomy.integrity);
+  const cameraProfileLabel = labelFor(specimen.camera?.profile, taxonomy.cameraProfile);
+  const shortPlace = formatNeighborhood(specimen);
+
+  const neighborhoodParts = [
+    specimen.location?.stadsdeelName,
+    specimen.location?.wijkName,
+    specimen.location?.buurtName,
+  ].filter(Boolean);
+
+  const rows = [
+    ["Captured", String(specimen.capturedAt || "").slice(0, 10)],
+    [
+      "Neighborhood",
+      neighborhoodParts.length > 0 ? neighborhoodParts.join(" / ") : "Outside Amsterdam",
+    ],
+    ["Bike brand", brandLabel],
+    ["Bag origin", originLabel],
+    ["Bag type", bagTypeLabel],
+    ["Bag color", bagColorLabel],
+    ["Integrity", integrityLabel],
+    ["Camera profile", cameraProfileLabel],
+    ["Camera", specimen.camera?.cameraModel || "Unknown"],
+    ["Lens", specimen.camera?.lensModel || "Unknown"],
+    [
+      "Focal length",
+      specimen.camera?.focalLength35mm
+        ? `${specimen.camera.focalLength35mm}mm (35mm eq)`
+        : "Unknown",
+    ],
+    ["Aspect ratio", String(specimen.framing?.aspectRatio || "4:5")],
+    [
+      "Optical long edge",
+      `${specimen.framing?.effectiveLongEdgePx || 0} px${specimen.framing?.belowResolutionFloor ? " (below print floor)" : ""}`,
+    ],
+    ["Source captures", String(specimen.captureCount || 1)],
+  ];
+
+  const jsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Archive",
+        item: `${origin}/`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: specimen.slug,
+        item: `${origin}/specimen/${specimen.slug}`,
+      },
+    ],
+  }).replace(/</g, "\\u003c");
+
+  const stylesheetLinks = (stylesheets || [])
+    .map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`)
+    .join("\n    ");
+
+  const rowsHtml = rows
+    .map(
+      ([label, value]) =>
+        `<div class="flex items-baseline justify-between gap-4 py-2">\n` +
+        `  <dt class="text-[var(--ink-muted)]">${escapeHtml(label)}</dt>\n` +
+        `  <dd class="mono-meta text-right text-[var(--ink-primary)]">${escapeHtml(value)}</dd>\n` +
+        `</div>`
+    )
+    .join("\n            ");
+
+  const notesHtml = specimen.notes
+    ? `<div class="rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--ink-primary)]">\n` +
+      `  <p class="mb-1 font-medium text-[var(--ink-muted)]">Notes</p>\n` +
+      `  <p>${escapeHtml(specimen.notes)}</p>\n` +
+      `</div>`
+    : "";
+
+  const prevHtml = prev
+    ? `<a href="/specimen/${escapeHtml(prev.slug)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Prev: ${escapeHtml(prev.slug)}</a>`
+    : "<span></span>";
+
+  const nextHtml = next
+    ? `<a href="/specimen/${escapeHtml(next.slug)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Next: ${escapeHtml(next.slug)}</a>`
+    : "<span></span>";
+
+  const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
+  const gpsPolicy = String(bundle.gpsPolicy || "coarsen150m");
+  const description = `${originLabel} cover on a ${brandLabel} bicycle in ${shortPlace}.`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${escapeHtml(specimen.slug)} | Dry</title>
+    <meta name="description" content="${escapeHtml(description)}">
+    <link rel="canonical" href="${escapeHtml(origin)}/specimen/${escapeHtml(specimen.slug)}">
+    <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(specimen.slug)}.md">
+    ${stylesheetLinks}
+  </head>
+  <body class="flex min-h-screen flex-col antialiased">
+    <header class="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+      <div class="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
+        <div class="flex items-baseline gap-4">
+          <a href="/" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">Dry</a>
+          <span class="mono-meta text-xs text-[var(--ink-muted)]">${specimens.length} plates</span>
+        </div>
+        <nav aria-label="Primary" class="flex items-center gap-6 text-sm text-[var(--ink-muted)]">
+          <a href="/" class="transition-colors hover:text-[var(--ink-primary)]">Archive</a>
+          <a href="/map" class="transition-colors hover:text-[var(--ink-primary)]">Map</a>
+          <a href="/about" class="transition-colors hover:text-[var(--ink-primary)]">About</a>
+        </nav>
+      </div>
+    </header>
+    <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+      <div class="space-y-8">
+        <script type="application/ld+json">${jsonLd}</script>
+        <nav aria-label="Breadcrumb" class="text-xs text-[var(--ink-muted)]">
+          <a href="/" class="hover:text-[var(--ink-primary)]">Archive</a>
+          <span class="mx-2">/</span>
+          <span class="mono-meta text-[var(--ink-primary)]">${escapeHtml(specimen.slug)}</span>
+        </nav>
+        <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <figure class="space-y-3">
+            <div class="overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+              <img src="${escapeHtml(img1600)}" width="${specimen.images.width}" height="${specimen.images.height}" alt="${escapeHtml(`${specimen.slug}: ${originLabel} bag on ${brandLabel} bicycle in ${shortPlace}`)}" class="h-auto w-full object-contain">
+            </div>
+            <figcaption class="mono-meta flex items-center justify-between text-xs text-[var(--ink-muted)]">
+              <span>${specimen.images.width} x ${specimen.images.height} px</span>
+              <a href="${escapeHtml(imgMaster)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Full plate JPEG</a>
+            </figcaption>
+          </figure>
+          <aside class="space-y-6">
+            <div>
+              <h1 class="mono-meta text-xl font-semibold">${escapeHtml(specimen.slug)}</h1>
+              <p class="mt-1 text-sm text-[var(--ink-muted)]">${escapeHtml(originLabel)} on ${escapeHtml(brandLabel)}</p>
+            </div>
+            <dl class="divide-y divide-[var(--line-hairline)] border-y border-[var(--line-hairline)] text-xs">
+              ${rowsHtml}
+            </dl>
+            ${notesHtml}
+            <div class="flex items-center justify-between pt-2 text-xs">
+              ${prevHtml}
+              ${nextHtml}
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+    <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
+        <p>Amsterdam bicycle saddle typology. Coordinates follow ${escapeHtml(gpsPolicy)} policy.</p>
+        <div class="mono-meta flex items-center gap-4">
+          <span>Updated ${escapeHtml(exportedDay)}</span>
+          <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Methodology</a>
+          <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
+`;
+}
+
+async function handleNotFound(request, env, origin, { robotsTag = null, includeVaryAccept = false } = {}) {
+  if (env.ASSETS) {
+    try {
+      const notFoundUrl = new URL("/404.html", origin);
+      const res = await env.ASSETS.fetch(new Request(notFoundUrl.toString()));
+      if (res.ok) {
+        return withSecurityHeaders(
+          new Response(request.method === "HEAD" ? null : res.body, {
+            status: 404,
+            headers: {
+              "Content-Type": "text/html; charset=utf-8",
+              "Cache-Control": "no-store",
+            },
+          }),
+          { includeVaryAccept, robotsTag }
+        );
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return textResponse(request.method === "HEAD" ? null : "Not found", "text/plain; charset=utf-8", 404, {
+    includeVaryAccept,
+    cacheControl: "no-store",
+    robotsTag,
+  });
+}
+
+async function handlePublishApi(request, env, pathname) {
+  const authError = await verifyPublishAuth(request, env);
+  if (authError) return authError;
+
+  if (!env.MEDIA) {
+    return jsonResponse({ error: "MEDIA R2 bucket binding is missing." }, 503);
+  }
+
+  if (pathname === "/api/publish/status") {
+    if (request.method !== "GET") {
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+    const { exists, bundle } = await readLiveBundle(env);
+    return jsonResponse({
+      ok: true,
+      count: (bundle.specimens || []).length,
+      exportedAt: exists ? bundle.exportedAt : null,
+      slugs: (bundle.specimens || []).map((s) => s.slug),
+    });
+  }
+
+  if (pathname === "/api/publish/manifest") {
+    if (request.method !== "PUT") {
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+    const contentLengthHeader = Number(request.headers.get("Content-Length") || "0");
+    if (contentLengthHeader > MAX_MANIFEST_BYTES) {
+      return jsonResponse({ error: "Manifest exceeds 5 MB limit." }, 413);
+    }
+
+    const buffer = await request.arrayBuffer();
+    if (buffer.byteLength > MAX_MANIFEST_BYTES) {
+      return jsonResponse({ error: "Manifest exceeds 5 MB limit." }, 413);
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(new TextDecoder().decode(buffer));
+    } catch {
+      return jsonResponse({ error: "Invalid JSON payload." }, 400);
+    }
+
+    const validationError = validateManifest(parsed);
+    if (validationError) {
+      return jsonResponse({ error: validationError }, 400);
+    }
+
+    const encoded = JSON.stringify(parsed, null, 2);
+    await env.MEDIA.put("data/specimens.json", encoded, {
+      httpMetadata: { contentType: "application/json; charset=utf-8" },
+    });
+
+    return jsonResponse({
+      ok: true,
+      count: parsed.specimens.length,
+      exportedAt: parsed.exportedAt,
+    });
+  }
+
+  const mediaPutMatch = pathname.match(
+    /^\/api\/publish\/media\/([a-z0-9-]{1,64})\/(master\.jpg|1600\.jpg|800\.jpg)$/
+  );
+  if (mediaPutMatch) {
+    if (request.method !== "PUT") {
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+
+    const [, slug, variant] = mediaPutMatch;
+    const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
+    if (!contentType.startsWith("image/jpeg")) {
+      return jsonResponse({ error: "Content-Type must be image/jpeg." }, 415);
+    }
+
+    const maxBytes = variant === "master.jpg" ? MAX_MASTER_IMAGE_BYTES : MAX_VARIANT_IMAGE_BYTES;
+    const contentLengthHeader = Number(request.headers.get("Content-Length") || "0");
+    if (contentLengthHeader > maxBytes) {
+      return jsonResponse({ error: "Image payload exceeds size limit." }, 413);
+    }
+
+    const buffer = await request.arrayBuffer();
+    if (buffer.byteLength > maxBytes) {
+      return jsonResponse({ error: "Image payload exceeds size limit." }, 413);
+    }
+    const bytes = new Uint8Array(buffer);
+    if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+      return jsonResponse({ error: "Payload is not a valid JPEG." }, 400);
+    }
+
+    const key = `images/${slug}/${variant}`;
+    const stored = await env.MEDIA.put(key, buffer, {
+      httpMetadata: { contentType: "image/jpeg" },
+    });
+
+    return jsonResponse({
+      ok: true,
+      key,
+      bytes: buffer.byteLength,
+      etag: stored ? stored.httpEtag : null,
+    });
+  }
+
+  const mediaDeleteMatch = pathname.match(/^\/api\/publish\/media\/([a-z0-9-]{1,64})$/);
+  if (mediaDeleteMatch) {
+    if (request.method !== "DELETE") {
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+    const slug = mediaDeleteMatch[1];
+    await env.MEDIA.delete([
+      `images/${slug}/master.jpg`,
+      `images/${slug}/1600.jpg`,
+      `images/${slug}/800.jpg`,
+    ]);
+    return jsonResponse({ ok: true, deleted: slug });
+  }
+
+  return jsonResponse({ error: "Unknown publish endpoint." }, 404);
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const pathname = url.pathname;
+    const cleaned = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
+    const isReadMethod = request.method === "GET" || request.method === "HEAD";
 
-    if (pathname.endsWith(".md")) {
-      const mdRes = await env.ASSETS.fetch(request);
-      if (mdRes.ok) {
-        return withHeaders(mdRes, { isMarkdown: true, includeVaryAccept: true });
-      }
-      return withHeaders(mdRes);
+    // Block internal build metadata from public requests.
+    if (cleaned === "/_shell-assets.json" || cleaned === "/_taxonomy.json") {
+      return handleNotFound(request, env, url.origin, { cacheControl: "no-store" });
     }
 
-    const twinPath = twinPathFor(pathname);
-    if (twinPath && wantsMarkdown(request)) {
-      const twinUrl = new URL(twinPath, url);
-      const twinRes = await env.ASSETS.fetch(new Request(twinUrl, request));
-      if (twinRes.ok) {
-        return withHeaders(twinRes, { isMarkdown: true, includeVaryAccept: true });
+    // Authenticated publish API endpoints.
+    if (pathname.startsWith("/api/publish")) {
+      return handlePublishApi(request, env, pathname);
+    }
+
+    // Public live manifest.
+    if (pathname === "/api/specimens.json") {
+      if (!isReadMethod) {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      const { rawText, etag } = await readLiveBundle(env);
+      if (matchesIfNoneMatch(request.headers.get("If-None-Match"), etag)) {
+        return withSecurityHeaders(
+          new Response(null, {
+            status: 304,
+            headers: {
+              ETag: etag,
+              "Cache-Control": "public, max-age=0, must-revalidate",
+            },
+          })
+        );
+      }
+      return textResponse(
+        request.method === "HEAD" ? null : rawText,
+        "application/json; charset=utf-8",
+        200,
+        {
+          etag,
+          cacheControl: "public, max-age=0, must-revalidate",
+        }
+      );
+    }
+
+    // Public live R2 media variants.
+    const publicMediaMatch = pathname.match(
+      /^\/media\/images\/([a-z0-9-]{1,64})\/(master\.jpg|1600\.jpg|800\.jpg)$/
+    );
+    if (publicMediaMatch) {
+      if (!isReadMethod) {
+        return textResponse("Method not allowed", "text/plain; charset=utf-8", 405);
+      }
+      if (!env.MEDIA) {
+        return textResponse("Not found", "text/plain; charset=utf-8", 404);
+      }
+      const [, slug, variant] = publicMediaMatch;
+      const key = `images/${slug}/${variant}`;
+      const object =
+        request.method === "HEAD" ? await env.MEDIA.head(key) : await env.MEDIA.get(key);
+      if (!object) {
+        return textResponse("Not found", "text/plain; charset=utf-8", 404, {
+          cacheControl: "no-store",
+        });
+      }
+      if (matchesIfNoneMatch(request.headers.get("If-None-Match"), object.httpEtag)) {
+        return withSecurityHeaders(
+          new Response(null, {
+            status: 304,
+            headers: {
+              ETag: object.httpEtag,
+              "Cache-Control": "public, max-age=0, must-revalidate",
+            },
+          })
+        );
+      }
+      const headers = new Headers();
+      headers.set("Content-Type", object.httpMetadata?.contentType || "image/jpeg");
+      if (object.httpEtag) {
+        headers.set("ETag", object.httpEtag);
+      }
+      if (typeof object.size === "number") {
+        headers.set("Content-Length", String(object.size));
+      }
+      return withSecurityHeaders(
+        new Response(request.method === "HEAD" ? null : object.body, {
+          status: 200,
+          headers,
+        }),
+        { cacheControl: "public, max-age=0, must-revalidate" }
+      );
+    }
+
+    // Dynamic discovery & Markdown twins backed by live R2 data.
+    if (
+      isReadMethod &&
+      (cleaned === "/index.md" ||
+        cleaned === "/map.md" ||
+        cleaned === "/about.md" ||
+        cleaned === "/sitemap.xml" ||
+        cleaned === "/robots.txt" ||
+        cleaned === "/llms.txt" ||
+        cleaned === "/llms-full.txt" ||
+        /^\/specimen\/([a-z0-9-]+)\.md$/.test(cleaned))
+    ) {
+      const [{ bundle }, taxonomy] = await Promise.all([
+        readLiveBundle(env),
+        loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
+      ]);
+
+      const headBody = (content) => (request.method === "HEAD" ? null : content);
+
+      if (cleaned === "/robots.txt") {
+        return textResponse(headBody(buildRobotsTxt(url.origin)), "text/plain; charset=utf-8", 200, {
+          cacheControl: "public, max-age=0, must-revalidate",
+        });
+      }
+      if (cleaned === "/sitemap.xml") {
+        return textResponse(
+          headBody(buildSitemapXml(bundle, url.origin)),
+          "application/xml; charset=utf-8",
+          200,
+          { cacheControl: "public, max-age=0, must-revalidate" }
+        );
+      }
+      if (cleaned === "/llms.txt") {
+        return textResponse(headBody(buildLlmsTxt(bundle, url.origin)), "text/plain; charset=utf-8", 200, {
+          cacheControl: "public, max-age=0, must-revalidate",
+        });
+      }
+      if (cleaned === "/llms-full.txt") {
+        return textResponse(
+          headBody(buildLlmsFullTxt(bundle, taxonomy, url.origin)),
+          "text/plain; charset=utf-8",
+          200,
+          { cacheControl: "public, max-age=0, must-revalidate" }
+        );
+      }
+      if (cleaned === "/index.md") {
+        return textResponse(
+          headBody(buildIndexMarkdown(bundle, taxonomy, url.origin)),
+          "text/markdown; charset=utf-8",
+          200,
+          { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
+        );
+      }
+      if (cleaned === "/map.md") {
+        return textResponse(headBody(buildMapMarkdown(bundle)), "text/markdown; charset=utf-8", 200, {
+          includeVaryAccept: true,
+          cacheControl: "public, max-age=0, must-revalidate",
+        });
+      }
+      if (cleaned === "/about.md") {
+        return textResponse(headBody(buildAboutMarkdown(bundle)), "text/markdown; charset=utf-8", 200, {
+          includeVaryAccept: true,
+          cacheControl: "public, max-age=0, must-revalidate",
+        });
+      }
+
+      const mdMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)\.md$/);
+      if (mdMatch) {
+        const slug = mdMatch[1];
+        if (slug === "_empty") {
+          return handleNotFound(request, env, url.origin, {
+            includeVaryAccept: true,
+            robotsTag: "noindex, nofollow",
+          });
+        }
+        const specimen = (bundle.specimens || []).find((item) => item.slug === slug);
+        if (!specimen) {
+          return handleNotFound(request, env, url.origin, { includeVaryAccept: true });
+        }
+        return textResponse(
+          headBody(buildSpecimenMarkdown(specimen, taxonomy)),
+          "text/markdown; charset=utf-8",
+          200,
+          { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
+        );
       }
     }
 
+    // Dynamic SSR Specimen detail route (/specimen/:slug).
+    const specimenRouteMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)$/);
+    if (specimenRouteMatch) {
+      const slug = specimenRouteMatch[1];
+      if (slug === "_empty") {
+        return handleNotFound(request, env, url.origin, {
+          includeVaryAccept: true,
+          robotsTag: "noindex, nofollow",
+        });
+      }
+
+      const [{ bundle }, taxonomy, shellAssets] = await Promise.all([
+        readLiveBundle(env),
+        loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
+        loadInternalAssetJson(env, "/_shell-assets.json", url.origin, { stylesheets: [] }),
+      ]);
+
+      const specimens = bundle.specimens || [];
+      const index = specimens.findIndex((item) => item.slug === slug);
+      if (index < 0) {
+        return handleNotFound(request, env, url.origin, { includeVaryAccept: true });
+      }
+
+      const specimen = specimens[index];
+      if (wantsMarkdown(request)) {
+        return textResponse(
+          request.method === "HEAD" ? null : buildSpecimenMarkdown(specimen, taxonomy),
+          "text/markdown; charset=utf-8",
+          200,
+          { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
+        );
+      }
+
+      const html = renderSpecimenHtml({
+        bundle,
+        specimen,
+        index,
+        taxonomy,
+        stylesheets: shellAssets.stylesheets || [],
+        origin: url.origin,
+      });
+
+      return textResponse(
+        request.method === "HEAD" ? null : html,
+        "text/html; charset=utf-8",
+        200,
+        { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
+      );
+    }
+
+    // Markdown negotiation for /, /map, /about.
+    const isTopLevelTwinRoute = cleaned === "/" || cleaned === "/map" || cleaned === "/about";
+    if (isReadMethod && isTopLevelTwinRoute && wantsMarkdown(request)) {
+      const [{ bundle }, taxonomy] = await Promise.all([
+        readLiveBundle(env),
+        loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
+      ]);
+      const md =
+        cleaned === "/"
+          ? buildIndexMarkdown(bundle, taxonomy, url.origin)
+          : cleaned === "/map"
+            ? buildMapMarkdown(bundle)
+            : buildAboutMarkdown(bundle);
+      return textResponse(
+        request.method === "HEAD" ? null : md,
+        "text/markdown; charset=utf-8",
+        200,
+        { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
+      );
+    }
+
+    // Static assets shell fallback.
     const assetRes = await env.ASSETS.fetch(request);
-    return withHeaders(assetRes, { includeVaryAccept: Boolean(twinPath) });
+    return withSecurityHeaders(assetRes, {
+      includeVaryAccept: isTopLevelTwinRoute,
+    });
   },
 };

@@ -25,7 +25,7 @@ public enum FramingGuide: String, CaseIterable, Sendable {
     }
 }
 
-/// Minimal typological saddle guide overlay to align 5x optical and 2x digital shots.
+/// Minimal typological side/three-quarter saddle guide overlay to align 5x optical and 2x digital shots.
 public struct SaddleSilhouetteGuide: Shape {
     public init() {}
 
@@ -33,45 +33,56 @@ public struct SaddleSilhouetteGuide: Shape {
         var path = Path()
         let cx = rect.midX
         let cy = rect.midY
-        let w = rect.width * 0.42
-        let h = rect.height * 0.44
+        let saddleW = rect.width * 0.44
+        let saddleH = rect.height * 0.16
 
-        // Centered saddle silhouette: tapered nose at top, wider rear skirt below.
-        let topY = cy - h * 0.50
-        let waistY = cy - h * 0.05
-        let rearY = cy + h * 0.46
-        let noseHalfW = w * 0.14
-        let waistHalfW = w * 0.22
-        let rearHalfW = w * 0.50
+        let leftX = cx - saddleW * 0.50
+        let rightX = cx + saddleW * 0.50
+        let midX = cx + saddleW * 0.04
+        let deckY = cy - saddleH * 0.10
+        let noseTipY = cy - saddleH * 0.05
+        let rearCrestY = cy - saddleH * 0.68
+        let bellyY = cy + saddleH * 0.50
 
-        path.move(to: CGPoint(x: cx - noseHalfW, y: topY + h * 0.08))
+        // Side/three-quarter saddle profile: tapered nose left, gently raised skirt right.
+        path.move(to: CGPoint(x: leftX, y: noseTipY))
+        path.addCurve(
+            to: CGPoint(x: rightX - saddleW * 0.04, y: rearCrestY),
+            control1: CGPoint(x: leftX + saddleW * 0.30, y: deckY),
+            control2: CGPoint(x: midX + saddleW * 0.16, y: deckY - saddleH * 0.15)
+        )
         path.addQuadCurve(
-            to: CGPoint(x: cx + noseHalfW, y: topY + h * 0.08),
-            control: CGPoint(x: cx, y: topY - h * 0.04)
+            to: CGPoint(x: rightX, y: bellyY - saddleH * 0.10),
+            control: CGPoint(x: rightX + saddleW * 0.05, y: rearCrestY + saddleH * 0.35)
         )
         path.addCurve(
-            to: CGPoint(x: cx + rearHalfW, y: rearY - h * 0.14),
-            control1: CGPoint(x: cx + waistHalfW, y: waistY),
-            control2: CGPoint(x: cx + rearHalfW, y: cy + h * 0.10)
+            to: CGPoint(x: leftX + saddleW * 0.12, y: bellyY - saddleH * 0.25),
+            control1: CGPoint(x: rightX - saddleW * 0.20, y: bellyY + saddleH * 0.20),
+            control2: CGPoint(x: midX, y: bellyY)
         )
         path.addQuadCurve(
-            to: CGPoint(x: cx, y: rearY),
-            control: CGPoint(x: cx + rearHalfW * 0.72, y: rearY + h * 0.04)
-        )
-        path.addQuadCurve(
-            to: CGPoint(x: cx - rearHalfW, y: rearY - h * 0.14),
-            control: CGPoint(x: cx - rearHalfW * 0.72, y: rearY + h * 0.04)
-        )
-        path.addCurve(
-            to: CGPoint(x: cx - noseHalfW, y: topY + h * 0.08),
-            control1: CGPoint(x: cx - rearHalfW, y: cy + h * 0.10),
-            control2: CGPoint(x: cx - waistHalfW, y: waistY)
+            to: CGPoint(x: leftX, y: noseTipY),
+            control: CGPoint(x: leftX, y: noseTipY + saddleH * 0.35)
         )
         path.closeSubpath()
 
-        // Horizontal alignment baseline through center.
+        // Short seatpost reference stub centered underneath the saddle rails.
+        let postTopY = bellyY - saddleH * 0.12
+        let postBottomY = cy + rect.height * 0.24
+        let postHalfW = saddleW * 0.055
+        path.move(to: CGPoint(x: cx - postHalfW, y: postTopY))
+        path.addLine(to: CGPoint(x: cx - postHalfW, y: postBottomY))
+        path.move(to: CGPoint(x: cx + postHalfW, y: postTopY))
+        path.addLine(to: CGPoint(x: cx + postHalfW, y: postBottomY))
+
+        // Subtle horizontal and vertical center alignment ticks.
         path.move(to: CGPoint(x: rect.minX + rect.width * 0.08, y: cy))
+        path.addLine(to: CGPoint(x: leftX - saddleW * 0.10, y: cy))
+        path.move(to: CGPoint(x: rightX + saddleW * 0.10, y: cy))
         path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.08, y: cy))
+
+        path.move(to: CGPoint(x: cx, y: rect.minY + rect.height * 0.14))
+        path.addLine(to: CGPoint(x: cx, y: rearCrestY - saddleH * 0.35))
 
         return path
     }
@@ -444,6 +455,7 @@ public struct FramingCanvasView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(width: 150)
 
             HStack(spacing: 6) {

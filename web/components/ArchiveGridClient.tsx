@@ -1,23 +1,24 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
+import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { formatNeighborhood, labelFor, mediaUrlFor } from "@/lib/format";
-import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
+import type { TaxonomyCatalog } from "@/lib/schema";
 
 type SortMode = "slug" | "newest" | "oldest" | "neighborhood";
 
 interface ArchiveGridClientProps {
-  specimens: BundleSpecimen[];
   taxonomy: TaxonomyCatalog;
   mediaBaseUrl: string;
 }
 
 export function ArchiveGridClient({
-  specimens,
   taxonomy,
   mediaBaseUrl,
 }: ArchiveGridClientProps) {
+  const { bundle } = useLiveArchive();
+  const specimens = bundle.specimens;
+
   const [neighborhoodFilter, setNeighborhoodFilter] = useState("");
   const [bagOriginFilter, setBagOriginFilter] = useState("");
   const [bagTypeFilter, setBagTypeFilter] = useState("");
@@ -120,8 +121,8 @@ export function ArchiveGridClient({
     return (
       <section className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-10 text-center">
         <p className="text-sm text-[var(--ink-muted)]">
-          No plates exported yet. Curate sightings in Dry and run pnpm
-          import:bundle to populate this archive.
+          No curated plates yet. Mark sightings as Curated in Dry to publish
+          them here.
         </p>
       </section>
     );
@@ -275,7 +276,7 @@ export function ArchiveGridClient({
             );
 
             return (
-              <Link
+              <a
                 key={specimen.id}
                 href={`/specimen/${specimen.slug}`}
                 className="group block"
@@ -308,7 +309,7 @@ export function ArchiveGridClient({
                     </p>
                   </figcaption>
                 </figure>
-              </Link>
+              </a>
             );
           })}
         </div>

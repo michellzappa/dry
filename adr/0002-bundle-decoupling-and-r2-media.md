@@ -1,6 +1,6 @@
 # 0002. Bundle decoupling and R2 media
 
-- **Status:** Accepted
+- **Status:** Superseded by [0005-live-r2-publish-and-worker-archive.md](0005-live-r2-publish-and-worker-archive.md)
 - **Date:** 2026-12-07
 
 ## Context

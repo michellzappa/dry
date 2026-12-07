@@ -2,7 +2,7 @@ import DryCore
 import Foundation
 import Security
 
-/// Errors returned when saving or deleting AI provider secrets in Keychain.
+/// Errors returned when saving or deleting secrets in macOS Keychain.
 public enum KeychainStoreError: Error, LocalizedError {
     case unexpectedStatus(OSStatus)
 
@@ -14,20 +14,43 @@ public enum KeychainStoreError: Error, LocalizedError {
     }
 }
 
-/// Stores and retrieves optional AI provider API keys in the macOS Keychain.
+/// Stores and retrieves optional AI provider API keys and publish tokens in Keychain.
 public enum KeychainStore {
-    private static let serviceName = "com.centaurlabs.dry.ai"
+    private static let aiServiceName = "com.centaurlabs.dry.ai"
+    private static let publishServiceName = "com.centaurlabs.dry.publish"
+    private static let publishAccount = "live-publish"
 
     public static func saveAPIKey(_ key: String, for provider: AIProviderKind) throws {
-        let account = provider.rawValue
-        let data = Data(key.utf8)
+        try saveSecret(key, service: aiServiceName, account: provider.rawValue)
+    }
 
+    public static func loadAPIKey(for provider: AIProviderKind) -> String? {
+        loadSecret(service: aiServiceName, account: provider.rawValue)
+    }
+
+    public static func deleteAPIKey(for provider: AIProviderKind) throws {
+        try deleteSecret(service: aiServiceName, account: provider.rawValue)
+    }
+
+    public static func savePublishToken(_ token: String) throws {
+        try saveSecret(token, service: publishServiceName, account: publishAccount)
+    }
+
+    public static func loadPublishToken() -> String? {
+        loadSecret(service: publishServiceName, account: publishAccount)
+    }
+
+    public static func deletePublishToken() throws {
+        try deleteSecret(service: publishServiceName, account: publishAccount)
+    }
+
+    private static func saveSecret(_ secret: String, service: String, account: String) throws {
+        let data = Data(secret.utf8)
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: serviceName,
+            kSecAttrService: service,
             kSecAttrAccount: account
         ]
-
         let attributes: [CFString: Any] = [
             kSecValueData: data
         ]
@@ -36,7 +59,6 @@ public enum KeychainStore {
         if updateStatus == errSecSuccess {
             return
         }
-
         if updateStatus != errSecItemNotFound {
             throw KeychainStoreError.unexpectedStatus(updateStatus)
         }
@@ -51,11 +73,11 @@ public enum KeychainStore {
         }
     }
 
-    public static func loadAPIKey(for provider: AIProviderKind) -> String? {
+    private static func loadSecret(service: String, account: String) -> String? {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: serviceName,
-            kSecAttrAccount: provider.rawValue,
+            kSecAttrService: service,
+            kSecAttrAccount: account,
             kSecReturnData: true,
             kSecMatchLimit: kSecMatchLimitOne
         ]
@@ -64,18 +86,18 @@ public enum KeychainStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess,
               let data = result as? Data,
-              let key = String(data: data, encoding: .utf8),
-              !key.isEmpty else {
+              let secret = String(data: data, encoding: .utf8),
+              !secret.isEmpty else {
             return nil
         }
-        return key
+        return secret
     }
 
-    public static func deleteAPIKey(for provider: AIProviderKind) throws {
+    private static func deleteSecret(service: String, account: String) throws {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: serviceName,
-            kSecAttrAccount: provider.rawValue
+            kSecAttrService: service,
+            kSecAttrAccount: account
         ]
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

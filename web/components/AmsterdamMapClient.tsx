@@ -1,10 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { ProjectedBuurtFeature } from "@/lib/amsterdam-map";
+import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import { formatNeighborhood, labelFor, mediaUrlFor } from "@/lib/format";
+import {
+  type MapBounds,
+  type ProjectedBuurtFeature,
+  projectCoordinate,
+} from "@/lib/geo-projection";
+import type { TaxonomyCatalog } from "@/lib/schema";
 
-export interface ProjectedMapSpecimen {
+interface ProjectedMapSpecimen {
   slug: string;
   x: number | null;
   y: number | null;
@@ -19,21 +25,55 @@ export interface ProjectedMapSpecimen {
 interface AmsterdamMapClientProps {
   width: number;
   height: number;
+  bounds: MapBounds;
   features: ProjectedBuurtFeature[];
-  specimens: ProjectedMapSpecimen[];
+  taxonomy: TaxonomyCatalog;
+  mediaBaseUrl: string;
 }
 
 export function AmsterdamMapClient({
   width,
   height,
+  bounds,
   features,
-  specimens,
+  taxonomy,
+  mediaBaseUrl,
 }: AmsterdamMapClientProps) {
-  const [selectedBuurtCode, setSelectedBuurtCode] = useState<string | null>(null);
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
-  const [hoveredBuurt, setHoveredBuurt] = useState<ProjectedBuurtFeature | null>(
+  const { bundle } = useLiveArchive();
+
+  const specimens: ProjectedMapSpecimen[] = useMemo(() => {
+    return bundle.specimens.map((s) => {
+      const hasCoords =
+        typeof s.location.latitude === "number" &&
+        typeof s.location.longitude === "number";
+      const point = hasCoords
+        ? projectCoordinate(
+            s.location.latitude as number,
+            s.location.longitude as number,
+            bounds
+          )
+        : null;
+
+      return {
+        slug: s.slug,
+        x: point ? point.x : null,
+        y: point ? point.y : null,
+        buurtCode: s.location.buurtCode,
+        neighborhoodLabel: formatNeighborhood(s),
+        bagOriginLabel: labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin),
+        bikeBrandLabel: labelFor(s.taxonomy.bikeBrand, taxonomy.bikeBrand),
+        capturedDate: s.capturedAt.slice(0, 10),
+        thumbUrl: mediaUrlFor(s.images.w800, mediaBaseUrl),
+      };
+    });
+  }, [bundle.specimens, bounds, taxonomy, mediaBaseUrl]);
+
+  const [selectedBuurtCode, setSelectedBuurtCode] = useState<string | null>(
     null
   );
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [hoveredBuurt, setHoveredBuurt] =
+    useState<ProjectedBuurtFeature | null>(null);
 
   const countsByBuurt = useMemo(() => {
     const map = new Map<string, number>();
@@ -166,18 +206,18 @@ export function AmsterdamMapClient({
               : "Recent mapped sightings"}
           </h2>
           <p className="mono-meta mt-1 text-xs text-[var(--ink-muted)]">
-            {specimens.length} exported specimens
+            {specimens.length} published specimens
           </p>
 
           {visibleSpecimens.length === 0 ? (
             <p className="mt-4 text-xs text-[var(--ink-muted)]">
-              No exported sightings in this selection.
+              No published sightings in this selection.
             </p>
           ) : (
             <ul className="mt-4 space-y-3">
               {visibleSpecimens.map((item) => (
                 <li key={item.slug}>
-                  <Link
+                  <a
                     href={`/specimen/${item.slug}`}
                     className="flex items-center gap-3 rounded border border-transparent p-1.5 transition-colors hover:border-[var(--line-hairline)]"
                   >
@@ -195,7 +235,7 @@ export function AmsterdamMapClient({
                         {item.bagOriginLabel} / {item.bikeBrandLabel}
                       </p>
                     </div>
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>

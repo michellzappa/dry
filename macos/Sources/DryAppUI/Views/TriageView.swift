@@ -116,6 +116,7 @@ public struct TriageView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(width: 260)
 
             if let specimen = activeSpecimen, let idx = activeIndex {

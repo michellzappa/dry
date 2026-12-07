@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ArchiveGridClient } from "@/components/ArchiveGridClient";
-import { loadBundle, loadTaxonomy } from "@/lib/archive";
+import { loadTaxonomy } from "@/lib/archive";
 
 export const metadata: Metadata = {
   title: "Dry | Amsterdam Bicycle Saddle Archive",
@@ -9,7 +9,6 @@ export const metadata: Metadata = {
 };
 
 export default function ArchivePage() {
-  const bundle = loadBundle();
   const taxonomy = loadTaxonomy();
   const mediaBaseUrl = process.env.NEXT_PUBLIC_MEDIA_BASE_URL || "/media";
 
@@ -25,11 +24,7 @@ export default function ArchivePage() {
         </p>
       </section>
 
-      <ArchiveGridClient
-        specimens={bundle.specimens}
-        taxonomy={taxonomy}
-        mediaBaseUrl={mediaBaseUrl}
-      />
+      <ArchiveGridClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />
     </div>
   );
 }

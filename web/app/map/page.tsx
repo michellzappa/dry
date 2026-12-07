@@ -1,16 +1,7 @@
 import type { Metadata } from "next";
-import {
-  AmsterdamMapClient,
-  type ProjectedMapSpecimen,
-} from "@/components/AmsterdamMapClient";
-import { loadAmsterdamMapProjection, projectCoordinate } from "@/lib/amsterdam-map";
-import {
-  formatNeighborhood,
-  labelFor,
-  loadBundle,
-  loadTaxonomy,
-  mediaUrlFor,
-} from "@/lib/archive";
+import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
+import { loadAmsterdamMapProjection } from "@/lib/amsterdam-map";
+import { loadTaxonomy } from "@/lib/archive";
 
 export const metadata: Metadata = {
   title: "Map | Dry",
@@ -19,36 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default function MapPage() {
-  const bundle = loadBundle();
   const taxonomy = loadTaxonomy();
   const projection = loadAmsterdamMapProjection();
-
-  const projectedSpecimens: ProjectedMapSpecimen[] = bundle.specimens.map(
-    (s) => {
-      const hasCoords =
-        typeof s.location.latitude === "number" &&
-        typeof s.location.longitude === "number";
-      const point = hasCoords
-        ? projectCoordinate(
-            s.location.latitude as number,
-            s.location.longitude as number,
-            projection.bounds
-          )
-        : null;
-
-      return {
-        slug: s.slug,
-        x: point ? point.x : null,
-        y: point ? point.y : null,
-        buurtCode: s.location.buurtCode,
-        neighborhoodLabel: formatNeighborhood(s),
-        bagOriginLabel: labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin),
-        bikeBrandLabel: labelFor(s.taxonomy.bikeBrand, taxonomy.bikeBrand),
-        capturedDate: s.capturedAt.slice(0, 10),
-        thumbUrl: mediaUrlFor(s.images.w800),
-      };
-    }
-  );
+  const mediaBaseUrl = process.env.NEXT_PUBLIC_MEDIA_BASE_URL || "/media";
 
   return (
     <div className="space-y-6">
@@ -57,16 +21,18 @@ export default function MapPage() {
           Neighborhood Map
         </h1>
         <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          All 518 Amsterdam administrative neighborhoods shaded by exported
-          sighting count. Point markers use {bundle.gpsPolicy} coordinates.
+          Amsterdam administrative neighborhoods shaded by sighting count. Point
+          markers use coarsened public coordinates.
         </p>
       </section>
 
       <AmsterdamMapClient
         width={projection.width}
         height={projection.height}
+        bounds={projection.bounds}
         features={projection.features}
-        specimens={projectedSpecimens}
+        taxonomy={taxonomy}
+        mediaBaseUrl={mediaBaseUrl}
       />
     </div>
   );

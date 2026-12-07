@@ -23,13 +23,13 @@ dry/
 │   └── Tests/
 │       ├── DryCoreTests/  # Pure unit tests with zero live Photos dependency
 │       └── DryAppUITests/ # In-memory SwiftData and backup round-trip tests
-└── web/                   # Next.js static archive and Cloudflare Worker (Phase 3 built)
-    ├── app/               # Static App Router pages (/, /map, /specimen/[slug], /about)
-    ├── components/        # Interactive ArchiveGridClient and AmsterdamMapClient
-    ├── data/              # Committed specimens.json, taxonomy.json, amsterdam-buurten.json
-    ├── lib/               # Zod schemas, archive loaders, SVG map projection
-    ├── scripts/           # validate-bundle.mjs, import-bundle.mjs, media-sync.mjs, postbuild.mjs, sync-geo.mjs
-    ├── worker/            # Cloudflare Worker serving static assets and .md twins
+└── web/                   # Next.js shell, live data components, and Cloudflare Worker
+    ├── app/               # Static shell pages (/, /map, /about)
+    ├── components/        # LiveArchiveProvider, ArchiveGridClient, AmsterdamMapClient, AboutStatsClient
+    ├── data/              # Fallback specimens.json, taxonomy.json, amsterdam-buurten.json
+    ├── lib/               # Zod schemas, archive loaders, client-safe formatting, SVG map projection
+    ├── scripts/           # validate-bundle.mjs, import-bundle.mjs, media-sync.mjs, postbuild.mjs, sync-geo.mjs, check-live.mjs
+    ├── worker/            # Cloudflare Worker serving R2 live API/media, SSR /specimen/:slug, and .md twins
     └── wrangler.jsonc
 ```
 
@@ -56,7 +56,8 @@ dry/
   - `CropRenderer`: Applies straighten rotation and normalized crop rect via CoreGraphics and CoreImage, renders sRGB or Display P3 outputs, strips EXIF/GPS on web/AI outputs, and computes optical-equivalent resolution metrics.
 - **`Services/AI/`**:
   - `SuggestionProvider`: Protocol for optional vision models. Reads API keys from the macOS Keychain, encodes a downscaled EXIF-stripped JPEG preview, and returns structured `Suggestion` proposals without touching saved Specimen fields.
-- **`Services/Export/`**:
+- **`Services/Export/` & `Services/Publish/`**:
+  - `LivePublishService`: Tracks incremental plate fingerprints in `live-sync-state.json`, renders changed sRGB JPEGs via `WebPlateBuilder`, and pushes plates and `specimens.json` to `https://dry.michellzappa.com/api/publish/*` using a Keychain bearer token.
   - `WebBundleExporter`: Emits `specimens.json` and `master`, `1600`, and `800` JPEGs conforming to [spec/bundle.schema.json](../spec/bundle.schema.json).
   - `PrintPackExporter`: Expands crop regions to bleed margins, writes full-resolution TIFF or JPEG plates, generates `indesign-merge.csv`, and writes `print-report.txt`.
   - `LibraryBackupService`: Writes and imports `dry-library-backup.json` using atomic file replacement.

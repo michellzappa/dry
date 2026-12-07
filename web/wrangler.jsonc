@@ -5,11 +5,12 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
-  // Add custom domain routes once a domain is chosen:
-  // "routes": [
-  //   { "pattern": "example.com", "custom_domain": true }
-  // ],
-  // Exported images live in R2 bucket "dry-media" (synced by `pnpm media:sync`).
+  "routes": [
+    { "pattern": "dry.michellzappa.com", "custom_domain": true }
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "dry-media" }
+  ],
   "assets": {
     "directory": "./out",
     "binding": "ASSETS",

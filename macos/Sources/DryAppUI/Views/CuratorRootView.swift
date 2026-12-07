@@ -1,3 +1,4 @@
+import AppKit
 import DryCore
 import SwiftData
 import SwiftUI
@@ -51,6 +52,7 @@ public struct CuratorRootView: View {
                 if created.isAuthorized {
                     await created.syncAlbum(retryPendingExif: false)
                 }
+                created.scheduleLivePublish()
             }
         }
     }
@@ -95,6 +97,7 @@ public struct CuratorRootView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
                 .frame(width: 170)
             }
 
@@ -104,6 +107,8 @@ public struct CuratorRootView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.quaternary, in: Capsule())
+
+                liveStatusMenu(service: service)
 
                 Button {
                     service.undo()
@@ -170,6 +175,12 @@ public struct CuratorRootView: View {
                     .keyboardShortcut("1", modifiers: .command)
                 Button("") { workspaceMode = .catalog }
                     .keyboardShortcut("2", modifiers: .command)
+                Button("") {
+                    Task {
+                        await service.publishLiveNow(forceFullUpload: false)
+                    }
+                }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
             }
             .opacity(0)
             .frame(width: 0, height: 0)
@@ -242,5 +253,80 @@ public struct CuratorRootView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+
+    private func liveStatusMenu(service: PhotoIngestionService) -> some View {
+        let presentation = liveStatusPresentation(for: service)
+        return Menu {
+            Text(verbatim: presentation.detail)
+            Divider()
+            Button("Sync Now (⌘⇧P)") {
+                Task {
+                    await service.publishLiveNow(forceFullUpload: false)
+                }
+            }
+            .disabled(service.isLivePublishing)
+
+            Button("Force Full Re-upload") {
+                Task {
+                    await service.publishLiveNow(forceFullUpload: true)
+                }
+            }
+            .disabled(service.isLivePublishing)
+
+            Button("Open Live Archive") {
+                openLiveSite(service: service)
+            }
+
+            Divider()
+
+            Button("Live Sync Settings...") {
+                showSettings = true
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(presentation.color)
+                    .frame(width: 7, height: 7)
+                Text(verbatim: presentation.title)
+                    .font(.caption.monospacedDigit())
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.quaternary, in: Capsule())
+        }
+        .menuStyle(.borderlessButton)
+        .help(presentation.detail)
+    }
+
+    private func liveStatusPresentation(
+        for service: PhotoIngestionService
+    ) -> (title: String, detail: String, color: Color) {
+        switch service.livePublishStatus {
+        case .disabled:
+            return ("Live: Off", "Auto-publish is turned off in Settings.", .secondary)
+        case .missingToken:
+            return ("Live: Token", "Save a publish token in Settings to enable live sync.", .orange)
+        case .syncing(let detail):
+            return ("Publishing...", detail, .blue)
+        case .idle(let syncedCount, let lastPublishedAt):
+            let timeLabel = lastPublishedAt.map {
+                $0.formatted(date: .omitted, time: .shortened)
+            } ?? "not yet synced"
+            return (
+                "Live: \(syncedCount)",
+                "Synced \(syncedCount) plates (\(timeLabel)).",
+                .green
+            )
+        case .error(let message):
+            return ("Live: Error", message, .red)
+        }
+    }
+
+    private func openLiveSite(service: PhotoIngestionService) {
+        let trimmed = service.livePublishEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: trimmed) {
+            NSWorkspace.shared.open(url)
+        }
     }
 }

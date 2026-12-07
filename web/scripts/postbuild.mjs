@@ -8,7 +8,7 @@ const outDir = path.join(webRoot, "out");
 const dataPath = path.join(webRoot, "data/specimens.json");
 const taxonomyPath = path.join(webRoot, "data/taxonomy.json");
 
-const siteOrigin = (process.env.SITE_URL || "https://dry.archive").replace(/\/+$/, "");
+const siteOrigin = (process.env.SITE_URL || "https://dry.michellzappa.com").replace(/\/+$/, "");
 
 if (!fs.existsSync(outDir)) {
   console.error(`Missing Next.js export directory: ${outDir}`);
@@ -75,8 +75,25 @@ const sitemapEntries = publicRoutes
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapEntries}\n</urlset>\n`;
 fs.writeFileSync(path.join(outDir, "sitemap.xml"), sitemapXml);
 
-// Generate robots.txt
-const robotsTxt = `User-agent: *\nAllow: /\nDisallow: /specimen/_empty\n\nSitemap: ${siteOrigin}/sitemap.xml\n# Agent index: ${siteOrigin}/llms.txt\n`;
+// Extract built stylesheet hrefs from out/index.html for Worker SSR routes (/specimen/:slug).
+const indexHtml = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+const stylesheets = [];
+const linkTagRegex = /<link\b[^>]*>/gi;
+for (const tag of indexHtml.match(linkTagRegex) || []) {
+  if (!/rel=["']stylesheet["']/i.test(tag)) continue;
+  const hrefMatch = tag.match(/href=["']([^"']+)["']/i);
+  if (hrefMatch && hrefMatch[1] && !stylesheets.includes(hrefMatch[1])) {
+    stylesheets.push(hrefMatch[1]);
+  }
+}
+fs.writeFileSync(
+  path.join(outDir, "_shell-assets.json"),
+  JSON.stringify({ stylesheets, siteOrigin }, null, 2) + "\n"
+);
+fs.copyFileSync(taxonomyPath, path.join(outDir, "_taxonomy.json"));
+
+// Generate robots.txt (fallback; live Worker overrides dynamically from R2).
+const robotsTxt = `User-agent: *\nAllow: /\nDisallow: /specimen/_empty\nDisallow: /api/\n\nSitemap: ${siteOrigin}/sitemap.xml\n# Agent index: ${siteOrigin}/llms.txt\n`;
 fs.writeFileSync(path.join(outDir, "robots.txt"), robotsTxt);
 
 // Generate Markdown twins

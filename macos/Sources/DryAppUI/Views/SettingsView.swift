@@ -1,7 +1,8 @@
+import AppKit
 import DryCore
 import SwiftUI
 
-/// Settings sheet for watched album, clustering thresholds, resolution floor, AI, and backup.
+/// Settings sheet for watched album, clustering thresholds, live web sync, AI, and backup.
 public struct SettingsView: View {
     @Bindable public var service: PhotoIngestionService
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +10,11 @@ public struct SettingsView: View {
     @State private var apiKeyInput: String = ""
     @State private var hasSavedKey: Bool = false
     @State private var keychainStatus: String?
+
+    @State private var publishTokenInput: String = ""
+    @State private var hasPublishToken: Bool = false
+    @State private var publishStatusMessage: String?
+    @State private var isTestingLiveConnection: Bool = false
 
     public init(service: PhotoIngestionService) {
         self.service = service
@@ -94,6 +100,76 @@ public struct SettingsView: View {
                 }
             }
 
+            Section("Live Web Archive") {
+                Toggle("Auto-publish curated bikes", isOn: $service.livePublishEnabled)
+
+                TextField("Endpoint URL", text: $service.livePublishEndpoint)
+
+                Picker("Public GPS Policy", selection: $service.livePublishGPSPolicy) {
+                    ForEach(GPSPolicy.allCases, id: \.self) { policy in
+                        Text(policy.displayLabel).tag(policy)
+                    }
+                }
+
+                HStack {
+                    SecureField(
+                        hasPublishToken ? "Saved in Keychain (enter to replace)" : "Paste publish token",
+                        text: $publishTokenInput
+                    )
+                    Button("Save Token") {
+                        savePublishToken()
+                    }
+                    .disabled(publishTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if hasPublishToken {
+                        Button("Clear Token") {
+                            clearPublishToken()
+                        }
+                    }
+                }
+
+                if hasPublishToken {
+                    Label("Publish token is saved in Keychain", systemImage: "checkmark.shield")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+
+                HStack {
+                    Button("Sync Now") {
+                        Task {
+                            await service.publishLiveNow(forceFullUpload: false)
+                        }
+                    }
+                    .disabled(service.isLivePublishing || !hasPublishToken)
+
+                    Button("Test Connection") {
+                        Task {
+                            isTestingLiveConnection = true
+                            publishStatusMessage = await service.testLiveConnection()
+                            isTestingLiveConnection = false
+                        }
+                    }
+                    .disabled(isTestingLiveConnection || !hasPublishToken)
+
+                    Button("Open Live Site") {
+                        let trimmed = service.livePublishEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let url = URL(string: trimmed) {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+
+                if let publishStatusMessage {
+                    Text(verbatim: publishStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if let liveError = service.livePublishError {
+                    Text(verbatim: liveError)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+
             Section("AI Assist (Optional)") {
                 Picker("Provider", selection: $service.aiProvider) {
                     ForEach(AIProviderKind.allCases, id: \.self) { provider in
@@ -134,7 +210,7 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 580)
+        .frame(width: 560, height: 680)
         .onAppear {
             refreshKeyStatus()
         }
@@ -154,6 +230,33 @@ public struct SettingsView: View {
     private func refreshKeyStatus() {
         hasSavedKey = KeychainStore.loadAPIKey(for: service.aiProvider) != nil
         keychainStatus = nil
+        hasPublishToken = KeychainStore.loadPublishToken() != nil
+        publishStatusMessage = nil
+    }
+
+    private func savePublishToken() {
+        let trimmed = publishTokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            try KeychainStore.savePublishToken(trimmed)
+            publishTokenInput = ""
+            hasPublishToken = true
+            publishStatusMessage = "Saved publish token in Keychain."
+            service.refreshLivePublishStatus()
+        } catch {
+            publishStatusMessage = error.localizedDescription
+        }
+    }
+
+    private func clearPublishToken() {
+        do {
+            try KeychainStore.deletePublishToken()
+            hasPublishToken = false
+            publishStatusMessage = "Removed publish token from Keychain."
+            service.refreshLivePublishStatus()
+        } catch {
+            publishStatusMessage = error.localizedDescription
+        }
     }
 
     private func saveKey() {

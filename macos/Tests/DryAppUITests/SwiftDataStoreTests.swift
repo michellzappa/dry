@@ -20,7 +20,8 @@ final class SwiftDataStoreTests: XCTestCase {
         let context = container.mainContext
         let service = PhotoIngestionService(
             modelContext: context,
-            observeLibraryChanges: false
+            observeLibraryChanges: false,
+            enableLivePublish: false
         )
 
         let now = Date()
@@ -142,7 +143,8 @@ final class SwiftDataStoreTests: XCTestCase {
         let context = container.mainContext
         let service = PhotoIngestionService(
             modelContext: context,
-            observeLibraryChanges: false
+            observeLibraryChanges: false,
+            enableLivePublish: false
         )
 
         let now = Date()

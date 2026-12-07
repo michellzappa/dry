@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { LiveArchiveProvider } from "@/components/LiveArchiveProvider";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { loadBundle } from "@/lib/archive";
@@ -20,14 +21,13 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="flex min-h-screen flex-col antialiased">
-        <SiteHeader totalSpecimens={bundle.specimens.length} />
-        <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
-          {children}
-        </main>
-        <SiteFooter
-          gpsPolicy={bundle.gpsPolicy}
-          exportedAt={bundle.exportedAt}
-        />
+        <LiveArchiveProvider initialBundle={bundle}>
+          <SiteHeader />
+          <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+            {children}
+          </main>
+          <SiteFooter />
+        </LiveArchiveProvider>
       </body>
     </html>
   );

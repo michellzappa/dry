@@ -39,37 +39,6 @@ public final class WebBundleExporter {
         }
     }
 
-    private struct ExportJob: Sendable {
-        let id: UUID
-        let slug: String
-        let capturedAt: Date
-        let curatedAt: Date
-        let heroLocalIdentifier: String
-        let framing: FramingState
-        let orientedWidth: Int
-        let orientedHeight: Int
-        let digitalZoomRatio: Double?
-        let buurtCode: String?
-        let buurtName: String?
-        let wijkName: String?
-        let stadsdeelName: String?
-        let outsideAmsterdam: Bool
-        let coarsenedLocation: GPSCoarsener.Coordinates?
-        let bikeBrand: String?
-        let bagOrigin: String?
-        let bagType: String?
-        let bagColor: String?
-        let integrityRaw: String?
-        let cameraProfile: CameraProfile
-        let cameraModel: String?
-        let lensModel: String?
-        let focalLength35mm: Int?
-        let captureCount: Int
-        let notes: String?
-        let belowResolutionFloor: Bool
-        let effectiveLongEdgePx: Int
-    }
-
     public init() {}
 
     public func export(
@@ -83,87 +52,14 @@ public final class WebBundleExporter {
         allowNetworkDownload: Bool,
         onProgress: @MainActor (ExportProgress) -> Void
     ) async throws -> WebExportResult {
-        let curated = specimens
-            .filter { $0.status == .curated }
-            .sorted { lhs, rhs in
-                let ls = lhs.slug ?? "zzzz"
-                let rs = rhs.slug ?? "zzzz"
-                return ls == rs ? lhs.capturedAt < rhs.capturedAt : ls < rs
-            }
-
-        var existingSlugs = Set(specimens.compactMap(\.slug))
-        var jobs: [ExportJob] = []
-        var skippedMissing = 0
-
-        for specimen in curated {
-            guard let hero = specimen.heroCapture, !hero.missingFromPhotos else {
-                skippedMissing += 1
-                continue
-            }
-
-            let slug: String
-            if let currentSlug = specimen.slug, !currentSlug.isEmpty {
-                slug = currentSlug
-            } else {
-                let allocated = SlugAllocator.nextSlug(existingSlugs: existingSlugs)
-                existingSlugs.insert(allocated)
-                specimen.slug = allocated
-                slug = allocated
-            }
-
-            if specimen.curatedAt == nil {
-                specimen.curatedAt = Date()
-            }
-
-            let centroid = geoResolver?.centroid(forBuurtCode: specimen.buurtCode)
-            let coords = GPSCoarsener.apply(
-                policy: gpsPolicy,
-                latitude: specimen.anchorLatitude,
-                longitude: specimen.anchorLongitude,
-                buurtCentroid: centroid
-            )
-
-            let assessment = specimen.resolutionAssessment(floorPx: resolutionFloorPx)
-            let effectiveLongEdge = assessment?.effectiveOpticalLongEdgePx ?? max(hero.orientedPixelWidth, hero.orientedPixelHeight)
-            let belowFloor = assessment?.belowResolutionFloor ?? false
-
-            let safeBuurtName = specimen.neighborhoodOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolvedBuurtName = (safeBuurtName?.isEmpty == false) ? safeBuurtName : specimen.buurtName
-            let sanitizedFocal = hero.focalLength35mm.flatMap { $0 >= 1 ? $0 : nil }
-
-            jobs.append(
-                ExportJob(
-                    id: specimen.id,
-                    slug: slug,
-                    capturedAt: specimen.capturedAt,
-                    curatedAt: specimen.curatedAt ?? Date(),
-                    heroLocalIdentifier: hero.localIdentifier,
-                    framing: specimen.framing,
-                    orientedWidth: hero.orientedPixelWidth,
-                    orientedHeight: hero.orientedPixelHeight,
-                    digitalZoomRatio: hero.digitalZoomRatio,
-                    buurtCode: specimen.buurtCode,
-                    buurtName: resolvedBuurtName,
-                    wijkName: specimen.wijkName,
-                    stadsdeelName: specimen.stadsdeelName,
-                    outsideAmsterdam: specimen.geoStatus == .outsideAmsterdam,
-                    coarsenedLocation: coords,
-                    bikeBrand: specimen.bikeBrand,
-                    bagOrigin: specimen.bagOrigin,
-                    bagType: specimen.bagType,
-                    bagColor: specimen.bagColor,
-                    integrityRaw: specimen.integrityRaw,
-                    cameraProfile: hero.cameraProfile,
-                    cameraModel: hero.cameraModel,
-                    lensModel: hero.lensModel,
-                    focalLength35mm: sanitizedFocal,
-                    captureCount: max(specimen.captures.count, 1),
-                    notes: specimen.notes,
-                    belowResolutionFloor: belowFloor,
-                    effectiveLongEdgePx: max(effectiveLongEdge, 1)
-                )
-            )
-        }
+        let built = WebPlateBuilder.buildJobs(
+            specimens: specimens,
+            geoResolver: geoResolver,
+            gpsPolicy: gpsPolicy,
+            resolutionFloorPx: resolutionFloorPx
+        )
+        let jobs = built.jobs
+        var skippedMissing = built.skippedMissingCount
 
         let imagesRoot = destinationDirectory.appendingPathComponent("images", isDirectory: true)
         try FileManager.default.createDirectory(at: imagesRoot, withIntermediateDirectories: true)
@@ -183,7 +79,7 @@ public final class WebBundleExporter {
                 continue
             }
 
-            let rendered = try await Self.renderVariants(
+            let rendered = try await WebPlateBuilder.renderVariants(
                 image: fullImage,
                 framing: job.framing
             )
@@ -203,51 +99,13 @@ public final class WebBundleExporter {
                 belowFloorCount += 1
             }
 
-            let bundleItem = BundleSpecimen(
-                id: job.id,
-                slug: job.slug,
-                capturedAt: job.capturedAt,
-                curatedAt: job.curatedAt,
-                location: BundleLocation(
-                    buurtCode: job.buurtCode,
-                    buurtName: job.buurtName,
-                    wijkName: job.wijkName,
-                    stadsdeelName: job.stadsdeelName,
-                    outsideAmsterdam: job.outsideAmsterdam,
-                    latitude: job.coarsenedLocation?.latitude,
-                    longitude: job.coarsenedLocation?.longitude
-                ),
-                taxonomy: BundleTaxonomy(
-                    bikeBrand: job.bikeBrand,
-                    bagOrigin: job.bagOrigin,
-                    bagType: job.bagType,
-                    bagColor: job.bagColor,
-                    integrity: job.integrityRaw
-                ),
-                camera: BundleCamera(
-                    profile: job.cameraProfile,
-                    cameraModel: job.cameraModel,
-                    lensModel: job.lensModel,
-                    focalLength35mm: job.focalLength35mm,
-                    digitalZoomRatio: job.digitalZoomRatio
-                ),
-                framing: BundleFraming(
-                    aspectRatio: job.framing.aspectRatio,
-                    rotationDegrees: job.framing.rotationDegrees,
-                    effectiveLongEdgePx: job.effectiveLongEdgePx,
-                    belowResolutionFloor: job.belowResolutionFloor
-                ),
-                images: BundleImages(
-                    master: masterRel,
-                    w1600: w1600Rel,
-                    w800: w800Rel,
+            exportedSpecimens.append(
+                WebPlateBuilder.makeBundleSpecimen(
+                    job: job,
                     width: rendered.master.width,
                     height: rendered.master.height
-                ),
-                captureCount: job.captureCount,
-                notes: job.notes
+                )
             )
-            exportedSpecimens.append(bundleItem)
         }
 
         onProgress(ExportProgress(completed: jobs.count, total: jobs.count, currentSlug: ""))
@@ -270,53 +128,5 @@ public final class WebBundleExporter {
             skippedMissingCount: skippedMissing,
             belowFloorCount: belowFloorCount
         )
-    }
-
-    private struct RenderedVariants: Sendable {
-        let master: CropRenderResult
-        let w1600: CropRenderResult
-        let w800: CropRenderResult
-    }
-
-    private nonisolated static func renderVariants(
-        image: CGImage,
-        framing: FramingState
-    ) async throws -> RenderedVariants {
-        try await Task.detached(priority: .userInitiated) {
-            let master = try CropRenderer.render(
-                sourceImage: image,
-                request: CropRenderRequest(
-                    framing: framing,
-                    maxLongEdgePx: 0,
-                    colorSpace: .srgb,
-                    format: .jpeg,
-                    jpegQuality: 0.92,
-                    dpi: 72
-                )
-            )
-            let w1600 = try CropRenderer.render(
-                sourceImage: image,
-                request: CropRenderRequest(
-                    framing: framing,
-                    maxLongEdgePx: 1600,
-                    colorSpace: .srgb,
-                    format: .jpeg,
-                    jpegQuality: 0.86,
-                    dpi: 72
-                )
-            )
-            let w800 = try CropRenderer.render(
-                sourceImage: image,
-                request: CropRenderRequest(
-                    framing: framing,
-                    maxLongEdgePx: 800,
-                    colorSpace: .srgb,
-                    format: .jpeg,
-                    jpegQuality: 0.84,
-                    dpi: 72
-                )
-            )
-            return RenderedVariants(master: master, w1600: w1600, w800: w800)
-        }.value
     }
 }

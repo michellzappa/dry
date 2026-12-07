@@ -1,10 +1,11 @@
+"use client";
+
 import Link from "next/link";
+import { useLiveArchive } from "@/components/LiveArchiveProvider";
 
-interface SiteHeaderProps {
-  totalSpecimens: number;
-}
+export function SiteHeader() {
+  const { bundle } = useLiveArchive();
 
-export function SiteHeader({ totalSpecimens }: SiteHeaderProps) {
   return (
     <header className="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
@@ -16,7 +17,7 @@ export function SiteHeader({ totalSpecimens }: SiteHeaderProps) {
             Dry
           </Link>
           <span className="mono-meta text-xs text-[var(--ink-muted)]">
-            {totalSpecimens} plates
+            {bundle.specimens.length} plates
           </span>
         </div>
 

@@ -65,8 +65,12 @@ public final class PhotoIngestionService {
         static let allowNetworkDownload = "dry.allowNetworkDownload"
         static let aiProvider = "dry.aiProvider"
         static let aiModelId = "dry.aiModelId"
+        static let livePublishEnabled = "dry.livePublishEnabled"
+        static let livePublishEndpoint = "dry.livePublishEndpoint"
+        static let livePublishGPSPolicy = "dry.livePublishGPSPolicy"
     }
 
+    public static let defaultLiveEndpoint = "https://dry.michellzappa.com"
     private static let maxConcurrentExif = 4
 
     public let modelContext: ModelContext
@@ -75,6 +79,8 @@ public final class PhotoIngestionService {
     public let backupService: LibraryBackupService
     public let imageLoader: PhotoImageLoader
     public let visionService: VisionSuggestionService
+    public let livePublishService: LivePublishService
+    private let enableLivePublish: Bool
 
     public var albumTitle: String {
         didSet { UserDefaults.standard.set(albumTitle, forKey: DefaultsKey.albumTitle) }
@@ -100,6 +106,27 @@ public final class PhotoIngestionService {
     public var aiModelId: String {
         didSet { UserDefaults.standard.set(aiModelId, forKey: DefaultsKey.aiModelId) }
     }
+    public var livePublishEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(livePublishEnabled, forKey: DefaultsKey.livePublishEnabled)
+            refreshLivePublishStatus()
+            if livePublishEnabled {
+                scheduleLivePublish()
+            }
+        }
+    }
+    public var livePublishEndpoint: String {
+        didSet {
+            UserDefaults.standard.set(livePublishEndpoint, forKey: DefaultsKey.livePublishEndpoint)
+            refreshLivePublishStatus()
+        }
+    }
+    public var livePublishGPSPolicy: GPSPolicy {
+        didSet {
+            UserDefaults.standard.set(livePublishGPSPolicy.rawValue, forKey: DefaultsKey.livePublishGPSPolicy)
+            scheduleLivePublish()
+        }
+    }
 
     public var authorizationStatus: PHAuthorizationStatus = .notDetermined
     public var availableAlbums: [AlbumOption] = []
@@ -112,22 +139,33 @@ public final class PhotoIngestionService {
     public var suggestionError: String?
     public var lastBackupPath: String?
     public var syncGeneration: Int = 0
+    public var livePublishStatus: LivePublishStatus = .idle(syncedCount: 0, lastPublishedAt: nil)
+    public var lastLivePublishAt: Date?
+    public var livePublishError: String?
+    public var isLivePublishing: Bool = false
 
     private var undoStack: [UndoSnapshot] = []
     private var redoStack: [UndoSnapshot] = []
     private var observerBridge: PhotoLibraryChangeBridge?
+    private var livePublishDebounceTask: Task<Void, Never>?
+    private var needsFollowUpLivePublish: Bool = false
+    private var pendingForceFullLivePublish: Bool = false
 
     public init(
         modelContext: ModelContext,
         backupService: LibraryBackupService = LibraryBackupService(),
         imageLoader: PhotoImageLoader = PhotoImageLoader(),
         visionService: VisionSuggestionService = VisionSuggestionService(),
-        observeLibraryChanges: Bool = true
+        livePublishService: LivePublishService = LivePublishService(),
+        observeLibraryChanges: Bool = true,
+        enableLivePublish: Bool = true
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
         self.imageLoader = imageLoader
         self.visionService = visionService
+        self.livePublishService = livePublishService
+        self.enableLivePublish = enableLivePublish
 
         let defaults = UserDefaults.standard
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
@@ -142,6 +180,12 @@ public final class PhotoIngestionService {
         self.aiProvider = savedProvider
         let savedModel = defaults.string(forKey: DefaultsKey.aiModelId)?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.aiModelId = (savedModel?.isEmpty == false) ? savedModel! : savedProvider.defaultModel
+
+        self.livePublishEnabled = defaults.object(forKey: DefaultsKey.livePublishEnabled) as? Bool ?? true
+        let savedEndpoint = defaults.string(forKey: DefaultsKey.livePublishEndpoint)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.livePublishEndpoint = (savedEndpoint?.isEmpty == false) ? savedEndpoint! : Self.defaultLiveEndpoint
+        let savedGPSPolicy = defaults.string(forKey: DefaultsKey.livePublishGPSPolicy).flatMap(GPSPolicy.init(rawValue:)) ?? .coarsen150m
+        self.livePublishGPSPolicy = savedGPSPolicy
 
         self.geoResolver = try? AmsterdamGeoResolver.loadBundled()
         self.taxonomy = (try? TaxonomyCatalog.loadBundled()) ?? TaxonomyCatalog(
@@ -165,6 +209,8 @@ public final class PhotoIngestionService {
             self.observerBridge = bridge
             PHPhotoLibrary.shared().register(bridge)
         }
+
+        refreshLivePublishStatus()
     }
 
     public var isAuthorized: Bool {
@@ -939,6 +985,135 @@ public final class PhotoIngestionService {
         specimen.pendingSuggestionJSON = snapshot.pendingSuggestionJSON
     }
 
+    // MARK: - Live Web Archive Publishing
+
+    public func refreshLivePublishStatus() {
+        guard enableLivePublish else {
+            livePublishStatus = .disabled
+            return
+        }
+        guard livePublishEnabled else {
+            livePublishStatus = .disabled
+            return
+        }
+        guard KeychainStore.loadPublishToken() != nil else {
+            livePublishStatus = .missingToken
+            return
+        }
+        if isLivePublishing {
+            return
+        }
+        let state = livePublishService.loadState()
+        lastLivePublishAt = state?.lastPublishedAt
+        livePublishStatus = .idle(
+            syncedCount: state?.uploadedBySlug.count ?? 0,
+            lastPublishedAt: state?.lastPublishedAt
+        )
+    }
+
+    public func scheduleLivePublish() {
+        guard enableLivePublish, livePublishEnabled else { return }
+        if isLivePublishing {
+            needsFollowUpLivePublish = true
+            return
+        }
+        livePublishDebounceTask?.cancel()
+        livePublishDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            await self?.publishLiveNow(forceFullUpload: false)
+        }
+    }
+
+    public func publishLiveNow(forceFullUpload: Bool = false) async {
+        guard enableLivePublish else {
+            livePublishStatus = .disabled
+            return
+        }
+        if isLivePublishing {
+            needsFollowUpLivePublish = true
+            if forceFullUpload {
+                pendingForceFullLivePublish = true
+            }
+            return
+        }
+
+        livePublishDebounceTask?.cancel()
+        livePublishDebounceTask = nil
+
+        guard livePublishEnabled || forceFullUpload else {
+            livePublishStatus = .disabled
+            return
+        }
+        guard let token = KeychainStore.loadPublishToken(), !token.isEmpty else {
+            livePublishStatus = .missingToken
+            if forceFullUpload {
+                livePublishError = LivePublishError.missingToken.localizedDescription
+            }
+            return
+        }
+
+        isLivePublishing = true
+        livePublishError = nil
+        livePublishStatus = .syncing(detail: "Checking changes...")
+
+        let allSpecimens = fetchAllSpecimens()
+
+        do {
+            let result = try await livePublishService.publish(
+                specimens: allSpecimens,
+                taxonomy: taxonomy,
+                geoResolver: geoResolver,
+                imageLoader: imageLoader,
+                endpointURL: livePublishEndpoint,
+                token: token,
+                gpsPolicy: livePublishGPSPolicy,
+                resolutionFloorPx: resolutionFloorPx,
+                allowNetworkDownload: allowNetworkDownload,
+                forceFullUpload: forceFullUpload
+            ) { [weak self] detail in
+                self?.livePublishStatus = .syncing(detail: detail)
+            }
+
+            if !result.skippedNoChanges {
+                lastLivePublishAt = result.publishedAt
+                // WebPlateBuilder may have allocated immutable slugs/curatedAt timestamps.
+                try? modelContext.save()
+            }
+            livePublishStatus = .idle(
+                syncedCount: result.publishedCount,
+                lastPublishedAt: lastLivePublishAt ?? result.publishedAt
+            )
+        } catch {
+            livePublishError = error.localizedDescription
+            livePublishStatus = .error(error.localizedDescription)
+        }
+
+        isLivePublishing = false
+        if needsFollowUpLivePublish {
+            let followUpForce = pendingForceFullLivePublish
+            needsFollowUpLivePublish = false
+            pendingForceFullLivePublish = false
+            await publishLiveNow(forceFullUpload: followUpForce)
+        }
+    }
+
+    public func testLiveConnection() async -> String {
+        guard let token = KeychainStore.loadPublishToken(), !token.isEmpty else {
+            return LivePublishError.missingToken.localizedDescription
+        }
+        do {
+            let status = try await livePublishService.testConnection(
+                endpointURL: livePublishEndpoint,
+                token: token
+            )
+            let stamp = status.exportedAt ?? "none"
+            return "Connected: \(status.count) live plates (exportedAt: \(stamp))."
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     private func persistAndBackup() {
         do {
             try modelContext.save()
@@ -950,5 +1125,6 @@ public final class PhotoIngestionService {
         } catch {
             errorMessage = "Save or backup failed: \(error.localizedDescription)"
         }
+        scheduleLivePublish()
     }
 }

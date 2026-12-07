@@ -19,7 +19,7 @@ For each curated Specimen, `CropRenderer` renders the straightened, cropped Hero
 | `1600.jpg` | `1600px` max (2x retina) | High-density web plate and detail view |
 | `800.jpg` | `800px` max (1x web) | Typological grid thumbnail |
 
-**ImageIO WebP note**: macOS `ImageIO` (`CGImageDestination`) writes JPEG, PNG, HEIC, and TIFF natively without third-party dependencies, and does not encode WebP directly. `macos/` exports clean sRGB JPEGs to preserve zero Swift dependencies (see [0002. Bundle decoupling and R2 media](../adr/0002-bundle-decoupling-and-r2-media.md)). Cloudflare Images serves WebP or AVIF automatically to supported browsers on the edge.
+**ImageIO WebP note**: macOS `ImageIO` (`CGImageDestination`) writes JPEG, PNG, HEIC, and TIFF natively without third-party dependencies, and does not encode WebP directly. `macos/` exports clean sRGB JPEGs to preserve zero Swift dependencies (see [0005. Live R2 publish and Worker archive](../adr/0005-live-r2-publish-and-worker-archive.md)). Cloudflare Images serves WebP or AVIF automatically to supported browsers on the edge.
 
 ### Public GPS policy
 
@@ -42,27 +42,24 @@ Public Bundle exports default to `coarsen150m` so exact street addresses near pr
 
 ## Public web archive (`web/`)
 
-The public site follows house web standards:
+The public site runs on `https://dry.michellzappa.com`:
 
 - **Framework**: Next.js App Router with `output: "export"`, React 19, TypeScript, Tailwind CSS, Zod, and `pnpm`.
-- **Hosting**: Cloudflare Workers with static assets (`assets.directory` pointing to `web/out`), custom domain routes in `wrangler.jsonc`, and `workers_dev: false`.
-- **Media storage**: Cloudflare R2 bucket (`dry-media`) stores exported `master.jpg`, `1600.jpg`, and `800.jpg` files keyed by Specimen `slug`. `web/data/specimens.json` is committed to git and validated at build time against a Zod schema matching [spec/bundle.schema.json](../spec/bundle.schema.json). A sync script (`pnpm media:sync`) uploads new or changed files from a local Bundle folder to R2.
+- **Hosting**: Cloudflare Worker (`dry-archive`) with static shell assets (`assets.directory` pointing to `web/out`), custom domain route `dry.michellzappa.com`, and `workers_dev: false`.
+- **Live R2 sync**: Cloudflare R2 bucket (`dry-media`, bound as `MEDIA`) holds live `data/specimens.json` and `images/<slug>/{master,1600,800}.jpg`. `Dry.app` (`LivePublishService`) debounces curation changes (1.2s) and uploads only changed plates plus `specimens.json` to authenticated `/api/publish/*` routes using the Keychain/Worker `DRY_PUBLISH_TOKEN` secret (fail-closed if unset).
+- **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[slug]`, Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2. Offline export (`pnpm import:bundle`, `pnpm media:sync`) remains supported.
 
 ### Routes
 
 | Route | Purpose |
 |---|---|
-| `/` | Typological grid with client-side filter controls (by neighborhood, bike brand, bag origin, color, integrity, camera profile) and sort |
-| `/map` | Interactive Amsterdam neighborhood map showing Specimen distribution per Buurt/Wijk and coarsened points synced with filters |
-| `/specimen/[slug]` | Dedicated plate view with high-res zoomable image, full taxonomy metadata table, camera specs, and next/previous navigation |
-| `/about` | Project colophon, methodology note, and live aggregate counts derived from `specimens.json` |
+| `/` | Typological grid reading live `/api/specimens.json` with filter controls (neighborhood, bike brand, bag origin, color, integrity, camera profile) and sort |
+| `/map` | Interactive Amsterdam neighborhood map shaded from live sighting counts with coarsened point markers |
+| `/specimen/[slug]` | Worker-rendered plate view with high-res image, full taxonomy metadata table, camera specs, and next/previous navigation |
+| `/about` | Project colophon, methodology note, and live aggregate counts computed from `/api/specimens.json` |
 
-### Static build and quality gates
+### Static build and live checks
 
-- Every route renders full HTML content inside `<main>` without requiring client JavaScript for initial text.
-- Build scripts use Node built-ins only to generate and verify:
-  - `sitemap.xml` and `robots.txt`
-  - `1200x630` JPEG share cards (`og:image`)
-  - Markdown twins (`<route>.md`) and `/llms.txt`
-  - Zod schema validation on `web/data/specimens.json`
-- Run all human-facing prose in `web/` through `~/.claude/skills/humanizer`, verify zero em dashes appear in rendered text, and ensure every aggregate count is read from `specimens.json` rather than typed by hand.
+- Shell routes (`/`, `/map`, `/about`) render full HTML inside `<main>` without requiring client JavaScript for initial layout and methodology text, while `postbuild.mjs` verifies `<main>` and zero em/en dashes and exports `_shell-assets.json` + `_taxonomy.json` for Worker SSR.
+- `pnpm exec wrangler deploy` deploys the Worker and custom domain route; `pnpm check:live` verifies live HTTP responses, headers, twins, and unauthenticated `401` on `/api/publish/*`.
+- Run all human-facing prose in `web/` through `~/.claude/skills/humanizer` and ensure zero em dashes appear in rendered text.

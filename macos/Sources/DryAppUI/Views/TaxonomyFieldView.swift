@@ -63,6 +63,7 @@ public struct TaxonomyFieldView: View {
                         .frame(width: 18, height: 18)
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .frame(width: 24)
 
                 if value != nil {
