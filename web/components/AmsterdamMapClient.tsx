@@ -130,7 +130,7 @@ export function AmsterdamMapClient({
           <svg
             viewBox={`0 0 ${width} ${height}`}
             role="img"
-            aria-label="Amsterdam neighborhood specimen map"
+            aria-label="Amsterdam electric bike map"
             className="h-auto w-full"
           >
             <g>
@@ -186,7 +186,7 @@ export function AmsterdamMapClient({
             <span>
               {hoveredBuurt
                 ? `${hoveredBuurt.wijkName} / ${hoveredBuurt.buurtName} (${countsByBuurt.get(hoveredBuurt.buurtCode) || 0})`
-                : "Click a neighborhood polygon or point marker to filter plates."}
+                : "Click a neighborhood or marker to filter."}
             </span>
             {(selectedBuurtCode || selectedKey) && (
               <button
@@ -209,10 +209,10 @@ export function AmsterdamMapClient({
           <h2 className="text-sm font-semibold">
             {selectedBuurtFeature
               ? `${selectedBuurtFeature.wijkName} / ${selectedBuurtFeature.buurtName}`
-              : "Recent mapped sightings"}
+              : "Recent sightings"}
           </h2>
           <p className="mono-meta mt-1 text-xs text-[var(--ink-muted)]">
-            {specimens.length} published specimens
+            {specimens.length} plates
           </p>
 
           {visibleSpecimens.length === 0 ? (

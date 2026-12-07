@@ -144,9 +144,9 @@ fs.writeFileSync(path.join(outDir, "robots.txt"), robotsTxt);
 const indexMd = [
   "# Dry",
   "",
-  "A typological archive of Amsterdam bicycle saddles covered in plastic bags.",
+  "Photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
   "",
-  `Total cataloged specimens: ${specimens.length}`,
+  `Total plates: ${specimens.length}`,
   "",
   ...orderedSpecimens.slice(0, 50).map((s) => {
     const place = formatNeighborhood(s);
@@ -162,9 +162,9 @@ fs.writeFileSync(path.join(outDir, "index.md"), indexMd);
 const mapMd = [
   "# Dry: Amsterdam Map",
   "",
-  "Geographic distribution across Amsterdam administrative neighborhoods using 150-meter coarsened coordinates.",
+  "Electric bike sightings across Amsterdam neighborhoods.",
   "",
-  `Cataloged specimens: ${specimens.length}`,
+  `Plates: ${specimens.length}`,
   "",
 ].join("\n");
 fs.writeFileSync(path.join(outDir, "map.md"), mapMd);
@@ -172,10 +172,9 @@ fs.writeFileSync(path.join(outDir, "map.md"), mapMd);
 const aboutMd = [
   "# About Dry",
   "",
-  "Dry documents makeshift rain protection on Amsterdam bicycles. Each plate records one parked bicycle saddle wrapped in a grocery bag, produce bag, mailer, or cover.",
+  "Dry collects photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
   "",
-  `Cataloged specimens: ${specimens.length}`,
-  `GPS policy: ${bundle.gpsPolicy}`,
+  `Plates: ${specimens.length}`,
   "",
 ].join("\n");
 fs.writeFileSync(path.join(outDir, "about.md"), aboutMd);
@@ -215,13 +214,13 @@ for (const s of orderedSpecimens) {
 const llmsTxt = [
   "# Dry",
   "",
-  "> Typological photo archive of Amsterdam bicycle saddles covered in plastic bags.",
+  "> Photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
   "",
   "## Pages",
   "",
-  `- [Archive grid](${siteOrigin}/index.md): ${specimens.length} cataloged plates`,
-  `- [Amsterdam map](${siteOrigin}/map.md): Neighborhood distribution`,
-  `- [About and stats](${siteOrigin}/about.md): Methodology and aggregate counts`,
+  `- [Archive grid](${siteOrigin}/index.md): ${specimens.length} plates`,
+  `- [Amsterdam map](${siteOrigin}/map.md): Neighborhood sightings`,
+  `- [About](${siteOrigin}/about.md): Overview and counts`,
   "",
 ].join("\n");
 fs.writeFileSync(path.join(outDir, "llms.txt"), llmsTxt);

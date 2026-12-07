@@ -499,15 +499,15 @@ function formatSpecimenAlt(specimen, taxonomy) {
   const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand) : null;
 
   if (origin && brand) {
-    return `${origin} bag on ${brand} bicycle in ${place}`;
+    return `${origin} bag on ${brand} electric bike in ${place}`;
   }
   if (origin) {
-    return `${origin} bag on bicycle in ${place}`;
+    return `${origin} bag on electric bike in ${place}`;
   }
   if (brand) {
-    return `Covered ${brand} bicycle saddle in ${place}`;
+    return `Covered ${brand} electric bike saddle in ${place}`;
   }
-  return `Covered bicycle saddle in ${place}`;
+  return `Covered electric bike saddle in ${place}`;
 }
 
 function sortSpecimensNewest(specimens) {
@@ -545,9 +545,9 @@ function buildIndexMarkdown(bundle, taxonomy, origin) {
   return [
     "# Dry",
     "",
-    "A typological archive of Amsterdam bicycle saddles covered in plastic bags.",
+    "Photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
     "",
-    `Total cataloged specimens: ${specimens.length}`,
+    `Total plates: ${specimens.length}`,
     "",
     ...specimens.slice(0, 50).map((s) => {
       const place = formatNeighborhood(s);
@@ -565,9 +565,9 @@ function buildMapMarkdown(bundle) {
   return [
     "# Dry: Amsterdam Map",
     "",
-    "Geographic distribution across Amsterdam administrative neighborhoods using 150-meter coarsened coordinates.",
+    "Electric bike sightings across Amsterdam neighborhoods.",
     "",
-    `Cataloged specimens: ${specimens.length}`,
+    `Plates: ${specimens.length}`,
     "",
   ].join("\n");
 }
@@ -577,10 +577,9 @@ function buildAboutMarkdown(bundle) {
   return [
     "# About Dry",
     "",
-    "Dry documents makeshift rain protection on Amsterdam bicycles. Each plate records one parked bicycle saddle wrapped in a grocery bag, produce bag, mailer, or cover.",
+    "Dry collects photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
     "",
-    `Cataloged specimens: ${specimens.length}`,
-    `GPS policy: ${bundle.gpsPolicy || "coarsen150m"}`,
+    `Plates: ${specimens.length}`,
     "",
   ].join("\n");
 }
@@ -628,13 +627,13 @@ function buildLlmsTxt(bundle, origin) {
   return [
     "# Dry",
     "",
-    "> Typological photo archive of Amsterdam bicycle saddles covered in plastic bags.",
+    "> Photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
     "",
     "## Pages",
     "",
-    `- [Archive grid](${origin}/index.md): ${specimens.length} cataloged plates`,
-    `- [Amsterdam map](${origin}/map.md): Neighborhood distribution`,
-    `- [About and stats](${origin}/about.md): Methodology and aggregate counts`,
+    `- [Archive grid](${origin}/index.md): ${specimens.length} plates`,
+    `- [Amsterdam map](${origin}/map.md): Neighborhood sightings`,
+    `- [About](${origin}/about.md): Overview and counts`,
     "",
   ].join("\n");
 }
@@ -763,7 +762,6 @@ function renderSpecimenHtml({
     : "<span></span>";
 
   const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
-  const gpsPolicy = String(bundle.gpsPolicy || "coarsen150m");
   const description = `${altText}.`;
   const subtitleText = taxonomySubtitle ? `${capturedDay} · ${taxonomySubtitle}` : capturedDay;
 
@@ -829,10 +827,10 @@ function renderSpecimenHtml({
     </main>
     <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>Amsterdam bicycle saddle typology. Coordinates follow ${escapeHtml(gpsPolicy)} policy.</p>
+        <p>Electric bike saddles in Amsterdam.</p>
         <div class="mono-meta flex items-center gap-4">
           <span>Updated ${escapeHtml(exportedDay)}</span>
-          <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Methodology</a>
+          <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
         </div>
       </div>

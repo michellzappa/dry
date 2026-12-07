@@ -33,7 +33,7 @@ public enum SuggestionPromptBuilder {
         let integrities = taxonomy.integrity.map(\.id).joined(separator: ", ")
 
         return """
-        Analyze this photograph of an Amsterdam bicycle saddle covered with a plastic bag or cover.
+        Analyze this photograph of an Amsterdam electric bike (such as a VanMoof, Cowboy, Tenways, or Veloretti) with a plastic bag or cover over its saddle.
         Return ONLY one JSON object with no surrounding markdown or commentary:
         {
           "crop": { "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0 },

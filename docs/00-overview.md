@@ -2,7 +2,7 @@
 
 ## Goal
 
-Dry turns a live Apple Photos album of Amsterdam plastic-bagged bicycle saddles into a normalized typological archive for web publication and print zines.
+Dry turns a live Apple Photos album of electric bikes in Amsterdam with plastic bags over their saddles into a normalized archive for web publication and print zines.
 
 ## System overview
 
@@ -29,7 +29,7 @@ Use these terms consistently across code, documents, and UI.
 |---|---|
 | **Album** | The target Apple Photos regular album monitored by Dry (default title: `BikeBags`). |
 | **Capture** | One ingested image `PHAsset` stored with its EXIF metadata, oriented dimensions, and GPS coordinates. |
-| **Specimen** | One bicycle sighting made of one or more Captures grouped by time and distance. |
+| **Specimen** | One electric bike sighting made of one or more Captures grouped by time and distance. |
 | **Hero Capture** | The single Capture chosen to represent a Specimen in Framing, exports, and the Catalog grid. |
 | **Alternate Capture** | Any secondary Capture in a Specimen kept for reference. |
 | **Camera Profile** | Normalized optical source classification (`iphone15Pro5x`, `iphoneAir2x`, or `other`). |

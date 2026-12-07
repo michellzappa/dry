@@ -39,15 +39,15 @@ export function formatSpecimenAlt(
   const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand) : null;
 
   if (origin && brand) {
-    return `${origin} bag on ${brand} bicycle in ${place}`;
+    return `${origin} bag on ${brand} electric bike in ${place}`;
   }
   if (origin) {
-    return `${origin} bag on bicycle in ${place}`;
+    return `${origin} bag on electric bike in ${place}`;
   }
   if (brand) {
-    return `Covered ${brand} bicycle saddle in ${place}`;
+    return `Covered ${brand} electric bike saddle in ${place}`;
   }
-  return `Covered bicycle saddle in ${place}`;
+  return `Covered electric bike saddle in ${place}`;
 }
 
 export function sortSpecimensNewest(

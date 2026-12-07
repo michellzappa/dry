@@ -41,35 +41,25 @@ export function AboutStatsClient({ taxonomy }: { taxonomy: TaxonomyCatalog }) {
 
   return (
     <div className="space-y-10">
-      <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-        Before upload to this site, EXIF and GPS tags are stripped from all JPEG
-        files and public map coordinates follow the {bundle.gpsPolicy} policy so
-        private front doors are not pinpointed.
-      </p>
-
       <section className="space-y-4">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-          Archive totals
+          Totals
         </h2>
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">Cataloged plates</p>
+            <p className="text-xs text-[var(--ink-muted)]">Plates</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {stats.totalSpecimens}
             </p>
           </div>
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">
-              Amsterdam neighborhoods (Buurten)
-            </p>
+            <p className="text-xs text-[var(--ink-muted)]">Neighborhoods</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {stats.buurtCount}
             </p>
           </div>
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">
-              Amsterdam districts (Wijken)
-            </p>
+            <p className="text-xs text-[var(--ink-muted)]">Districts</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {stats.wijkCount}
             </p>
@@ -80,8 +70,8 @@ export function AboutStatsClient({ taxonomy }: { taxonomy: TaxonomyCatalog }) {
       <section className="grid gap-4 md:grid-cols-2">
         <BreakdownCard title="Bag origins" entries={stats.byBagOrigin} />
         <BreakdownCard title="Bike brands" entries={stats.byBikeBrand} />
-        <BreakdownCard title="Districts (Wijken)" entries={stats.byWijk} />
-        <BreakdownCard title="Camera profiles" entries={stats.byCameraProfile} />
+        <BreakdownCard title="Districts" entries={stats.byWijk} />
+        <BreakdownCard title="Cameras" entries={stats.byCameraProfile} />
       </section>
     </div>
   );

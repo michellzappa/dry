@@ -6,9 +6,9 @@ import { loadBundle } from "@/lib/archive";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Dry | Amsterdam Bicycle Saddle Archive",
+  title: "Dry | Amsterdam electric bike saddles",
   description:
-    "A typological photo archive of Amsterdam bicycle saddles wrapped in plastic bags.",
+    "Electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
 };
 
 export default function RootLayout({

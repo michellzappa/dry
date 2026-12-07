@@ -3,7 +3,7 @@ import DryCore
 import Foundation
 import SwiftData
 
-/// Primary domain entity representing one bicycle and saddle cover sighting.
+/// Primary domain entity representing one electric bike and saddle cover sighting.
 @Model
 public final class Specimen {
     @Attribute(.unique) public var id: UUID

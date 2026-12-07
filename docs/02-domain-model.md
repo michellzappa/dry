@@ -6,7 +6,7 @@ Dry models two primary entities (`Specimen` and `Capture`) and one configuration
 
 ### Specimen
 
-A Specimen represents one sighted bicycle and its saddle cover.
+A Specimen represents one sighted electric bike and its saddle cover.
 
 | Field | Type | Purpose |
 |---|---|---|

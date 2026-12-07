@@ -3,9 +3,9 @@ import { ArchiveGridClient } from "@/components/ArchiveGridClient";
 import { loadTaxonomy } from "@/lib/archive";
 
 export const metadata: Metadata = {
-  title: "Dry | Amsterdam Bicycle Saddle Archive",
+  title: "Dry | Amsterdam electric bike saddles",
   description:
-    "Typological archive of plastic-covered bicycle saddles photographed across Amsterdam neighborhoods.",
+    "Electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
 };
 
 export default function ArchivePage() {
@@ -16,11 +16,11 @@ export default function ArchivePage() {
     <div className="space-y-6">
       <section className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">
-          Amsterdam Saddle Covers
+          Electric bikes in Amsterdam
         </h1>
         <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Parked bicycles photographed across Amsterdam with plastic grocery
-          bags, mailers, and improvised covers protecting their saddles from rain.
+          Electric bikes like VanMoofs parked around Amsterdam with plastic bags
+          pulled over their saddles.
         </p>
       </section>
 

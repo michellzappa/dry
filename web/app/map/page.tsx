@@ -6,7 +6,7 @@ import { loadTaxonomy } from "@/lib/archive";
 export const metadata: Metadata = {
   title: "Map | Dry",
   description:
-    "Distribution of cataloged bicycle saddle covers across Amsterdam neighborhoods.",
+    "Where covered electric bike saddles appear across Amsterdam.",
 };
 
 export default function MapPage() {
@@ -18,11 +18,10 @@ export default function MapPage() {
     <div className="space-y-6">
       <section className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">
-          Neighborhood Map
+          Amsterdam map
         </h1>
         <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Amsterdam administrative neighborhoods shaded by sighting count. Point
-          markers use coarsened public coordinates.
+          Electric bike sightings across Amsterdam neighborhoods.
         </p>
       </section>
 

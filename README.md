@@ -1,6 +1,6 @@
 # Dry
 
-Dry is a typological archive of Amsterdam bicycle saddles covered in plastic bags.
+Dry is a photo archive of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.
 
 ## System layout
 
