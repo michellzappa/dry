@@ -2,7 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
-import { formatNeighborhood, labelFor, mediaUrlFor } from "@/lib/format";
+import {
+  formatNeighborhood,
+  formatTaxonomySummary,
+  mediaUrlFor,
+  publicSpecimenKey,
+  sortSpecimensNewest,
+} from "@/lib/format";
 import {
   type MapBounds,
   type ProjectedBuurtFeature,
@@ -11,13 +17,13 @@ import {
 import type { TaxonomyCatalog } from "@/lib/schema";
 
 interface ProjectedMapSpecimen {
-  slug: string;
+  key: string;
+  id: string;
   x: number | null;
   y: number | null;
   buurtCode: string | null;
   neighborhoodLabel: string;
-  bagOriginLabel: string;
-  bikeBrandLabel: string;
+  taxonomySummary: string | null;
   capturedDate: string;
   thumbUrl: string;
 }
@@ -42,7 +48,7 @@ export function AmsterdamMapClient({
   const { bundle } = useLiveArchive();
 
   const specimens: ProjectedMapSpecimen[] = useMemo(() => {
-    return bundle.specimens.map((s) => {
+    return sortSpecimensNewest(bundle.specimens).map((s) => {
       const hasCoords =
         typeof s.location.latitude === "number" &&
         typeof s.location.longitude === "number";
@@ -55,13 +61,13 @@ export function AmsterdamMapClient({
         : null;
 
       return {
-        slug: s.slug,
+        key: publicSpecimenKey(s),
+        id: s.id,
         x: point ? point.x : null,
         y: point ? point.y : null,
         buurtCode: s.location.buurtCode,
         neighborhoodLabel: formatNeighborhood(s),
-        bagOriginLabel: labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin),
-        bikeBrandLabel: labelFor(s.taxonomy.bikeBrand, taxonomy.bikeBrand),
+        taxonomySummary: formatTaxonomySummary(s, taxonomy),
         capturedDate: s.capturedAt.slice(0, 10),
         thumbUrl: mediaUrlFor(s.images.w800, mediaBaseUrl),
       };
@@ -71,7 +77,7 @@ export function AmsterdamMapClient({
   const [selectedBuurtCode, setSelectedBuurtCode] = useState<string | null>(
     null
   );
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoveredBuurt, setHoveredBuurt] =
     useState<ProjectedBuurtFeature | null>(null);
 
@@ -93,14 +99,14 @@ export function AmsterdamMapClient({
   }, [countsByBuurt]);
 
   const visibleSpecimens = useMemo(() => {
-    if (selectedSlug) {
-      return specimens.filter((s) => s.slug === selectedSlug);
+    if (selectedKey) {
+      return specimens.filter((s) => s.key === selectedKey);
     }
     if (selectedBuurtCode) {
       return specimens.filter((s) => s.buurtCode === selectedBuurtCode);
     }
     return specimens.slice(0, 18);
-  }, [specimens, selectedBuurtCode, selectedSlug]);
+  }, [specimens, selectedBuurtCode, selectedKey]);
 
   const selectedBuurtFeature = useMemo(() => {
     if (!selectedBuurtCode) return null;
@@ -139,7 +145,7 @@ export function AmsterdamMapClient({
                   onMouseEnter={() => setHoveredBuurt(feature)}
                   onMouseLeave={() => setHoveredBuurt(null)}
                   onClick={() => {
-                    setSelectedSlug(null);
+                    setSelectedKey(null);
                     setSelectedBuurtCode((prev) =>
                       prev === feature.buurtCode ? null : feature.buurtCode
                     );
@@ -151,10 +157,10 @@ export function AmsterdamMapClient({
             <g>
               {specimens.map((item) => {
                 if (item.x === null || item.y === null) return null;
-                const isSelected = selectedSlug === item.slug;
+                const isSelected = selectedKey === item.key;
                 return (
                   <circle
-                    key={item.slug}
+                    key={item.id}
                     cx={item.x}
                     cy={item.y}
                     r={isSelected ? 6 : 3.8}
@@ -164,11 +170,11 @@ export function AmsterdamMapClient({
                     className="cursor-pointer"
                     onClick={() => {
                       setSelectedBuurtCode(item.buurtCode);
-                      setSelectedSlug(item.slug);
+                      setSelectedKey(item.key);
                     }}
                   >
                     <title>
-                      {item.slug}: {item.neighborhoodLabel}
+                      {item.neighborhoodLabel} ({item.capturedDate})
                     </title>
                   </circle>
                 );
@@ -182,12 +188,12 @@ export function AmsterdamMapClient({
                 ? `${hoveredBuurt.wijkName} / ${hoveredBuurt.buurtName} (${countsByBuurt.get(hoveredBuurt.buurtCode) || 0})`
                 : "Click a neighborhood polygon or point marker to filter plates."}
             </span>
-            {(selectedBuurtCode || selectedSlug) && (
+            {(selectedBuurtCode || selectedKey) && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedBuurtCode(null);
-                  setSelectedSlug(null);
+                  setSelectedKey(null);
                 }}
                 className="rounded border border-[var(--line-hairline)] px-2 py-0.5 text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
               >
@@ -216,24 +222,28 @@ export function AmsterdamMapClient({
           ) : (
             <ul className="mt-4 space-y-3">
               {visibleSpecimens.map((item) => (
-                <li key={item.slug}>
+                <li key={item.id}>
                   <a
-                    href={`/specimen/${item.slug}`}
+                    href={`/specimen/${item.key}`}
                     className="flex items-center gap-3 rounded border border-transparent p-1.5 transition-colors hover:border-[var(--line-hairline)]"
                   >
                     <img
                       src={item.thumbUrl}
-                      alt={item.slug}
+                      alt={`${item.neighborhoodLabel} (${item.capturedDate})`}
                       className="h-14 w-11 rounded-sm border border-[var(--line-hairline)] object-cover"
                     />
                     <div className="min-w-0 text-xs">
-                      <p className="mono-meta font-medium">{item.slug}</p>
-                      <p className="truncate text-[var(--ink-muted)]">
+                      <p className="truncate font-medium text-[var(--ink-primary)]">
                         {item.neighborhoodLabel}
                       </p>
-                      <p className="truncate">
-                        {item.bagOriginLabel} / {item.bikeBrandLabel}
+                      <p className="mono-meta text-[11px] text-[var(--ink-muted)]">
+                        {item.capturedDate}
                       </p>
+                      {item.taxonomySummary !== null && (
+                        <p className="truncate text-[var(--ink-muted)]">
+                          {item.taxonomySummary}
+                        </p>
+                      )}
                     </div>
                   </a>
                 </li>

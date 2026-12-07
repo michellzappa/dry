@@ -2,10 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import {
   formatNeighborhood,
+  formatSpecimenAlt,
+  formatTaxonomySummary,
   labelFor,
   loadBundle,
   loadTaxonomy,
   mediaUrlFor,
+  publicSpecimenKey,
+  sortSpecimensNewest,
 } from "@/lib/archive";
 
 export function generateStaticParams() {
@@ -13,8 +17,8 @@ export function generateStaticParams() {
   if (bundle.specimens.length === 0) {
     return [{ slug: "_empty" }];
   }
-  return bundle.specimens.map((specimen) => ({
-    slug: specimen.slug,
+  return sortSpecimensNewest(bundle.specimens).map((specimen) => ({
+    slug: publicSpecimenKey(specimen),
   }));
 }
 
@@ -33,18 +37,23 @@ export async function generateMetadata({
 
   const bundle = loadBundle();
   const taxonomy = loadTaxonomy();
-  const specimen = bundle.specimens.find((item) => item.slug === slug);
+  const key = slug.toLowerCase();
+  const specimen = bundle.specimens.find(
+    (item) =>
+      publicSpecimenKey(item) === key ||
+      item.id.toLowerCase() === key ||
+      item.slug.toLowerCase() === key
+  );
   if (!specimen) {
     return { title: "Specimen Not Found | Dry" };
   }
 
-  const origin = labelFor(specimen.taxonomy.bagOrigin, taxonomy.bagOrigin);
-  const brand = labelFor(specimen.taxonomy.bikeBrand, taxonomy.bikeBrand);
   const place = formatNeighborhood(specimen);
+  const capturedDay = specimen.capturedAt.slice(0, 10);
 
   return {
-    title: `${specimen.slug} | Dry`,
-    description: `${origin} cover on a ${brand} bicycle in ${place}.`,
+    title: `${place} (${capturedDay}) | Dry`,
+    description: `${formatSpecimenAlt(specimen, taxonomy)}.`,
   };
 }
 
@@ -70,14 +79,21 @@ export default async function SpecimenPage({
     );
   }
 
-  const index = bundle.specimens.findIndex((item) => item.slug === slug);
-  const specimen = index >= 0 ? bundle.specimens[index] : undefined;
+  const ordered = sortSpecimensNewest(bundle.specimens);
+  const normalizedKey = slug.toLowerCase();
+  const index = ordered.findIndex(
+    (item) =>
+      publicSpecimenKey(item) === normalizedKey ||
+      item.id.toLowerCase() === normalizedKey ||
+      item.slug.toLowerCase() === normalizedKey
+  );
+  const specimen = index >= 0 ? ordered[index] : undefined;
 
   if (!specimen) {
     return (
       <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-8">
         <p className="text-sm text-[var(--ink-muted)]">
-          Specimen {slug} was not found.
+          Specimen was not found.
         </p>
         <Link href="/" className="mt-4 inline-block text-sm underline">
           Return to archive
@@ -86,9 +102,13 @@ export default async function SpecimenPage({
     );
   }
 
-  const prev = index > 0 ? bundle.specimens[index - 1] : null;
-  const next =
-    index < bundle.specimens.length - 1 ? bundle.specimens[index + 1] : null;
+  const prev = index > 0 ? ordered[index - 1] : null;
+  const next = index < ordered.length - 1 ? ordered[index + 1] : null;
+  const publicKey = publicSpecimenKey(specimen);
+  const place = formatNeighborhood(specimen);
+  const capturedDay = specimen.capturedAt.slice(0, 10);
+  const altText = formatSpecimenAlt(specimen, taxonomy);
+  const taxonomySubtitle = formatTaxonomySummary(specimen, taxonomy, " on ");
 
   const img1600 = mediaUrlFor(specimen.images.w1600);
   const imgMaster = mediaUrlFor(specimen.images.master);
@@ -152,8 +172,8 @@ export default async function SpecimenPage({
       {
         "@type": "ListItem",
         position: 2,
-        name: specimen.slug,
-        item: `/specimen/${specimen.slug}`,
+        name: place,
+        item: `/specimen/${publicKey}`,
       },
     ],
   };
@@ -170,9 +190,7 @@ export default async function SpecimenPage({
           Archive
         </Link>
         <span className="mx-2">/</span>
-        <span className="mono-meta text-[var(--ink-primary)]">
-          {specimen.slug}
-        </span>
+        <span className="text-[var(--ink-primary)]">{place}</span>
       </nav>
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -182,7 +200,7 @@ export default async function SpecimenPage({
               src={img1600}
               width={specimen.images.width}
               height={specimen.images.height}
-              alt={`${specimen.slug}: ${origin} bag on ${brand} bicycle in ${formatNeighborhood(specimen)}`}
+              alt={altText}
               className="h-auto w-full object-contain"
             />
           </div>
@@ -201,9 +219,11 @@ export default async function SpecimenPage({
 
         <aside className="space-y-6">
           <div>
-            <h1 className="mono-meta text-xl font-semibold">{specimen.slug}</h1>
+            <h1 className="text-xl font-semibold tracking-tight">{place}</h1>
             <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              {origin} on {brand}
+              {taxonomySubtitle
+                ? `${capturedDay} · ${taxonomySubtitle}`
+                : capturedDay}
             </p>
           </div>
 
@@ -231,10 +251,10 @@ export default async function SpecimenPage({
           <div className="flex items-center justify-between pt-2 text-xs">
             {prev ? (
               <Link
-                href={`/specimen/${prev.slug}`}
+                href={`/specimen/${publicSpecimenKey(prev)}`}
                 className="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]"
               >
-                Prev: {prev.slug}
+                Previous
               </Link>
             ) : (
               <span />
@@ -242,10 +262,10 @@ export default async function SpecimenPage({
 
             {next ? (
               <Link
-                href={`/specimen/${next.slug}`}
+                href={`/specimen/${publicSpecimenKey(next)}`}
                 className="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]"
               >
-                Next: {next.slug}
+                Next
               </Link>
             ) : (
               <span />

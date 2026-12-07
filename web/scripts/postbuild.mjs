@@ -25,6 +25,49 @@ function labelFor(value, list) {
   return match ? match.label : value;
 }
 
+function publicSpecimenKey(specimen) {
+  const hex = String(specimen?.id || "")
+    .toLowerCase()
+    .replace(/[^a-f0-9]/g, "");
+  return hex.length >= 8 ? hex.slice(0, 8) : String(specimen?.slug || "");
+}
+
+function formatNeighborhood(specimen) {
+  if (specimen.location?.outsideAmsterdam) {
+    return specimen.location.buurtName || "Outside Amsterdam";
+  }
+  const parts = [specimen.location?.wijkName, specimen.location?.buurtName].filter(
+    (part) => typeof part === "string" && part.trim().length > 0
+  );
+  if (parts.length === 2 && parts[0] === parts[1]) {
+    return parts[0];
+  }
+  if (parts.length > 0) {
+    return parts.join(" / ");
+  }
+  return specimen.location?.stadsdeelName || "Amsterdam";
+}
+
+function sortSpecimensNewest(list) {
+  return [...(list || [])].sort((a, b) => {
+    const byDate = String(b.capturedAt || "").localeCompare(String(a.capturedAt || ""));
+    return byDate !== 0 ? byDate : String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+function formatTaxonomySummary(specimen) {
+  const originRaw = String(specimen?.taxonomy?.bagOrigin || "").trim();
+  const brandRaw = String(specimen?.taxonomy?.bikeBrand || "").trim();
+  const parts = [];
+  if (originRaw) {
+    parts.push(labelFor(originRaw, taxonomy.bagOrigin));
+  }
+  if (brandRaw) {
+    parts.push(labelFor(brandRaw, taxonomy.bikeBrand));
+  }
+  return parts.length > 0 ? parts.join(" | ") : null;
+}
+
 function findExportedHTML(route) {
   const clean = route === "/" ? "" : route.replace(/^\/+/, "");
   const candidates =
@@ -43,7 +86,8 @@ function stripTags(html) {
     .trim();
 }
 
-const publicRoutes = ["/", "/map", "/about", ...specimens.map((s) => `/specimen/${s.slug}`)];
+const orderedSpecimens = sortSpecimensNewest(specimens);
+const publicRoutes = ["/", "/map", "/about", ...orderedSpecimens.map((s) => `/specimen/${publicSpecimenKey(s)}`)];
 
 for (const route of publicRoutes) {
   const htmlPath = findExportedHTML(route);
@@ -104,10 +148,13 @@ const indexMd = [
   "",
   `Total cataloged specimens: ${specimens.length}`,
   "",
-  ...specimens.slice(0, 50).map(
-    (s) =>
-      `- [${s.slug}](${siteOrigin}/specimen/${s.slug}.md): ${s.location.buurtName || "Outside Amsterdam"} | ${labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin)} | ${labelFor(s.taxonomy.bikeBrand, taxonomy.bikeBrand)}`
-  ),
+  ...orderedSpecimens.slice(0, 50).map((s) => {
+    const place = formatNeighborhood(s);
+    const capturedDay = String(s.capturedAt || "").slice(0, 10);
+    const key = publicSpecimenKey(s);
+    const summary = formatTaxonomySummary(s);
+    return `- [${place} (${capturedDay})](${siteOrigin}/specimen/${key}.md)${summary ? `: ${summary}` : ""}`;
+  }),
   "",
 ].join("\n");
 fs.writeFileSync(path.join(outDir, "index.md"), indexMd);
@@ -140,9 +187,12 @@ if (specimens.length > 0) {
 
 const fullDocs = [indexMd, "---", mapMd, "---", aboutMd];
 
-for (const s of specimens) {
+for (const s of orderedSpecimens) {
+  const key = publicSpecimenKey(s);
+  const place = formatNeighborhood(s);
+  const capturedDay = String(s.capturedAt || "").slice(0, 10);
   const md = [
-    `# ${s.slug}`,
+    `# ${place} (${capturedDay})`,
     "",
     `- Captured: ${s.capturedAt}`,
     `- Neighborhood: ${[s.location.stadsdeelName, s.location.wijkName, s.location.buurtName].filter(Boolean).join(" / ") || "Outside Amsterdam"}`,
@@ -158,7 +208,7 @@ for (const s of specimens) {
     .filter((line) => line !== null)
     .join("\n");
 
-  fs.writeFileSync(path.join(specimenTwinDir, `${s.slug}.md`), md);
+  fs.writeFileSync(path.join(specimenTwinDir, `${key}.md`), md);
   fullDocs.push("---", md);
 }
 

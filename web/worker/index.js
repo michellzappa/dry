@@ -471,8 +471,77 @@ function formatNeighborhood(specimen) {
   return specimen.location?.stadsdeelName || "Amsterdam";
 }
 
+function publicSpecimenKey(specimen) {
+  const hex = String(specimen?.id || "")
+    .toLowerCase()
+    .replace(/[^a-f0-9]/g, "");
+  return hex.length >= 8 ? hex.slice(0, 8) : String(specimen?.slug || "");
+}
+
+function formatTaxonomySummary(specimen, taxonomy, separator = " / ") {
+  const originRaw = String(specimen?.taxonomy?.bagOrigin || "").trim();
+  const brandRaw = String(specimen?.taxonomy?.bikeBrand || "").trim();
+  const parts = [];
+  if (originRaw) {
+    parts.push(labelFor(originRaw, taxonomy.bagOrigin));
+  }
+  if (brandRaw) {
+    parts.push(labelFor(brandRaw, taxonomy.bikeBrand));
+  }
+  return parts.length > 0 ? parts.join(separator) : null;
+}
+
+function formatSpecimenAlt(specimen, taxonomy) {
+  const place = formatNeighborhood(specimen);
+  const originRaw = String(specimen?.taxonomy?.bagOrigin || "").trim();
+  const brandRaw = String(specimen?.taxonomy?.bikeBrand || "").trim();
+  const origin = originRaw ? labelFor(originRaw, taxonomy.bagOrigin) : null;
+  const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand) : null;
+
+  if (origin && brand) {
+    return `${origin} bag on ${brand} bicycle in ${place}`;
+  }
+  if (origin) {
+    return `${origin} bag on bicycle in ${place}`;
+  }
+  if (brand) {
+    return `Covered ${brand} bicycle saddle in ${place}`;
+  }
+  return `Covered bicycle saddle in ${place}`;
+}
+
+function sortSpecimensNewest(specimens) {
+  return [...(specimens || [])].sort((a, b) => {
+    const byDate = String(b.capturedAt || "").localeCompare(String(a.capturedAt || ""));
+    return byDate !== 0 ? byDate : String(a.id || "").localeCompare(String(b.id || ""));
+  });
+}
+
+function findSpecimenIndexByKey(specimens, rawKey) {
+  const key = String(rawKey || "").toLowerCase();
+  return specimens.findIndex(
+    (item) =>
+      publicSpecimenKey(item) === key ||
+      String(item.id || "").toLowerCase() === key ||
+      String(item.slug || "").toLowerCase() === key
+  );
+}
+
+function redirectPermanent(locationUrl) {
+  return withSecurityHeaders(
+    new Response(null, {
+      status: 301,
+      headers: {
+        Location: locationUrl,
+        "Cache-Control": "public, max-age=0, must-revalidate",
+      },
+    }),
+    { includeVaryAccept: true }
+  );
+}
+
 function buildIndexMarkdown(bundle, taxonomy, origin) {
-  const specimens = bundle.specimens || [];
+  const specimens = sortSpecimensNewest(bundle.specimens);
   return [
     "# Dry",
     "",
@@ -480,10 +549,13 @@ function buildIndexMarkdown(bundle, taxonomy, origin) {
     "",
     `Total cataloged specimens: ${specimens.length}`,
     "",
-    ...specimens.slice(0, 50).map(
-      (s) =>
-        `- [${s.slug}](${origin}/specimen/${s.slug}.md): ${s.location?.buurtName || "Outside Amsterdam"} | ${labelFor(s.taxonomy?.bagOrigin, taxonomy.bagOrigin)} | ${labelFor(s.taxonomy?.bikeBrand, taxonomy.bikeBrand)}`
-    ),
+    ...specimens.slice(0, 50).map((s) => {
+      const place = formatNeighborhood(s);
+      const capturedDay = String(s.capturedAt || "").slice(0, 10);
+      const key = publicSpecimenKey(s);
+      const summary = formatTaxonomySummary(s, taxonomy, " | ");
+      return `- [${place} (${capturedDay})](${origin}/specimen/${key}.md)${summary ? `: ${summary}` : ""}`;
+    }),
     "",
   ].join("\n");
 }
@@ -514,12 +586,14 @@ function buildAboutMarkdown(bundle) {
 }
 
 function buildSpecimenMarkdown(s, taxonomy) {
+  const place = formatNeighborhood(s);
+  const capturedDay = String(s.capturedAt || "").slice(0, 10);
   const neighborhood =
     [s.location?.stadsdeelName, s.location?.wijkName, s.location?.buurtName]
       .filter(Boolean)
       .join(" / ") || "Outside Amsterdam";
   return [
-    `# ${s.slug}`,
+    `# ${place} (${capturedDay})`,
     "",
     `- Captured: ${s.capturedAt}`,
     `- Neighborhood: ${neighborhood}`,
@@ -537,8 +611,8 @@ function buildSpecimenMarkdown(s, taxonomy) {
 }
 
 function buildSitemapXml(bundle, origin) {
-  const specimens = bundle.specimens || [];
-  const routes = ["/", "/map", "/about", ...specimens.map((s) => `/specimen/${s.slug}`)];
+  const specimens = sortSpecimensNewest(bundle.specimens);
+  const routes = ["/", "/map", "/about", ...specimens.map((s) => `/specimen/${publicSpecimenKey(s)}`)];
   const entries = routes
     .map((route) => `  <url>\n    <loc>${escapeHtml(origin + route)}</loc>\n  </url>`)
     .join("\n");
@@ -570,17 +644,29 @@ function buildLlmsFullTxt(bundle, taxonomy, origin) {
   const mapMd = buildMapMarkdown(bundle);
   const aboutMd = buildAboutMarkdown(bundle);
   const fullDocs = [indexMd, "---", mapMd, "---", aboutMd];
-  for (const s of bundle.specimens || []) {
+  for (const s of sortSpecimensNewest(bundle.specimens)) {
     fullDocs.push("---", buildSpecimenMarkdown(s, taxonomy));
   }
   return fullDocs.join("\n");
 }
 
-function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, origin }) {
-  const specimens = bundle.specimens || [];
+function renderSpecimenHtml({
+  bundle,
+  specimen,
+  index,
+  specimens: orderedSpecimens,
+  taxonomy,
+  stylesheets,
+  origin,
+}) {
+  const specimens = Array.isArray(orderedSpecimens)
+    ? orderedSpecimens
+    : sortSpecimensNewest(bundle.specimens);
   const prev = index > 0 ? specimens[index - 1] : null;
   const next = index < specimens.length - 1 ? specimens[index + 1] : null;
 
+  const key = publicSpecimenKey(specimen);
+  const capturedDay = String(specimen.capturedAt || "").slice(0, 10);
   const img1600 = `/media/${String(specimen.images.w1600).replace(/^\/+/, "")}`;
   const imgMaster = `/media/${String(specimen.images.master).replace(/^\/+/, "")}`;
 
@@ -591,6 +677,8 @@ function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, or
   const integrityLabel = labelFor(specimen.taxonomy?.integrity, taxonomy.integrity);
   const cameraProfileLabel = labelFor(specimen.camera?.profile, taxonomy.cameraProfile);
   const shortPlace = formatNeighborhood(specimen);
+  const altText = formatSpecimenAlt(specimen, taxonomy);
+  const taxonomySubtitle = formatTaxonomySummary(specimen, taxonomy, " on ");
 
   const neighborhoodParts = [
     specimen.location?.stadsdeelName,
@@ -599,7 +687,7 @@ function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, or
   ].filter(Boolean);
 
   const rows = [
-    ["Captured", String(specimen.capturedAt || "").slice(0, 10)],
+    ["Captured", capturedDay],
     [
       "Neighborhood",
       neighborhoodParts.length > 0 ? neighborhoodParts.join(" / ") : "Outside Amsterdam",
@@ -639,8 +727,8 @@ function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, or
       {
         "@type": "ListItem",
         position: 2,
-        name: specimen.slug,
-        item: `${origin}/specimen/${specimen.slug}`,
+        name: shortPlace,
+        item: `${origin}/specimen/${key}`,
       },
     ],
   }).replace(/</g, "\\u003c");
@@ -667,26 +755,27 @@ function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, or
     : "";
 
   const prevHtml = prev
-    ? `<a href="/specimen/${escapeHtml(prev.slug)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Prev: ${escapeHtml(prev.slug)}</a>`
+    ? `<a href="/specimen/${escapeHtml(publicSpecimenKey(prev))}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Previous</a>`
     : "<span></span>";
 
   const nextHtml = next
-    ? `<a href="/specimen/${escapeHtml(next.slug)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Next: ${escapeHtml(next.slug)}</a>`
+    ? `<a href="/specimen/${escapeHtml(publicSpecimenKey(next))}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Next</a>`
     : "<span></span>";
 
   const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
   const gpsPolicy = String(bundle.gpsPolicy || "coarsen150m");
-  const description = `${originLabel} cover on a ${brandLabel} bicycle in ${shortPlace}.`;
+  const description = `${altText}.`;
+  const subtitleText = taxonomySubtitle ? `${capturedDay} · ${taxonomySubtitle}` : capturedDay;
 
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${escapeHtml(specimen.slug)} | Dry</title>
+    <title>${escapeHtml(shortPlace)} (${escapeHtml(capturedDay)}) | Dry</title>
     <meta name="description" content="${escapeHtml(description)}">
-    <link rel="canonical" href="${escapeHtml(origin)}/specimen/${escapeHtml(specimen.slug)}">
-    <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(specimen.slug)}.md">
+    <link rel="canonical" href="${escapeHtml(origin)}/specimen/${escapeHtml(key)}">
+    <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
     ${stylesheetLinks}
   </head>
   <body class="flex min-h-screen flex-col antialiased">
@@ -709,12 +798,12 @@ function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, or
         <nav aria-label="Breadcrumb" class="text-xs text-[var(--ink-muted)]">
           <a href="/" class="hover:text-[var(--ink-primary)]">Archive</a>
           <span class="mx-2">/</span>
-          <span class="mono-meta text-[var(--ink-primary)]">${escapeHtml(specimen.slug)}</span>
+          <span class="text-[var(--ink-primary)]">${escapeHtml(shortPlace)}</span>
         </nav>
         <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <figure class="space-y-3">
             <div class="overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
-              <img src="${escapeHtml(img1600)}" width="${specimen.images.width}" height="${specimen.images.height}" alt="${escapeHtml(`${specimen.slug}: ${originLabel} bag on ${brandLabel} bicycle in ${shortPlace}`)}" class="h-auto w-full object-contain">
+              <img src="${escapeHtml(img1600)}" width="${specimen.images.width}" height="${specimen.images.height}" alt="${escapeHtml(altText)}" class="h-auto w-full object-contain">
             </div>
             <figcaption class="mono-meta flex items-center justify-between text-xs text-[var(--ink-muted)]">
               <span>${specimen.images.width} x ${specimen.images.height} px</span>
@@ -723,8 +812,8 @@ function renderSpecimenHtml({ bundle, specimen, index, taxonomy, stylesheets, or
           </figure>
           <aside class="space-y-6">
             <div>
-              <h1 class="mono-meta text-xl font-semibold">${escapeHtml(specimen.slug)}</h1>
-              <p class="mt-1 text-sm text-[var(--ink-muted)]">${escapeHtml(originLabel)} on ${escapeHtml(brandLabel)}</p>
+              <h1 class="text-xl font-semibold tracking-tight">${escapeHtml(shortPlace)}</h1>
+              <p class="mt-1 text-sm text-[var(--ink-muted)]">${escapeHtml(subtitleText)}</p>
             </div>
             <dl class="divide-y divide-[var(--line-hairline)] border-y border-[var(--line-hairline)] text-xs">
               ${rowsHtml}
@@ -1002,7 +1091,7 @@ export default {
         cleaned === "/robots.txt" ||
         cleaned === "/llms.txt" ||
         cleaned === "/llms-full.txt" ||
-        /^\/specimen\/([a-z0-9-]+)\.md$/.test(cleaned))
+        /^\/specimen\/([a-z0-9-]+)\.md$/i.test(cleaned))
     ) {
       const [{ bundle }, taxonomy] = await Promise.all([
         readLiveBundle(env),
@@ -1058,18 +1147,24 @@ export default {
         });
       }
 
-      const mdMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)\.md$/);
+      const mdMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)\.md$/i);
       if (mdMatch) {
-        const slug = mdMatch[1];
-        if (slug === "_empty") {
+        const rawKey = mdMatch[1];
+        if (rawKey === "_empty") {
           return handleNotFound(request, env, url.origin, {
             includeVaryAccept: true,
             robotsTag: "noindex, nofollow",
           });
         }
-        const specimen = (bundle.specimens || []).find((item) => item.slug === slug);
-        if (!specimen) {
+        const specimens = sortSpecimensNewest(bundle.specimens || []);
+        const index = findSpecimenIndexByKey(specimens, rawKey);
+        if (index < 0) {
           return handleNotFound(request, env, url.origin, { includeVaryAccept: true });
+        }
+        const specimen = specimens[index];
+        const canonicalKey = publicSpecimenKey(specimen);
+        if (rawKey.toLowerCase() !== canonicalKey) {
+          return redirectPermanent(`${url.origin}/specimen/${canonicalKey}.md`);
         }
         return textResponse(
           headBody(buildSpecimenMarkdown(specimen, taxonomy)),
@@ -1080,11 +1175,11 @@ export default {
       }
     }
 
-    // Dynamic SSR Specimen detail route (/specimen/:slug).
-    const specimenRouteMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)$/);
+    // Dynamic SSR Specimen detail route (/specimen/:key).
+    const specimenRouteMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)$/i);
     if (specimenRouteMatch) {
-      const slug = specimenRouteMatch[1];
-      if (slug === "_empty") {
+      const rawKey = specimenRouteMatch[1];
+      if (rawKey === "_empty") {
         return handleNotFound(request, env, url.origin, {
           includeVaryAccept: true,
           robotsTag: "noindex, nofollow",
@@ -1097,13 +1192,19 @@ export default {
         loadInternalAssetJson(env, "/_shell-assets.json", url.origin, { stylesheets: [] }),
       ]);
 
-      const specimens = bundle.specimens || [];
-      const index = specimens.findIndex((item) => item.slug === slug);
+      const specimens = sortSpecimensNewest(bundle.specimens || []);
+      const index = findSpecimenIndexByKey(specimens, rawKey);
       if (index < 0) {
         return handleNotFound(request, env, url.origin, { includeVaryAccept: true });
       }
 
       const specimen = specimens[index];
+      const canonicalKey = publicSpecimenKey(specimen);
+      if (rawKey.toLowerCase() !== canonicalKey) {
+        const suffix = wantsMarkdown(request) ? ".md" : "";
+        return redirectPermanent(`${url.origin}/specimen/${canonicalKey}${suffix}`);
+      }
+
       if (wantsMarkdown(request)) {
         return textResponse(
           request.method === "HEAD" ? null : buildSpecimenMarkdown(specimen, taxonomy),
@@ -1117,6 +1218,7 @@ export default {
         bundle,
         specimen,
         index,
+        specimens,
         taxonomy,
         stylesheets: shellAssets.stylesheets || [],
         origin: url.origin,

@@ -2,10 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
-import { formatNeighborhood, labelFor, mediaUrlFor } from "@/lib/format";
+import {
+  formatNeighborhood,
+  formatSpecimenAlt,
+  formatTaxonomySummary,
+  labelFor,
+  mediaUrlFor,
+  publicSpecimenKey,
+} from "@/lib/format";
 import type { TaxonomyCatalog } from "@/lib/schema";
 
-type SortMode = "slug" | "newest" | "oldest" | "neighborhood";
+type SortMode = "newest" | "oldest" | "neighborhood";
 
 interface ArchiveGridClientProps {
   taxonomy: TaxonomyCatalog;
@@ -26,7 +33,7 @@ export function ArchiveGridClient({
   const [bikeBrandFilter, setBikeBrandFilter] = useState("");
   const [integrityFilter, setIntegrityFilter] = useState("");
   const [cameraFilter, setCameraFilter] = useState("");
-  const [sortMode, setSortMode] = useState<SortMode>("slug");
+  const [sortMode, setSortMode] = useState<SortMode>("newest");
 
   const filterOptions = useMemo(() => {
     const collect = (values: Array<string | null | undefined>) =>
@@ -74,16 +81,18 @@ export function ArchiveGridClient({
     });
 
     return [...matching].sort((a, b) => {
-      if (sortMode === "newest") {
-        return b.capturedAt.localeCompare(a.capturedAt);
-      }
       if (sortMode === "oldest") {
-        return a.capturedAt.localeCompare(b.capturedAt);
+        const byDate = a.capturedAt.localeCompare(b.capturedAt);
+        return byDate !== 0 ? byDate : a.id.localeCompare(b.id);
       }
       if (sortMode === "neighborhood") {
-        return formatNeighborhood(a).localeCompare(formatNeighborhood(b));
+        const byPlace = formatNeighborhood(a).localeCompare(
+          formatNeighborhood(b)
+        );
+        if (byPlace !== 0) return byPlace;
       }
-      return a.slug.localeCompare(b.slug);
+      const byDateDesc = b.capturedAt.localeCompare(a.capturedAt);
+      return byDateDesc !== 0 ? byDateDesc : a.id.localeCompare(b.id);
     });
   }, [
     specimens,
@@ -235,7 +244,6 @@ export function ArchiveGridClient({
           onChange={(e) => setSortMode(e.target.value as SortMode)}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="slug">Sort: Catalog</option>
           <option value="newest">Sort: Newest</option>
           <option value="oldest">Sort: Oldest</option>
           <option value="neighborhood">Sort: Neighborhood</option>
@@ -266,19 +274,13 @@ export function ArchiveGridClient({
           {filtered.map((specimen) => {
             const img800 = mediaUrlFor(specimen.images.w800, mediaBaseUrl);
             const img1600 = mediaUrlFor(specimen.images.w1600, mediaBaseUrl);
-            const origin = labelFor(
-              specimen.taxonomy.bagOrigin,
-              taxonomy.bagOrigin
-            );
-            const brand = labelFor(
-              specimen.taxonomy.bikeBrand,
-              taxonomy.bikeBrand
-            );
+            const publicKey = publicSpecimenKey(specimen);
+            const taxonomySummary = formatTaxonomySummary(specimen, taxonomy);
 
             return (
               <a
                 key={specimen.id}
-                href={`/specimen/${specimen.slug}`}
+                href={`/specimen/${publicKey}`}
                 className="group block"
               >
                 <figure className="space-y-2.5">
@@ -287,26 +289,25 @@ export function ArchiveGridClient({
                       src={img800}
                       srcSet={`${img800} 800w, ${img1600} 1600w`}
                       sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 260px"
-                      alt={`${specimen.slug}: ${origin} bag on ${brand} bicycle in ${formatNeighborhood(specimen)}`}
+                      alt={formatSpecimenAlt(specimen, taxonomy)}
                       loading="lazy"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </div>
                   <figcaption className="space-y-0.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="mono-meta font-medium text-[var(--ink-primary)]">
-                        {specimen.slug}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate font-medium text-[var(--ink-primary)]">
+                        {formatNeighborhood(specimen)}
                       </span>
-                      <span className="mono-meta text-[11px] text-[var(--ink-muted)]">
+                      <span className="mono-meta shrink-0 text-[11px] text-[var(--ink-muted)]">
                         {specimen.capturedAt.slice(0, 10)}
                       </span>
                     </div>
-                    <p className="truncate text-[var(--ink-muted)]">
-                      {formatNeighborhood(specimen)}
-                    </p>
-                    <p className="truncate text-[var(--ink-primary)]">
-                      {origin} / {brand}
-                    </p>
+                    {taxonomySummary !== null && (
+                      <p className="truncate text-[var(--ink-muted)]">
+                        {taxonomySummary}
+                      </p>
+                    )}
                   </figcaption>
                 </figure>
               </a>

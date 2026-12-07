@@ -4,6 +4,61 @@ import type {
   TaxonomyOption,
 } from "./schema";
 
+export function publicSpecimenKey(
+  specimen: Pick<BundleSpecimen, "id" | "slug">
+): string {
+  const hex = specimen.id.toLowerCase().replace(/[^a-f0-9]/g, "");
+  return hex.length >= 8 ? hex.slice(0, 8) : specimen.slug;
+}
+
+export function formatTaxonomySummary(
+  specimen: BundleSpecimen,
+  taxonomy: TaxonomyCatalog,
+  separator = " / "
+): string | null {
+  const originRaw = specimen.taxonomy.bagOrigin?.trim();
+  const brandRaw = specimen.taxonomy.bikeBrand?.trim();
+  const parts: string[] = [];
+  if (originRaw) {
+    parts.push(labelFor(originRaw, taxonomy.bagOrigin));
+  }
+  if (brandRaw) {
+    parts.push(labelFor(brandRaw, taxonomy.bikeBrand));
+  }
+  return parts.length > 0 ? parts.join(separator) : null;
+}
+
+export function formatSpecimenAlt(
+  specimen: BundleSpecimen,
+  taxonomy: TaxonomyCatalog
+): string {
+  const place = formatNeighborhood(specimen);
+  const originRaw = specimen.taxonomy.bagOrigin?.trim();
+  const brandRaw = specimen.taxonomy.bikeBrand?.trim();
+  const origin = originRaw ? labelFor(originRaw, taxonomy.bagOrigin) : null;
+  const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand) : null;
+
+  if (origin && brand) {
+    return `${origin} bag on ${brand} bicycle in ${place}`;
+  }
+  if (origin) {
+    return `${origin} bag on bicycle in ${place}`;
+  }
+  if (brand) {
+    return `Covered ${brand} bicycle saddle in ${place}`;
+  }
+  return `Covered bicycle saddle in ${place}`;
+}
+
+export function sortSpecimensNewest(
+  specimens: BundleSpecimen[]
+): BundleSpecimen[] {
+  return [...specimens].sort((a, b) => {
+    const byDate = b.capturedAt.localeCompare(a.capturedAt);
+    return byDate !== 0 ? byDate : a.id.localeCompare(b.id);
+  });
+}
+
 export interface CountEntry {
   key: string;
   label: string;

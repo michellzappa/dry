@@ -5,8 +5,12 @@ import {
   type CountEntry,
   computeArchiveStats,
   formatNeighborhood,
+  formatSpecimenAlt,
+  formatTaxonomySummary,
   labelFor,
   mediaUrlFor as formatMediaUrl,
+  publicSpecimenKey,
+  sortSpecimensNewest,
 } from "./format";
 import {
   type TaxonomyCatalog,
@@ -18,7 +22,11 @@ import {
 export {
   computeArchiveStats,
   formatNeighborhood,
+  formatSpecimenAlt,
+  formatTaxonomySummary,
   labelFor,
+  publicSpecimenKey,
+  sortSpecimensNewest,
   type ArchiveStats,
   type CountEntry,
 };

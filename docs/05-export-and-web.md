@@ -7,7 +7,7 @@
 ### Inclusion and slug stability
 
 - Export only Specimens with `status == .curated` by default.
-- Assign a stable `slug` (`dry-0001`, `dry-0002`, ...) on first curation and keep it immutable across future exports so public URLs never break.
+- Assign an immutable internal `slug` (`dry-0001`, `dry-0002`, ...) on first curation as the stable R2 media storage key and backup key. The public website does not show catalog numbering; it identifies plates by neighborhood and capture date and routes public pages by opaque 8-character specimen IDs with `301` redirects from legacy slugs.
 
 ### Media variants
 
@@ -47,7 +47,7 @@ The public site runs on `https://dry.michellzappa.com`:
 - **Framework**: Next.js App Router with `output: "export"`, React 19, TypeScript, Tailwind CSS, Zod, and `pnpm`.
 - **Hosting**: Cloudflare Worker (`dry-archive`) with static shell assets (`assets.directory` pointing to `web/out`), custom domain route `dry.michellzappa.com`, and `workers_dev: false`.
 - **Live R2 sync**: Cloudflare R2 bucket (`dry-media`, bound as `MEDIA`) holds live `data/specimens.json` and `images/<slug>/{master,1600,800}.jpg`. `Dry.app` (`LivePublishService`) debounces curation changes (1.2s) and uploads only changed plates plus `specimens.json` to authenticated `/api/publish/*` routes using the Keychain/Worker `DRY_PUBLISH_TOKEN` secret (fail-closed if unset).
-- **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[slug]`, Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2. Offline export (`pnpm import:bundle`, `pnpm media:sync`) remains supported.
+- **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[id]` (with `301` redirects from legacy `/specimen/dry-0001` links), Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2. Offline export (`pnpm import:bundle`, `pnpm media:sync`) remains supported.
 
 ### Routes
 
@@ -55,7 +55,7 @@ The public site runs on `https://dry.michellzappa.com`:
 |---|---|
 | `/` | Typological grid reading live `/api/specimens.json` with filter controls (neighborhood, bike brand, bag origin, color, integrity, camera profile) and sort |
 | `/map` | Interactive Amsterdam neighborhood map shaded from live sighting counts with coarsened point markers |
-| `/specimen/[slug]` | Worker-rendered plate view with high-res image, full taxonomy metadata table, camera specs, and next/previous navigation |
+| `/specimen/[id]` | Worker-rendered plate view with high-res image, full taxonomy metadata table, camera specs, and previous/next navigation |
 | `/about` | Project colophon, methodology note, and live aggregate counts computed from `/api/specimens.json` |
 
 ### Static build and live checks
