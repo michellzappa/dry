@@ -1,0 +1,41 @@
+name: Dry
+options:
+  bundleIdPrefix: com.centaurlabs
+  developmentLanguage: en
+  deploymentTarget:
+    macOS: "15.0"
+  generateEmptyDirectories: true
+
+packages:
+  DryLocal:
+    path: .
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  Dry:
+    type: application
+    platform: macOS
+    sources:
+      - path: Dry
+        excludes:
+          - "**/.DS_Store"
+    dependencies:
+      - package: DryLocal
+        product: DryCore
+      - package: DryLocal
+        product: DryAppUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.centaurlabs.dry
+        INFOPLIST_KEY_CFBundleDisplayName: Dry
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.photography
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Dry reads photos from your selected album to extract EXIF metadata and group sightings without duplicating your library."
+        GENERATE_INFOPLIST_FILE: YES
+        COMBINE_HIDPI_IMAGES: YES
+        ENABLE_APP_SANDBOX: NO

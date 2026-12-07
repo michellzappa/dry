@@ -13,20 +13,15 @@ dry/
 │   ├── taxonomy.json
 │   └── bundle.schema.json
 ├── scripts/               # Geo fetch and repository verification scripts
-├── macos/                 # SwiftUI macOS curator app (Phase 1+)
+├── macos/                 # SwiftUI macOS curator app (Phase 0 spike built)
+│   ├── Package.swift      # Local Swift 6 package (DryCore, DryAppUI, DryCoreTests)
 │   ├── project.yml        # XcodeGen source of truth
-│   ├── Dry/
-│   │   ├── App/
-│   │   ├── Model/
-│   │   ├── Resources/     # Bundled Amsterdam GeoJSON and taxonomy.json
-│   │   ├── Services/
-│   │   │   ├── Photos/
-│   │   │   ├── Geo/
-│   │   │   ├── Imaging/
-│   │   │   ├── AI/
-│   │   │   └── Export/
-│   │   └── UI/
-│   └── DryTests/
+│   ├── Sources/
+│   │   ├── DryCore/       # Pure models, ExifParser, ClusterEngine
+│   │   └── DryAppUI/      # PhotoKit spike service, ExifExtractor, SwiftUI views
+│   ├── Dry/               # App entry point and future app resources
+│   └── Tests/
+│       └── DryCoreTests/  # Unit tests with zero live Photos dependency
 └── web/                   # Next.js static archive and Cloudflare Worker (Phase 3+)
     ├── app/
     ├── data/              # Committed specimens.json metadata only
