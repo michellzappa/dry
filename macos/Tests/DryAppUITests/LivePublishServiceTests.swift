@@ -12,6 +12,7 @@ private struct RecordedHTTPRequest: Sendable {
     let authorization: String?
     let contentType: String?
     let bodyPrefix: [UInt8]
+    let body: Data
 }
 
 private final class MockLivePublishTransport: LivePublishTransport, @unchecked Sendable {
@@ -28,13 +29,15 @@ private final class MockLivePublishTransport: LivePublishTransport, @unchecked S
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         let path = request.url?.path ?? ""
-        let prefix = Array((request.httpBody ?? Data()).prefix(4))
+        let body = request.httpBody ?? Data()
+        let prefix = Array(body.prefix(4))
         let recorded = RecordedHTTPRequest(
             method: request.httpMethod ?? "GET",
             path: path,
             authorization: request.value(forHTTPHeaderField: "Authorization"),
             contentType: request.value(forHTTPHeaderField: "Content-Type"),
-            bodyPrefix: prefix
+            bodyPrefix: prefix,
+            body: body
         )
         lock.withLock { $0.append(recorded) }
 
@@ -263,5 +266,138 @@ final class LivePublishServiceTests: XCTestCase {
             ]
         )
         XCTAssertNotNil(ingestionService.lastLivePublishAt)
+    }
+
+    func testAutoPublishesInboxWithMLSummaryAndExcludesArchived() async throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+
+        let autoCap = Capture(
+            localIdentifier: "cap-auto",
+            creationDate: now,
+            orientedPixelWidth: 200,
+            orientedPixelHeight: 250,
+            exifStatus: .extracted,
+            cameraProfile: .iphone15Pro5x
+        )
+        let autoSpec = Specimen(
+            slug: "dry-0010",
+            status: .inbox,
+            capturedAt: now,
+            heroCaptureId: "cap-auto",
+            cropX: 0,
+            cropY: 0,
+            cropWidth: 1,
+            cropHeight: 1,
+            aspectRatio: .fourByFive
+        )
+        let archivedCap = Capture(
+            localIdentifier: "cap-arch",
+            creationDate: now,
+            orientedPixelWidth: 200,
+            orientedPixelHeight: 250,
+            exifStatus: .extracted,
+            cameraProfile: .iphoneAir2x
+        )
+        let archivedSpec = Specimen(
+            slug: "dry-0011",
+            status: .archived,
+            capturedAt: now,
+            heroCaptureId: "cap-arch",
+            cropX: 0,
+            cropY: 0,
+            cropWidth: 1,
+            cropHeight: 1,
+            aspectRatio: .fourByFive
+        )
+
+        context.insert(autoSpec)
+        context.insert(autoCap)
+        context.insert(archivedSpec)
+        context.insert(archivedCap)
+        autoCap.specimen = autoSpec
+        autoSpec.captures.append(autoCap)
+        archivedCap.specimen = archivedSpec
+        archivedSpec.captures.append(archivedCap)
+        try context.save()
+
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-live-auto-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempStateURL) }
+
+        let transport = MockLivePublishTransport()
+        let service = LivePublishService(stateURL: tempStateURL, transport: transport)
+        let taxonomy = TaxonomyCatalog(
+            version: 1,
+            bagOrigin: [TaxonomyOption(id: "albert-heijn", label: "Albert Heijn")],
+            bagType: [],
+            bagColor: [TaxonomyOption(id: "blue", label: "Blue")],
+            bikeBrand: [TaxonomyOption(id: "vanmoof", label: "VanMoof")],
+            integrity: [],
+            cameraProfile: [],
+            aspectRatios: []
+        )
+        let record = BagMLFeatureRecord(
+            specimenID: autoSpec.id,
+            imageFingerprint: "fp-auto",
+            featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            colorHistogram: BagMLClassifier.l2Normalize([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            ocrTokens: ["Albert Heijn"]
+        )
+        let prediction = BagMLPrediction(
+            specimenID: autoSpec.id,
+            topCandidates: [BagMLCandidate(label: "albert-heijn", confidence: 0.94, source: .ocr)],
+            matchedOCRTokens: ["albert heijn"],
+            predictedBikeBrand: "vanmoof"
+        )
+        let colorPred = BagMLClassifier.predictBagColor(from: record.colorHistogram)!
+        let mlContext = WebPlateMLContext(
+            predictions: [autoSpec.id: prediction],
+            records: [autoSpec.id: record],
+            colorPredictions: [autoSpec.id: colorPred],
+            bikeBrandPredictions: [autoSpec.id: "vanmoof"],
+            embeddings2D: [autoSpec.id: (x: 0.5, y: 0.5)],
+            autoAcceptedBagOriginIDs: [],
+            evaluation: BagMLEvaluationSummary(
+                labeledCount: 2,
+                distinctBrands: 1,
+                countsByBrand: ["albert-heijn": 2],
+                leaveOneOutEvaluatedCount: 2,
+                leaveOneOutCorrectCount: 2,
+                leaveOneOutAccuracy: 1.0
+            ),
+            trainingRecords: [],
+            scannedCount: 1
+        )
+        let syntheticImage = try makeSyntheticCGImage()
+
+        let result = try await service.publish(
+            specimens: [autoSpec, archivedSpec],
+            taxonomy: taxonomy,
+            geoResolver: nil,
+            endpointURL: "https://dry.michellzappa.com",
+            token: "test-token-1234567890",
+            gpsPolicy: .coarsen150m,
+            resolutionFloorPx: 1600,
+            allowNetworkDownload: false,
+            includeAuto: true,
+            mlContext: mlContext,
+            loadFullResolutionImage: { _, _ in syntheticImage }
+        )
+
+        XCTAssertEqual(result.publishedCount, 1)
+        XCTAssertEqual(result.uploadedMediaSlugs, ["dry-0010"])
+
+        let manifestReq = try XCTUnwrap(transport.requests.last(where: { $0.path == "/api/publish/manifest" }))
+        let doc = try WebBundleCodec.decode(manifestReq.body)
+        XCTAssertEqual(doc.specimens.count, 1)
+        XCTAssertEqual(doc.specimens[0].slug, "dry-0010")
+        XCTAssertEqual(doc.specimens[0].taxonomy.bagOrigin, "albert-heijn")
+        XCTAssertEqual(doc.specimens[0].taxonomy.bagColor, "blue")
+        XCTAssertEqual(doc.specimens[0].taxonomy.bikeBrand, "vanmoof")
+        XCTAssertEqual(doc.specimens[0].ml?.bagOriginSource, .model)
+        XCTAssertEqual(doc.mlSummary?.modelClassifiedBagOriginCount, 1)
+        XCTAssertEqual(doc.mlSummary?.exemplarSpecimenId, autoSpec.id)
     }
 }

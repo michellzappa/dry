@@ -4,9 +4,9 @@
 
 The macOS app has two primary workspace modes controlled by segmented picker or keyboard shortcuts, plus a compact window toolbar.
 
-- **Triage (`⌘1`)**: Single-Specimen editing workspace for reviewing `inbox` items or revisiting `curated` items.
+- **Triage (`⌘1`)**: Single-Specimen editing workspace defaulting to `Live` (all non-excluded bikes) with tabs for `Auto`, `Refined`, `Excluded`, and `All`.
 - **Catalog (`⌘2`)**: Uniform cropped grid and Amsterdam MapKit view for browsing and filtering all Specimens.
-- **Toolbar**: Album sync status badge, remaining `inbox` counter, Manual Sync button (`⇧⌘R`), Export button (`⌘E`), and Settings (`⌘,`).
+- **Toolbar**: Live sync badge, `Bikes` counter (`status != .archived`), `Bag ML` trainer (`⌘L`, with `Duplicates` review tab), Manual Sync button (`⇧⌘R`), Export button (`⌘E`), and Settings (`⌘,`).
 
 ## Triage layout
 
@@ -37,8 +37,8 @@ All triage shortcuts are non-conflicting with standard macOS system shortcuts. N
 | `⌘M` | Merge Specimens | Merges active Specimen with adjacent or selected Specimen and sets `clusterLocked = true` |
 | `A` | Request AI Suggestion | Runs on-demand vision proposal on active Hero Capture |
 | `⌘⇧A` | Accept all AI Suggestions | Applies ghost crop and empty suggested tags |
-| `↩` | Mark `curated` and advance | Use `⌘↩` when focus is inside a text field |
-| `⌫` | Mark `archived` and advance | Use `⌘⌫` when focus is inside a text field |
+| `↩` | Mark `Refined` and advance | Use `⌘↩` when focus is inside a text field |
+| `⌫` | Exclude and advance | Moves Specimen out of live archive (`⌘⌫` in text fields) |
 | `J` / `→` | Next Specimen | Moves forward in active queue |
 | `K` / `←` | Previous Specimen | Moves backward in active queue |
 | `⌘Z` / `⇧⌘Z` | Undo / Redo | Covers Framing, Hero Capture pick, and status transitions |

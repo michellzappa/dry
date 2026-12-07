@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Filter over Specimen statuses inside the Triage queue.
 public enum TriageQueueFilter: String, CaseIterable, Sendable {
+    case live
     case inbox
     case curated
     case archived
@@ -11,9 +12,10 @@ public enum TriageQueueFilter: String, CaseIterable, Sendable {
 
     public var displayLabel: String {
         switch self {
-        case .inbox: return "Inbox"
-        case .curated: return "Curated"
-        case .archived: return "Archived"
+        case .live: return "Live"
+        case .inbox: return "Auto"
+        case .curated: return "Refined"
+        case .archived: return "Excluded"
         case .all: return "All"
         }
     }
@@ -25,7 +27,7 @@ public struct TriageView: View {
     public let specimens: [Specimen]
     @Binding public var selectedSpecimenID: UUID?
 
-    @State private var queueFilter: TriageQueueFilter = .inbox
+    @State private var queueFilter: TriageQueueFilter = .live
     @State private var isCropEditing: Bool = true
     @State private var guide: FramingGuide = .saddleSilhouette
     @State private var heroImage: CGImage?
@@ -51,6 +53,7 @@ public struct TriageView: View {
     private var queue: [Specimen] {
         specimens.filter { specimen in
             switch queueFilter {
+            case .live: return specimen.status != .archived
             case .inbox: return specimen.status == .inbox
             case .curated: return specimen.status == .curated
             case .archived: return specimen.status == .archived
@@ -399,19 +402,34 @@ public struct TriageView: View {
 
                         bagMLStrip(for: specimen, prediction: mlPrediction)
 
-                        TaxonomyFieldView(
-                            title: "Bag Color",
-                            options: service.taxonomy.mergedOptions(
-                                base: service.taxonomy.bagColor,
-                                customValues: service.customValues(for: \.bagColor)
-                            ),
-                            value: Binding(
-                                get: { specimen.bagColor },
-                                set: { specimen.bagColor = $0 }
-                            ),
-                            isFocused: $isTextInputFocused,
-                            onCommit: { service.saveAndBackup() }
-                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            TaxonomyFieldView(
+                                title: "Bag Color",
+                                options: service.taxonomy.mergedOptions(
+                                    base: service.taxonomy.bagColor,
+                                    customValues: service.customValues(for: \.bagColor)
+                                ),
+                                value: Binding(
+                                    get: { specimen.bagColor },
+                                    set: { specimen.bagColor = $0 }
+                                ),
+                                isFocused: $isTextInputFocused,
+                                onCommit: { service.saveAndBackup() }
+                            )
+
+                            if isBlank(specimen.bagColor), let colorGuess = service.bagMLColorPredictions[specimen.id] {
+                                let label = service.taxonomy.label(for: colorGuess.colorID, in: service.taxonomy.bagColor) ?? colorGuess.colorID
+                                Button {
+                                    specimen.bagColor = colorGuess.colorID
+                                    service.saveAndBackup()
+                                } label: {
+                                    Text(verbatim: "Auto color: \(label)")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
 
                         TaxonomyFieldView(
                             title: "Bag Type",
@@ -439,15 +457,19 @@ public struct TriageView: View {
                                     set: { specimen.bikeBrand = $0 }
                                 ),
                                 isFocused: $isTextInputFocused,
-                                onCommit: { service.saveAndBackup() }
+                                onCommit: {
+                                    service.saveAndBackup()
+                                    service.recomputeBagMLPredictions()
+                                }
                             )
 
-                            if isBlank(specimen.bikeBrand), let brandGuess = mlPrediction?.predictedBikeBrand {
+                            if isBlank(specimen.bikeBrand),
+                               let brandGuess = service.bagMLBikeBrandPredictions[specimen.id] ?? mlPrediction?.predictedBikeBrand {
                                 let label = service.taxonomy.label(for: brandGuess, in: service.taxonomy.bikeBrand) ?? brandGuess
                                 Button {
                                     service.acceptBagMLBikeBrand(brandGuess, for: specimen)
                                 } label: {
-                                    Text(verbatim: "OCR: \(label)")
+                                    Text(verbatim: "Auto brand: \(label)")
                                         .font(.caption2)
                                 }
                                 .buttonStyle(.bordered)
@@ -529,12 +551,12 @@ public struct TriageView: View {
                 }
 
                 HStack(spacing: 8) {
-                    Button("Archive (⌫)") {
+                    Button("Exclude (⌫)") {
                         archiveAndAdvance(specimen)
                     }
                     .frame(maxWidth: .infinity)
 
-                    Button("Curate (↩)") {
+                    Button("Mark Refined (↩)") {
                         curateAndAdvance(specimen)
                     }
                     .buttonStyle(.borderedProminent)

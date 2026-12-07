@@ -70,6 +70,7 @@ public final class PhotoIngestionService {
         static let livePublishGPSPolicy = "dry.livePublishGPSPolicy"
         static let bagMLAutoAcceptThreshold = "dry.bagMLAutoAcceptThreshold"
         static let bagMLAutoAcceptedIDs = "dry.bagMLAutoAcceptedIDs"
+        static let dismissedDuplicatePairs = "dry.dismissedDuplicatePairs"
     }
 
     public static let defaultLiveEndpoint = "https://dry.michellzappa.com"
@@ -151,6 +152,10 @@ public final class PhotoIngestionService {
     public var livePublishError: String?
     public var isLivePublishing: Bool = false
     public var bagMLPredictions: [UUID: BagMLPrediction] = [:]
+    public var bagMLColorPredictions: [UUID: BagMLColorPrediction] = [:]
+    public var bagMLBikeBrandPredictions: [UUID: String] = [:]
+    public var bagMLEmbeddings2D: [UUID: (x: Double, y: Double)] = [:]
+    public var duplicateSuspects: [BagMLDuplicatePair] = []
     public var bagMLEvaluation: BagMLEvaluationSummary = .empty
     public var bagMLCachedCount: Int = 0
     public var isScanningBagML: Bool = false
@@ -168,6 +173,11 @@ public final class PhotoIngestionService {
     public private(set) var autoAcceptedBagOriginIDs: Set<UUID> = [] {
         didSet {
             defaults.set(autoAcceptedBagOriginIDs.map(\.uuidString).sorted(), forKey: DefaultsKey.bagMLAutoAcceptedIDs)
+        }
+    }
+    public private(set) var dismissedDuplicatePairKeys: Set<String> = [] {
+        didSet {
+            defaults.set(Array(dismissedDuplicatePairKeys).sorted(), forKey: DefaultsKey.dismissedDuplicatePairs)
         }
     }
     /// The previous Bag Origin of every Specimen in the last auto-accept, for one-step undo.
@@ -229,6 +239,9 @@ public final class PhotoIngestionService {
         self.bagMLAutoAcceptThreshold = savedThreshold > 0 ? savedThreshold : 0.90
         self.autoAcceptedBagOriginIDs = Set(
             (defaults.stringArray(forKey: DefaultsKey.bagMLAutoAcceptedIDs) ?? []).compactMap(UUID.init(uuidString:))
+        )
+        self.dismissedDuplicatePairKeys = Set(
+            defaults.stringArray(forKey: DefaultsKey.dismissedDuplicatePairs) ?? []
         )
 
         self.geoResolver = try? AmsterdamGeoResolver.loadBundled()
@@ -436,6 +449,8 @@ public final class PhotoIngestionService {
             )
 
             var allSpecimens = fetchAllSpecimens()
+            var expandedSpecimenIDs = Set<UUID>()
+            var newlyCreatedSpecimens: [Specimen] = []
 
             for (index, snapshot) in snapshots.enumerated() {
                 let outcome = outcomes[index]
@@ -476,6 +491,7 @@ public final class PhotoIngestionService {
                     if targetSpecimen.heroCaptureId == nil {
                         targetSpecimen.heroCaptureId = capture.localIdentifier
                     }
+                    expandedSpecimenIDs.insert(targetSpecimen.id)
                 } else {
                     let initialCrop = NormalizedRect.centeredAspectCrop(
                         imageWidth: Double(max(orientedW, 1)),
@@ -503,6 +519,50 @@ public final class PhotoIngestionService {
                     capture.specimen = newSpecimen
                     newSpecimen.captures.append(capture)
                     allSpecimens.append(newSpecimen)
+                    newlyCreatedSpecimens.append(newSpecimen)
+                }
+            }
+
+            // Pick best optical hero in bursts when unlocked specimens received multiple captures.
+            for id in expandedSpecimenIDs {
+                if let specimen = allSpecimens.first(where: { $0.id == id }),
+                   !specimen.clusterLocked,
+                   specimen.captures.count > 1,
+                   let best = Self.selectBestOpticalCapture(in: specimen, floorPx: resolutionFloorPx),
+                   specimen.heroCaptureId != best.localIdentifier {
+                    specimen.heroCaptureId = best.localIdentifier
+                    let centered = NormalizedRect.centeredAspectCrop(
+                        imageWidth: Double(max(best.orientedPixelWidth, 1)),
+                        imageHeight: Double(max(best.orientedPixelHeight, 1)),
+                        aspectRatio: .fourByFive
+                    )
+                    specimen.framing = FramingState(
+                        crop: centered,
+                        rotationDegrees: 0.0,
+                        aspectRatio: .fourByFive
+                    )
+                    newlyCreatedSpecimens.append(specimen)
+                }
+            }
+
+            // Run fast Vision saliency auto-crop on new local arrivals so unique bikes publish framed.
+            if !newlyCreatedSpecimens.isEmpty && newlyCreatedSpecimens.count <= 25 {
+                for specimen in newlyCreatedSpecimens {
+                    guard let hero = specimen.heroCapture,
+                          !hero.missingFromPhotos,
+                          let img = await imageLoader.loadImage(
+                              localIdentifier: hero.localIdentifier,
+                              targetLongEdge: 512,
+                              allowNetworkAccess: false
+                          ),
+                          let saliencyCrop = OnDeviceBagMLService.suggestSaliencyCrop(for: img) else {
+                        continue
+                    }
+                    specimen.framing = FramingState(
+                        crop: saliencyCrop,
+                        rotationDegrees: specimen.rotationDegrees,
+                        aspectRatio: .fourByFive
+                    )
                 }
             }
         }
@@ -1143,6 +1203,7 @@ public final class PhotoIngestionService {
         livePublishStatus = .syncing(detail: "Checking changes...")
 
         let allSpecimens = fetchAllSpecimens()
+        let mlContext = enableBagML ? makeWebPlateMLContext(specimens: allSpecimens) : nil
 
         do {
             let result = try await livePublishService.publish(
@@ -1155,7 +1216,12 @@ public final class PhotoIngestionService {
                 gpsPolicy: livePublishGPSPolicy,
                 resolutionFloorPx: resolutionFloorPx,
                 allowNetworkDownload: allowNetworkDownload,
-                forceFullUpload: forceFullUpload
+                forceFullUpload: forceFullUpload,
+                includeAuto: true,
+                mlContext: mlContext,
+                onBeforeUpload: { [weak self] in
+                    try? self?.modelContext.save()
+                }
             ) { [weak self] detail in
                 self?.livePublishStatus = .syncing(detail: detail)
             }
@@ -1207,8 +1273,14 @@ public final class PhotoIngestionService {
         let cached = bagMLService.allCachedRecords()
 
         var labeled: [(label: String, record: BagMLFeatureRecord)] = []
+        var labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)] = []
         var customLabelsSet = Set<String>()
         for specimen in specimens {
+            if let brand = specimen.bikeBrand?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !brand.isEmpty,
+               let record = cached[specimen.id] {
+                labeledBikeBrands.append((brand, record))
+            }
             guard let raw = specimen.bagOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !raw.isEmpty else {
                 continue
@@ -1227,6 +1299,8 @@ public final class PhotoIngestionService {
         )
 
         var nextPredictions: [UUID: BagMLPrediction] = [:]
+        var nextColorPredictions: [UUID: BagMLColorPrediction] = [:]
+        var nextBikeBrandPredictions: [UUID: String] = [:]
         nextPredictions.reserveCapacity(specimens.count)
         for specimen in specimens {
             guard let record = cached[specimen.id] else { continue }
@@ -1236,9 +1310,136 @@ public final class PhotoIngestionService {
                 customLabels: customLabels,
                 excludeSpecimenID: specimen.id
             )
+            if let colorPred = BagMLClassifier.predictBagColor(from: record.colorHistogram) {
+                nextColorPredictions[specimen.id] = colorPred
+            }
+            if let brandPred = BagMLClassifier.predictBikeBrand(
+                target: record,
+                labeledBikeBrands: labeledBikeBrands,
+                excludeSpecimenID: specimen.id
+            ) {
+                nextBikeBrandPredictions[specimen.id] = brandPred
+            }
         }
         bagMLPredictions = nextPredictions
+        bagMLColorPredictions = nextColorPredictions
+        bagMLBikeBrandPredictions = nextBikeBrandPredictions
+        bagMLEmbeddings2D = BagMLClassifier.projectEmbeddings2D(records: Array(cached.values))
         bagMLCachedCount = cached.count
+
+        let dupCandidates: [BagMLDuplicateCandidate] = specimens
+            .filter { $0.status != .archived && !($0.heroCapture?.missingFromPhotos ?? true) }
+            .map {
+                BagMLDuplicateCandidate(
+                    id: $0.id,
+                    capturedAt: $0.capturedAt,
+                    latitude: $0.anchorLatitude,
+                    longitude: $0.anchorLongitude
+                )
+            }
+        duplicateSuspects = BagMLClassifier.findDuplicatePairs(
+            candidates: dupCandidates,
+            records: cached,
+            dismissedPairKeys: dismissedDuplicatePairKeys
+        )
+    }
+
+    public func dismissDuplicatePair(_ pair: BagMLDuplicatePair) {
+        dismissedDuplicatePairKeys.insert(pair.id)
+        duplicateSuspects.removeAll { $0.id == pair.id }
+    }
+
+    public func mergeDuplicatePair(_ pair: BagMLDuplicatePair) {
+        guard let first = fetchSpecimen(id: pair.firstID),
+              let second = fetchSpecimen(id: pair.secondID) else {
+            duplicateSuspects.removeAll { $0.id == pair.id }
+            return
+        }
+
+        let target: Specimen
+        let source: Specimen
+        if first.status == .curated && second.status != .curated {
+            target = first
+            source = second
+        } else if second.status == .curated && first.status != .curated {
+            target = second
+            source = first
+        } else if first.capturedAt <= second.capturedAt {
+            target = first
+            source = second
+        } else {
+            target = second
+            source = first
+        }
+
+        if isBlank(target.bikeBrand) { target.bikeBrand = source.bikeBrand }
+        if isBlank(target.bagOrigin) { target.bagOrigin = source.bagOrigin }
+        if isBlank(target.bagType) { target.bagType = source.bagType }
+        if isBlank(target.bagColor) { target.bagColor = source.bagColor }
+        if target.integrityRaw == nil { target.integrityRaw = source.integrityRaw }
+        if isBlank(target.notes) { target.notes = source.notes }
+        if isBlank(target.neighborhoodOverride) && !isBlank(source.neighborhoodOverride) {
+            target.neighborhoodOverride = source.neighborhoodOverride
+            target.geoStatus = source.geoStatus
+        }
+
+        mergeSpecimen(source, into: target)
+
+        if target.captures.count > 1,
+           let best = Self.selectBestOpticalCapture(in: target, floorPx: resolutionFloorPx) {
+            target.heroCaptureId = best.localIdentifier
+            persistAndBackup()
+        }
+
+        duplicateSuspects.removeAll { $0.id == pair.id }
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
+    }
+
+    private func makeWebPlateMLContext(specimens: [Specimen]) -> WebPlateMLContext {
+        let cached = bagMLService.allCachedRecords()
+        var trainingRecords: [(label: String, record: BagMLFeatureRecord)] = []
+        for specimen in specimens {
+            guard !autoAcceptedBagOriginIDs.contains(specimen.id),
+                  let origin = specimen.bagOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !origin.isEmpty,
+                  let record = cached[specimen.id] else {
+                continue
+            }
+            trainingRecords.append((origin, record))
+        }
+        return WebPlateMLContext(
+            predictions: bagMLPredictions,
+            records: cached,
+            colorPredictions: bagMLColorPredictions,
+            bikeBrandPredictions: bagMLBikeBrandPredictions,
+            embeddings2D: bagMLEmbeddings2D,
+            autoAcceptedBagOriginIDs: autoAcceptedBagOriginIDs,
+            evaluation: bagMLEvaluation,
+            trainingRecords: trainingRecords,
+            scannedCount: cached.count
+        )
+    }
+
+    private static func selectBestOpticalCapture(in specimen: Specimen, floorPx: Int) -> Capture? {
+        let candidates = specimen.sortedCaptures.filter { !$0.missingFromPhotos }
+        guard !candidates.isEmpty else { return specimen.sortedCaptures.first }
+        return candidates.max { lhs, rhs in
+            let lhsZoom = lhs.digitalZoomRatio ?? 1.0
+            let rhsZoom = rhs.digitalZoomRatio ?? 1.0
+            let lhsOptical = lhsZoom <= 1.05
+            let rhsOptical = rhsZoom <= 1.05
+            if lhsOptical != rhsOptical {
+                return !lhsOptical && rhsOptical
+            }
+            let lhsEff = Double(max(lhs.orientedPixelWidth, lhs.orientedPixelHeight)) / max(lhsZoom, 1.0)
+            let rhsEff = Double(max(rhs.orientedPixelWidth, rhs.orientedPixelHeight)) / max(rhsZoom, 1.0)
+            if abs(lhsEff - rhsEff) > 50.0 {
+                return lhsEff < rhsEff
+            }
+            return lhs.creationDate > rhs.creationDate
+        }
     }
 
     public func ensureBagMLPrediction(for specimen: Specimen) async {
@@ -1363,6 +1564,9 @@ public final class PhotoIngestionService {
         recordUndo("Accept ML Bike Brand", for: specimen)
         specimen.bikeBrand = label
         persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
         syncGeneration += 1
     }
 

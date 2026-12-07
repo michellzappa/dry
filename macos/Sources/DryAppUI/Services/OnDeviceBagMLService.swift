@@ -207,6 +207,84 @@ public final class OnDeviceBagMLService: Sendable {
         return BagMLClassifier.l2Normalize(bins)
     }
 
+    /// Suggests a 4:5 portrait crop centered on Vision attention saliency, or nil if no salient region is detected.
+    public static func suggestSaliencyCrop(for cgImage: CGImage) -> DryCore.NormalizedRect? {
+        let imgW = Double(cgImage.width)
+        let imgH = Double(cgImage.height)
+        guard imgW > 1, imgH > 1 else { return nil }
+
+        let request = VNGenerateAttentionBasedSaliencyImageRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return nil
+        }
+
+        guard let observation = request.results?.first,
+              let salient = observation.salientObjects,
+              !salient.isEmpty else {
+            return nil
+        }
+
+        var unionRect = salient[0].boundingBox
+        for obj in salient.dropFirst() {
+            unionRect = unionRect.union(obj.boundingBox)
+        }
+        guard unionRect.width > 0.01, unionRect.height > 0.01 else {
+            return nil
+        }
+
+        // Convert Vision bottom-left origin (y up) to top-left normalized coordinates.
+        let tlCenterX = unionRect.midX
+        let tlCenterY = 1.0 - unionRect.midY
+        let targetW = min(max(Double(unionRect.width) * 2.1, 0.52), 1.0)
+        let targetH = min(max(Double(unionRect.height) * 2.2, 0.68), 1.0)
+        let originX = min(max(tlCenterX - targetW * 0.5, 0.0), 1.0 - targetW)
+        let originY = min(max(tlCenterY - targetH * 0.5, 0.0), 1.0 - targetH)
+
+        let raw = DryCore.NormalizedRect(x: originX, y: originY, width: targetW, height: targetH)
+        return raw.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
+    }
+
+    /// Computes a fast discrete Laplacian variance sharpness score on a 96x96 grayscale thumbnail.
+    public static func sharpnessScore(for cgImage: CGImage) -> Double {
+        let size = 96
+        guard let graySpace = CGColorSpace(name: CGColorSpace.linearGray),
+              let ctx = CGContext(
+                data: nil,
+                width: size,
+                height: size,
+                bitsPerComponent: 8,
+                bytesPerRow: size,
+                space: graySpace,
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+              ) else {
+            return 0.0
+        }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+        guard let rawPtr = ctx.data else { return 0.0 }
+
+        let pixels = rawPtr.bindMemory(to: UInt8.self, capacity: size * size)
+        var sumSq = 0.0
+        var count = 0
+        for y in 1..<(size - 1) {
+            let row = y * size
+            for x in 1..<(size - 1) {
+                let c = Int(pixels[row + x]) * 4
+                let n = Int(pixels[(y - 1) * size + x])
+                let s = Int(pixels[(y + 1) * size + x])
+                let w = Int(pixels[row + x - 1])
+                let e = Int(pixels[row + x + 1])
+                let lap = Double(c - n - s - w - e)
+                sumSq += lap * lap
+                count += 1
+            }
+        }
+        return count > 0 ? sumSq / Double(count) : 0.0
+    }
+
     @MainActor
     public func exportCreateMLDataset(
         specimens: [Specimen],

@@ -78,6 +78,7 @@ export function AmsterdamMapClient({
     null
   );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [showAllSidebar, setShowAllSidebar] = useState(false);
   const [hoveredBuurt, setHoveredBuurt] =
     useState<ProjectedBuurtFeature | null>(null);
 
@@ -105,8 +106,12 @@ export function AmsterdamMapClient({
     if (selectedBuurtCode) {
       return specimens.filter((s) => s.buurtCode === selectedBuurtCode);
     }
-    return specimens.slice(0, 18);
+    return specimens;
   }, [specimens, selectedBuurtCode, selectedKey]);
+
+  const sidebarSpecimens = showAllSidebar
+    ? visibleSpecimens
+    : visibleSpecimens.slice(0, 24);
 
   const selectedBuurtFeature = useMemo(() => {
     if (!selectedBuurtCode) return null;
@@ -215,40 +220,53 @@ export function AmsterdamMapClient({
             {specimens.length} plates
           </p>
 
-          {visibleSpecimens.length === 0 ? (
+          {sidebarSpecimens.length === 0 ? (
             <p className="mt-4 text-xs text-[var(--ink-muted)]">
               No published sightings in this selection.
             </p>
           ) : (
-            <ul className="mt-4 space-y-3">
-              {visibleSpecimens.map((item) => (
-                <li key={item.id}>
-                  <a
-                    href={`/specimen/${item.key}`}
-                    className="flex items-center gap-3 rounded border border-transparent p-1.5 transition-colors hover:border-[var(--line-hairline)]"
-                  >
-                    <img
-                      src={item.thumbUrl}
-                      alt={`${item.neighborhoodLabel} (${item.capturedDate})`}
-                      className="h-14 w-11 rounded-sm border border-[var(--line-hairline)] object-cover"
-                    />
-                    <div className="min-w-0 text-xs">
-                      <p className="truncate font-medium text-[var(--ink-primary)]">
-                        {item.neighborhoodLabel}
-                      </p>
-                      <p className="mono-meta text-[11px] text-[var(--ink-muted)]">
-                        {item.capturedDate}
-                      </p>
-                      {item.taxonomySummary !== null && (
-                        <p className="truncate text-[var(--ink-muted)]">
-                          {item.taxonomySummary}
+            <div className="mt-4 space-y-3">
+              <ul className="space-y-3">
+                {sidebarSpecimens.map((item) => (
+                  <li key={item.id}>
+                    <a
+                      href={`/specimen/${item.key}`}
+                      className="flex items-center gap-3 rounded border border-transparent p-1.5 transition-colors hover:border-[var(--line-hairline)]"
+                    >
+                      <img
+                        src={item.thumbUrl}
+                        alt={`${item.neighborhoodLabel} (${item.capturedDate})`}
+                        className="h-14 w-11 rounded-sm border border-[var(--line-hairline)] object-cover"
+                      />
+                      <div className="min-w-0 text-xs">
+                        <p className="truncate font-medium text-[var(--ink-primary)]">
+                          {item.neighborhoodLabel}
                         </p>
-                      )}
-                    </div>
-                  </a>
-                </li>
-              ))}
-            </ul>
+                        <p className="mono-meta text-[11px] text-[var(--ink-muted)]">
+                          {item.capturedDate}
+                        </p>
+                        {item.taxonomySummary !== null && (
+                          <p className="truncate text-[var(--ink-muted)]">
+                            {item.taxonomySummary}
+                          </p>
+                        )}
+                      </div>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              {visibleSpecimens.length > 24 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSidebar((prev) => !prev)}
+                  className="w-full rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-2.5 py-1.5 text-xs hover:border-[var(--ink-primary)]"
+                >
+                  {showAllSidebar
+                    ? "Show fewer"
+                    : `Show all (${visibleSpecimens.length})`}
+                </button>
+              )}
+            </div>
           )}
         </div>
       </aside>

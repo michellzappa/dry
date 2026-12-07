@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   formatNeighborhood,
   formatSpecimenAlt,
+  formatTagWithSource,
   formatTaxonomySummary,
   labelFor,
   loadBundle,
@@ -119,10 +120,23 @@ export default async function SpecimenPage({
     specimen.location.buurtName,
   ].filter(Boolean);
 
-  const origin = labelFor(specimen.taxonomy.bagOrigin, taxonomy.bagOrigin);
-  const brand = labelFor(specimen.taxonomy.bikeBrand, taxonomy.bikeBrand);
+  const origin = formatTagWithSource(
+    specimen.taxonomy.bagOrigin,
+    taxonomy.bagOrigin,
+    specimen.ml?.bagOriginSource,
+    specimen.ml?.bagOriginConfidence
+  );
+  const brand = formatTagWithSource(
+    specimen.taxonomy.bikeBrand,
+    taxonomy.bikeBrand,
+    specimen.ml?.bikeBrandSource
+  );
   const bagType = labelFor(specimen.taxonomy.bagType, taxonomy.bagType);
-  const bagColor = labelFor(specimen.taxonomy.bagColor, taxonomy.bagColor);
+  const bagColor = formatTagWithSource(
+    specimen.taxonomy.bagColor,
+    taxonomy.bagColor,
+    specimen.ml?.bagColorSource
+  );
   const integrity = labelFor(specimen.taxonomy.integrity, taxonomy.integrity);
   const cameraProfile = labelFor(
     specimen.camera.profile,
@@ -142,6 +156,11 @@ export default async function SpecimenPage({
     ["Bag type", bagType],
     ["Bag color", bagColor],
     ["Integrity", integrity],
+    ...(specimen.ml?.ocrTokens && specimen.ml.ocrTokens.length > 0
+      ? ([
+          ["Detected text", specimen.ml.ocrTokens.slice(0, 6).join(", ")],
+        ] as Array<[string, string]>)
+      : []),
     ["Camera profile", cameraProfile],
     ["Camera", specimen.camera.cameraModel || "Unknown"],
     ["Lens", specimen.camera.lensModel || "Unknown"],

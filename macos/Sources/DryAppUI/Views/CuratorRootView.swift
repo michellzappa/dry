@@ -33,8 +33,8 @@ public struct CuratorRootView: View {
 
     public init() {}
 
-    private var inboxCount: Int {
-        allSpecimens.filter { $0.status == .inbox }.count
+    private var liveCount: Int {
+        allSpecimens.filter { $0.status != .archived }.count
     }
 
     public var body: some View {
@@ -108,7 +108,7 @@ public struct CuratorRootView: View {
             }
 
             ToolbarItemGroup(placement: .automatic) {
-                Text(verbatim: "Inbox: \(inboxCount)")
+                Text(verbatim: "Bikes: \(liveCount)")
                     .font(.caption.monospacedDigit())
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)

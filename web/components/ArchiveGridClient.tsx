@@ -12,6 +12,8 @@ import {
 } from "@/lib/format";
 import type { TaxonomyCatalog } from "@/lib/schema";
 
+const PAGE_SIZE = 60;
+
 type SortMode = "newest" | "oldest" | "neighborhood";
 
 interface ArchiveGridClientProps {
@@ -34,6 +36,7 @@ export function ArchiveGridClient({
   const [integrityFilter, setIntegrityFilter] = useState("");
   const [cameraFilter, setCameraFilter] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const filterOptions = useMemo(() => {
     const collect = (values: Array<string | null | undefined>) =>
@@ -124,14 +127,19 @@ export function ArchiveGridClient({
     setBikeBrandFilter("");
     setIntegrityFilter("");
     setCameraFilter("");
+    setVisibleCount(PAGE_SIZE);
   }
+
+  const displayed = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
 
   if (specimens.length === 0) {
     return (
       <section className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-10 text-center">
         <p className="text-sm text-[var(--ink-muted)]">
-          No curated plates yet. Mark sightings as Curated in Dry to publish
-          them here.
+          No plates published yet.
         </p>
       </section>
     );
@@ -143,7 +151,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by neighborhood"
           value={neighborhoodFilter}
-          onChange={(e) => setNeighborhoodFilter(e.target.value)}
+          onChange={(e) => {
+            setNeighborhoodFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All neighborhoods</option>
@@ -157,7 +168,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by bag origin"
           value={bagOriginFilter}
-          onChange={(e) => setBagOriginFilter(e.target.value)}
+          onChange={(e) => {
+            setBagOriginFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All bag origins</option>
@@ -171,7 +185,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by bag type"
           value={bagTypeFilter}
-          onChange={(e) => setBagTypeFilter(e.target.value)}
+          onChange={(e) => {
+            setBagTypeFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All bag types</option>
@@ -185,7 +202,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by bag color"
           value={bagColorFilter}
-          onChange={(e) => setBagColorFilter(e.target.value)}
+          onChange={(e) => {
+            setBagColorFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All colors</option>
@@ -199,7 +219,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by bike brand"
           value={bikeBrandFilter}
-          onChange={(e) => setBikeBrandFilter(e.target.value)}
+          onChange={(e) => {
+            setBikeBrandFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All brands</option>
@@ -213,7 +236,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by integrity"
           value={integrityFilter}
-          onChange={(e) => setIntegrityFilter(e.target.value)}
+          onChange={(e) => {
+            setIntegrityFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All conditions</option>
@@ -227,7 +253,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Filter by camera profile"
           value={cameraFilter}
-          onChange={(e) => setCameraFilter(e.target.value)}
+          onChange={(e) => {
+            setCameraFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="">All cameras</option>
@@ -241,7 +270,10 @@ export function ArchiveGridClient({
         <select
           aria-label="Sort specimens"
           value={sortMode}
-          onChange={(e) => setSortMode(e.target.value as SortMode)}
+          onChange={(e) => {
+            setSortMode(e.target.value as SortMode);
+            setVisibleCount(PAGE_SIZE);
+          }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
           <option value="newest">Sort: Newest</option>
@@ -270,49 +302,73 @@ export function ArchiveGridClient({
           No specimens match the selected filters.
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4">
-          {filtered.map((specimen) => {
-            const img800 = mediaUrlFor(specimen.images.w800, mediaBaseUrl);
-            const img1600 = mediaUrlFor(specimen.images.w1600, mediaBaseUrl);
-            const publicKey = publicSpecimenKey(specimen);
-            const taxonomySummary = formatTaxonomySummary(specimen, taxonomy);
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4">
+            {displayed.map((specimen) => {
+              const img800 = mediaUrlFor(specimen.images.w800, mediaBaseUrl);
+              const img1600 = mediaUrlFor(specimen.images.w1600, mediaBaseUrl);
+              const publicKey = publicSpecimenKey(specimen);
+              const taxonomySummary = formatTaxonomySummary(specimen, taxonomy);
 
-            return (
-              <a
-                key={specimen.id}
-                href={`/specimen/${publicKey}`}
-                className="group block"
-              >
-                <figure className="space-y-2.5">
-                  <div className="aspect-[4/5] w-full overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
-                    <img
-                      src={img800}
-                      srcSet={`${img800} 800w, ${img1600} 1600w`}
-                      sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 260px"
-                      alt={formatSpecimenAlt(specimen, taxonomy)}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                    />
-                  </div>
-                  <figcaption className="space-y-0.5 text-xs">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate font-medium text-[var(--ink-primary)]">
-                        {formatNeighborhood(specimen)}
-                      </span>
-                      <span className="mono-meta shrink-0 text-[11px] text-[var(--ink-muted)]">
-                        {specimen.capturedAt.slice(0, 10)}
-                      </span>
+              return (
+                <a
+                  key={specimen.id}
+                  href={`/specimen/${publicKey}`}
+                  className="group block"
+                >
+                  <figure className="space-y-2.5">
+                    <div className="aspect-[4/5] w-full overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+                      <img
+                        src={img800}
+                        srcSet={`${img800} 800w, ${img1600} 1600w`}
+                        sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 260px"
+                        alt={formatSpecimenAlt(specimen, taxonomy)}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                      />
                     </div>
-                    {taxonomySummary !== null && (
-                      <p className="truncate text-[var(--ink-muted)]">
-                        {taxonomySummary}
-                      </p>
-                    )}
-                  </figcaption>
-                </figure>
-              </a>
-            );
-          })}
+                    <figcaption className="space-y-0.5 text-xs">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="truncate font-medium text-[var(--ink-primary)]">
+                          {formatNeighborhood(specimen)}
+                        </span>
+                        <span className="mono-meta shrink-0 text-[11px] text-[var(--ink-muted)]">
+                          {specimen.capturedAt.slice(0, 10)}
+                        </span>
+                      </div>
+                      {taxonomySummary !== null && (
+                        <p className="truncate text-[var(--ink-muted)]">
+                          {taxonomySummary}
+                        </p>
+                      )}
+                    </figcaption>
+                  </figure>
+                </a>
+              );
+            })}
+          </div>
+
+          {filtered.length > visibleCount && (
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs">
+              <span className="mono-meta text-[var(--ink-muted)]">
+                Showing {displayed.length} of {filtered.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]"
+              >
+                Load more (+{Math.min(PAGE_SIZE, filtered.length - visibleCount)})
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(filtered.length)}
+                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+              >
+                Show all
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

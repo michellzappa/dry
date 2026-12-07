@@ -2,7 +2,45 @@ import CoreGraphics
 import DryCore
 import Foundation
 
-/// Immutable normalized snapshot of a curated Specimen ready for plate rendering and manifest assembly.
+/// On-device ML predictions, color swatches, 2D embeddings, and evaluation passed to plate export.
+public struct WebPlateMLContext: Sendable {
+    public let modelName: String
+    public let predictions: [UUID: BagMLPrediction]
+    public let records: [UUID: BagMLFeatureRecord]
+    public let colorPredictions: [UUID: BagMLColorPrediction]
+    public let bikeBrandPredictions: [UUID: String]
+    public let embeddings2D: [UUID: (x: Double, y: Double)]
+    public let autoAcceptedBagOriginIDs: Set<UUID>
+    public let evaluation: BagMLEvaluationSummary
+    public let trainingRecords: [(label: String, record: BagMLFeatureRecord)]
+    public let scannedCount: Int
+
+    public init(
+        modelName: String = "Apple Vision FeaturePrint + HSV + OCR",
+        predictions: [UUID: BagMLPrediction],
+        records: [UUID: BagMLFeatureRecord],
+        colorPredictions: [UUID: BagMLColorPrediction],
+        bikeBrandPredictions: [UUID: String],
+        embeddings2D: [UUID: (x: Double, y: Double)],
+        autoAcceptedBagOriginIDs: Set<UUID>,
+        evaluation: BagMLEvaluationSummary,
+        trainingRecords: [(label: String, record: BagMLFeatureRecord)],
+        scannedCount: Int
+    ) {
+        self.modelName = modelName
+        self.predictions = predictions
+        self.records = records
+        self.colorPredictions = colorPredictions
+        self.bikeBrandPredictions = bikeBrandPredictions
+        self.embeddings2D = embeddings2D
+        self.autoAcceptedBagOriginIDs = autoAcceptedBagOriginIDs
+        self.evaluation = evaluation
+        self.trainingRecords = trainingRecords
+        self.scannedCount = scannedCount
+    }
+}
+
+/// Immutable normalized snapshot of a Specimen ready for plate rendering and manifest assembly.
 public struct WebPlateJob: Sendable {
     public let id: UUID
     public let slug: String
@@ -31,6 +69,8 @@ public struct WebPlateJob: Sendable {
     public let notes: String?
     public let belowResolutionFloor: Bool
     public let effectiveLongEdgePx: Int
+    public let ml: BundleSpecimenML?
+    public let handLabeledBagOrigin: Bool
 }
 
 /// Three sRGB JPEG variants generated for a single Web Specimen plate.
@@ -47,10 +87,12 @@ public enum WebPlateBuilder {
         specimens: [Specimen],
         geoResolver: AmsterdamGeoResolver?,
         gpsPolicy: GPSPolicy,
-        resolutionFloorPx: Int
+        resolutionFloorPx: Int,
+        includeAuto: Bool = true,
+        mlContext: WebPlateMLContext? = nil
     ) -> (jobs: [WebPlateJob], skippedMissingCount: Int) {
-        let curated = specimens
-            .filter { $0.status == .curated }
+        let publishable = specimens
+            .filter { includeAuto ? ($0.status != .archived) : ($0.status == .curated) }
             .sorted { lhs, rhs in
                 let ls = lhs.slug ?? "zzzz"
                 let rs = rhs.slug ?? "zzzz"
@@ -61,7 +103,7 @@ public enum WebPlateBuilder {
         var jobs: [WebPlateJob] = []
         var skippedMissing = 0
 
-        for specimen in curated {
+        for specimen in publishable {
             guard let hero = specimen.heroCapture, !hero.missingFromPhotos else {
                 skippedMissing += 1
                 continue
@@ -99,6 +141,8 @@ public enum WebPlateBuilder {
             let sanitizedFocal = hero.focalLength35mm.flatMap { $0 >= 1 ? $0 : nil }
             let framing = specimen.framing
 
+            let resolvedTax = resolveTaxonomyAndML(specimen: specimen, mlContext: mlContext)
+
             jobs.append(
                 WebPlateJob(
                     id: specimen.id,
@@ -118,10 +162,10 @@ public enum WebPlateBuilder {
                     stadsdeelName: specimen.stadsdeelName,
                     outsideAmsterdam: specimen.geoStatus == .outsideAmsterdam,
                     coarsenedLocation: coords,
-                    bikeBrand: specimen.bikeBrand,
-                    bagOrigin: specimen.bagOrigin,
+                    bikeBrand: resolvedTax.bikeBrand,
+                    bagOrigin: resolvedTax.bagOrigin,
                     bagType: specimen.bagType,
-                    bagColor: specimen.bagColor,
+                    bagColor: resolvedTax.bagColor,
                     integrityRaw: specimen.integrityRaw,
                     cameraProfile: hero.cameraProfile,
                     cameraModel: hero.cameraModel,
@@ -130,7 +174,9 @@ public enum WebPlateBuilder {
                     captureCount: max(specimen.captures.count, 1),
                     notes: specimen.notes,
                     belowResolutionFloor: belowFloor,
-                    effectiveLongEdgePx: max(effectiveLongEdge, 1)
+                    effectiveLongEdgePx: max(effectiveLongEdge, 1),
+                    ml: resolvedTax.mlPayload,
+                    handLabeledBagOrigin: resolvedTax.handLabeledBagOrigin
                 )
             )
         }
@@ -185,8 +231,207 @@ public enum WebPlateBuilder {
                 height: max(height, 1)
             ),
             captureCount: job.captureCount,
-            notes: job.notes
+            notes: job.notes,
+            ml: job.ml
         )
+    }
+
+    public static func buildMLSummary(
+        jobs: [WebPlateJob],
+        mlContext: WebPlateMLContext
+    ) -> BundleMLSummary {
+        let handLabeledCount = jobs.filter(\.handLabeledBagOrigin).count
+        let modelBagOriginCount = jobs.filter { $0.ml?.bagOriginSource == .model }.count
+        let modelBagColorCount = jobs.filter { $0.ml?.bagColorSource == .model }.count
+        let modelBikeBrandCount = jobs.filter { $0.ml?.bikeBrandSource == .model }.count
+
+        let publishedIDs = Set(jobs.map(\.id))
+        let publishedTraining = mlContext.trainingRecords.filter { publishedIDs.contains($0.record.specimenID) }
+
+        let exemplar = pickShowcaseExemplar(
+            jobs: jobs,
+            records: mlContext.records,
+            publishedTraining: publishedTraining
+        )
+
+        var neighbors: [BundleMLNeighbor] = []
+        if let exemplar,
+           let record = mlContext.records[exemplar.id] {
+            let matches = BagMLClassifier.nearestTrainingNeighbors(
+                target: record,
+                trainingSet: publishedTraining,
+                limit: 3,
+                excludeSpecimenID: exemplar.id
+            )
+            neighbors = matches.map {
+                BundleMLNeighbor(
+                    specimenId: $0.specimenID,
+                    similarity: $0.similarity,
+                    bagOrigin: $0.label
+                )
+            }
+        }
+
+        return BundleMLSummary(
+            modelName: mlContext.modelName,
+            scannedCount: mlContext.scannedCount,
+            handLabeledBagOriginCount: handLabeledCount,
+            modelClassifiedBagOriginCount: modelBagOriginCount,
+            modelClassifiedBagColorCount: modelBagColorCount,
+            modelClassifiedBikeBrandCount: modelBikeBrandCount,
+            distinctBagBrandsTrained: mlContext.evaluation.distinctBrands,
+            leaveOneOutEvaluatedCount: mlContext.evaluation.leaveOneOutEvaluatedCount,
+            leaveOneOutCorrectCount: mlContext.evaluation.leaveOneOutCorrectCount,
+            leaveOneOutAccuracy: mlContext.evaluation.leaveOneOutAccuracy,
+            exemplarSpecimenId: exemplar?.id,
+            exemplarNeighbors: neighbors
+        )
+    }
+
+    private static func pickShowcaseExemplar(
+        jobs: [WebPlateJob],
+        records: [UUID: BagMLFeatureRecord],
+        publishedTraining: [(label: String, record: BagMLFeatureRecord)]
+    ) -> WebPlateJob? {
+        let withRecord = jobs.filter { records[$0.id] != nil }
+        let hasTraining = !publishedTraining.isEmpty
+
+        if hasTraining {
+            if let ocrModelMatch = withRecord.first(where: {
+                $0.ml?.bagOriginSource == .model &&
+                !($0.ml?.ocrTokens.isEmpty ?? true) &&
+                !BagMLClassifier.nearestTrainingNeighbors(
+                    target: records[$0.id]!,
+                    trainingSet: publishedTraining,
+                    limit: 1,
+                    excludeSpecimenID: $0.id
+                ).isEmpty
+            }) {
+                return ocrModelMatch
+            }
+        }
+
+        let sortedModelMatches = withRecord
+            .filter { $0.ml?.bagOriginSource == .model }
+            .sorted { ($0.ml?.bagOriginConfidence ?? 0) > ($1.ml?.bagOriginConfidence ?? 0) }
+        if let bestModel = sortedModelMatches.first {
+            return bestModel
+        }
+
+        if let labeled = withRecord.first(where: { $0.bagOrigin != nil }) {
+            return labeled
+        }
+        return withRecord.first ?? jobs.first
+    }
+
+    @MainActor
+    private static func resolveTaxonomyAndML(
+        specimen: Specimen,
+        mlContext: WebPlateMLContext?
+    ) -> (
+        bagOrigin: String?,
+        bagColor: String?,
+        bikeBrand: String?,
+        mlPayload: BundleSpecimenML?,
+        handLabeledBagOrigin: Bool
+    ) {
+        let rawOrigin = nonEmpty(specimen.bagOrigin)
+        let rawColor = nonEmpty(specimen.bagColor)
+        let rawBrand = nonEmpty(specimen.bikeBrand)
+
+        guard let mlContext else {
+            return (rawOrigin, rawColor, rawBrand, nil, rawOrigin != nil)
+        }
+
+        let prediction = mlContext.predictions[specimen.id]
+        let record = mlContext.records[specimen.id]
+        let colorPred = mlContext.colorPredictions[specimen.id]
+        let brandPred = mlContext.bikeBrandPredictions[specimen.id]
+
+        let isAutoAcceptedOrigin = mlContext.autoAcceptedBagOriginIDs.contains(specimen.id)
+        let effectiveOrigin: String?
+        let originSource: BundleLabelSource?
+        let originConfidence: Double?
+        let handLabeledOrigin: Bool
+
+        if let rawOrigin {
+            effectiveOrigin = rawOrigin
+            if isAutoAcceptedOrigin {
+                originSource = .model
+                originConfidence = prediction?.topCandidates.first?.confidence
+                handLabeledOrigin = false
+            } else {
+                originSource = .human
+                originConfidence = nil
+                handLabeledOrigin = true
+            }
+        } else if let top = prediction?.topCandidates.first {
+            let runnerUp = prediction?.topCandidates.dropFirst().first?.confidence ?? 0.0
+            let clearVisualLead = top.confidence >= 0.72 && (top.confidence - runnerUp) >= 0.15
+            if top.source == .ocr || top.source == .combined || clearVisualLead {
+                effectiveOrigin = top.label
+                originSource = .model
+                originConfidence = top.confidence
+            } else {
+                effectiveOrigin = nil
+                originSource = nil
+                originConfidence = nil
+            }
+            handLabeledOrigin = false
+        } else {
+            effectiveOrigin = nil
+            originSource = nil
+            originConfidence = nil
+            handLabeledOrigin = false
+        }
+
+        let effectiveColor: String?
+        let colorSource: BundleLabelSource?
+        if let rawColor {
+            effectiveColor = rawColor
+            colorSource = .human
+        } else if let predColor = colorPred {
+            effectiveColor = predColor.colorID
+            colorSource = .model
+        } else {
+            effectiveColor = nil
+            colorSource = nil
+        }
+
+        let effectiveBrand: String?
+        let brandSource: BundleLabelSource?
+        if let rawBrand {
+            effectiveBrand = rawBrand
+            brandSource = .human
+        } else if let brandPred {
+            effectiveBrand = brandPred
+            brandSource = .model
+        } else {
+            effectiveBrand = nil
+            brandSource = nil
+        }
+
+        let hasAnyML = record != nil || originSource != nil || colorSource != nil || brandSource != nil
+        let mlPayload: BundleSpecimenML? = hasAnyML ? BundleSpecimenML(
+            bagOriginSource: originSource,
+            bagOriginConfidence: originConfidence,
+            bagColorSource: colorSource,
+            bikeBrandSource: brandSource,
+            dominantColorHex: colorPred?.hexColor,
+            embeddingX: mlContext.embeddings2D[specimen.id]?.x,
+            embeddingY: mlContext.embeddings2D[specimen.id]?.y,
+            ocrTokens: record?.ocrTokens ?? []
+        ) : nil
+
+        return (effectiveOrigin, effectiveColor, effectiveBrand, mlPayload, handLabeledOrigin)
+    }
+
+    private static func nonEmpty(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
     }
 
     public nonisolated static func renderVariants(

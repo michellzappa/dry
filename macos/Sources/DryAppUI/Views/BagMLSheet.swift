@@ -8,6 +8,7 @@ private enum BagMLReviewFilter: String, CaseIterable, Sendable {
     case needsLabel
     case ocrHits
     case autoAccepted
+    case duplicates
 
     var displayLabel: String {
         switch self {
@@ -15,6 +16,7 @@ private enum BagMLReviewFilter: String, CaseIterable, Sendable {
         case .needsLabel: return "Needs Label"
         case .ocrHits: return "OCR Hits"
         case .autoAccepted: return "Auto-Accepted"
+        case .duplicates: return "Duplicates"
         }
     }
 }
@@ -105,6 +107,8 @@ public struct BagMLSheet: View {
                     let rc = service.bagMLPredictions[rhs.id]?.topCandidates.first?.confidence ?? 0
                     return lc == rc ? lhs.capturedAt > rhs.capturedAt : lc < rc
                 }
+        case .duplicates:
+            return []
         }
     }
 
@@ -134,7 +138,40 @@ public struct BagMLSheet: View {
             controlsBar
             Divider()
 
-            if filteredRows.isEmpty {
+            if reviewFilter == .duplicates {
+                if service.duplicateSuspects.isEmpty {
+                    ContentUnavailableView(
+                        emptyTitle,
+                        systemImage: "square.on.square",
+                        description: Text(emptyDescription)
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let byID = Dictionary(specimens.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    ScrollView {
+                        LazyVStack(spacing: 10) {
+                            ForEach(service.duplicateSuspects) { pair in
+                                if let first = byID[pair.firstID], let second = byID[pair.secondID] {
+                                    BagMLDuplicateRow(
+                                        pair: pair,
+                                        first: first,
+                                        second: second,
+                                        imageLoader: service.imageLoader,
+                                        allowNetworkDownload: service.allowNetworkDownload,
+                                        onMerge: {
+                                            service.mergeDuplicatePair(pair)
+                                        },
+                                        onKeepBoth: {
+                                            service.dismissDuplicatePair(pair)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        .padding(14)
+                    }
+                }
+            } else if filteredRows.isEmpty {
                 ContentUnavailableView(
                     emptyTitle,
                     systemImage: "cpu",
@@ -207,6 +244,7 @@ public struct BagMLSheet: View {
         case .needsLabel: return "All Sightings Labeled"
         case .ocrHits: return "No OCR Matches Yet"
         case .autoAccepted: return "Nothing Auto-Accepted"
+        case .duplicates: return "No Suspected Duplicates"
         }
     }
 
@@ -220,6 +258,8 @@ public struct BagMLSheet: View {
             return "Run Scan All to extract Dutch retail logos and text from cropped plates."
         case .autoAccepted:
             return "Labels accepted in bulk show here until you confirm or change them."
+        case .duplicates:
+            return "Run Scan All to compare visual similarity and GPS proximity across bikes."
         }
     }
 
@@ -320,7 +360,11 @@ public struct BagMLSheet: View {
         HStack(spacing: 12) {
             Picker(selection: $reviewFilter) {
                 ForEach(BagMLReviewFilter.allCases, id: \.self) { filter in
-                    Text(filter.displayLabel).tag(filter)
+                    if filter == .duplicates {
+                        Text(verbatim: "Duplicates (\(service.duplicateSuspects.count))").tag(filter)
+                    } else {
+                        Text(filter.displayLabel).tag(filter)
+                    }
                 }
             } label: {
                 EmptyView()
@@ -331,9 +375,11 @@ public struct BagMLSheet: View {
 
             Spacer()
 
-            autoAcceptControls
+            if reviewFilter != .duplicates {
+                autoAcceptControls
+            }
 
-            Text(verbatim: "\(filteredRows.count) shown")
+            Text(verbatim: reviewFilter == .duplicates ? "\(service.duplicateSuspects.count) pairs" : "\(filteredRows.count) shown")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -347,11 +393,19 @@ public struct BagMLSheet: View {
         let calibration = service.bagMLEvaluation.calibration(atThreshold: threshold)
         let planCount = autoAcceptPlan.count
         return HStack(spacing: 8) {
-            Picker("Accept at", selection: $service.bagMLAutoAcceptThreshold) {
+            Text("Accept at")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+
+            Picker(selection: $service.bagMLAutoAcceptThreshold) {
                 ForEach([0.80, 0.85, 0.90, 0.95], id: \.self) { value in
                     Text(verbatim: "\(Int((value * 100).rounded()))%").tag(value)
                 }
+            } label: {
+                EmptyView()
             }
+            .labelsHidden()
             .fixedSize()
 
             if let precision = calibration.precision {
@@ -547,6 +601,98 @@ private struct BagMLReviewRow: View {
             ).integral
             thumb = loaded.cropping(to: cropRect) ?? loaded
         }
+    }
+}
+
+private struct BagMLDuplicateRow: View {
+    let pair: BagMLDuplicatePair
+    let first: Specimen
+    let second: Specimen
+    let imageLoader: PhotoImageLoader
+    let allowNetworkDownload: Bool
+    let onMerge: () -> Void
+    let onKeepBoth: () -> Void
+
+    @State private var firstThumb: CGImage?
+    @State private var secondThumb: CGImage?
+
+    var body: some View {
+        let simPct = Int((pair.similarity * 100.0).rounded())
+        let distText = pair.distanceMeters.map { "\(Int($0.rounded()))m apart" } ?? "no GPS"
+        let minutes = Int((pair.timeDeltaSeconds / 60.0).rounded())
+        let timeText = minutes < 60 ? "\(minutes)m apart" : "\(minutes / 60)h apart"
+
+        return HStack(spacing: 12) {
+            duplicateThumb(thumb: firstThumb, rotation: first.rotationDegrees)
+            duplicateThumb(thumb: secondThumb, rotation: second.rotationDegrees)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: "Similarity \(simPct)% · \(distText) · \(timeText)")
+                    .font(.subheadline.weight(.medium))
+                Text(verbatim: "\(first.displayNeighborhood) (\(first.capturedAt.formatted(date: .abbreviated, time: .shortened)))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(verbatim: "\(second.displayNeighborhood) (\(second.capturedAt.formatted(date: .abbreviated, time: .shortened)))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button("Keep Both") {
+                onKeepBoth()
+            }
+            .controlSize(.small)
+            .fixedSize()
+
+            Button("Merge") {
+                onMerge()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .fixedSize()
+        }
+        .padding(10)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .task(id: pair.id) {
+            firstThumb = await loadCroppedThumb(for: first)
+            secondThumb = await loadCroppedThumb(for: second)
+        }
+    }
+
+    private func duplicateThumb(thumb: CGImage?, rotation: Double) -> some View {
+        Color.black.opacity(0.08)
+            .frame(width: 64, height: 80)
+            .overlay {
+                if let thumb {
+                    Image(decorative: thumb, scale: 1.0)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .rotationEffect(.degrees(rotation))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func loadCroppedThumb(for specimen: Specimen) async -> CGImage? {
+        guard let heroID = specimen.heroCapture?.localIdentifier,
+              let loaded = await imageLoader.loadImage(
+                  localIdentifier: heroID,
+                  targetLongEdge: 320,
+                  allowNetworkAccess: allowNetworkDownload
+              ) else {
+            return nil
+        }
+        let crop = specimen.framing.crop
+        let cropRect = CGRect(
+            x: crop.x * Double(loaded.width),
+            y: crop.y * Double(loaded.height),
+            width: max(crop.width * Double(loaded.width), 1),
+            height: max(crop.height * Double(loaded.height), 1)
+        ).integral
+        return loaded.cropping(to: cropRect) ?? loaded
     }
 }
 

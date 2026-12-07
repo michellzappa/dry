@@ -1,5 +1,154 @@
 import Foundation
 
+/// Provenance of a published taxonomy tag (hand-labeled vs model-inferred).
+public enum BundleLabelSource: String, Codable, Equatable, Sendable {
+    case human
+    case model
+}
+
+/// Nearest hand-labeled exemplar neighbor recorded in root ML summary.
+public struct BundleMLNeighbor: Codable, Equatable, Sendable {
+    public let specimenId: UUID
+    public let similarity: Double
+    public let bagOrigin: String
+
+    public init(specimenId: UUID, similarity: Double, bagOrigin: String) {
+        self.specimenId = specimenId
+        self.similarity = similarity
+        self.bagOrigin = bagOrigin
+    }
+}
+
+/// Global on-device model evaluation and showcase telemetry in specimens.json.
+public struct BundleMLSummary: Codable, Equatable, Sendable {
+    public let modelName: String
+    public let scannedCount: Int
+    public let handLabeledBagOriginCount: Int
+    public let modelClassifiedBagOriginCount: Int
+    public let modelClassifiedBagColorCount: Int
+    public let modelClassifiedBikeBrandCount: Int
+    public let distinctBagBrandsTrained: Int
+    public let leaveOneOutEvaluatedCount: Int
+    public let leaveOneOutCorrectCount: Int
+    public let leaveOneOutAccuracy: Double?
+    public let exemplarSpecimenId: UUID?
+    public let exemplarNeighbors: [BundleMLNeighbor]
+
+    public init(
+        modelName: String,
+        scannedCount: Int,
+        handLabeledBagOriginCount: Int,
+        modelClassifiedBagOriginCount: Int,
+        modelClassifiedBagColorCount: Int,
+        modelClassifiedBikeBrandCount: Int,
+        distinctBagBrandsTrained: Int,
+        leaveOneOutEvaluatedCount: Int,
+        leaveOneOutCorrectCount: Int,
+        leaveOneOutAccuracy: Double?,
+        exemplarSpecimenId: UUID?,
+        exemplarNeighbors: [BundleMLNeighbor]
+    ) {
+        self.modelName = modelName
+        self.scannedCount = scannedCount
+        self.handLabeledBagOriginCount = handLabeledBagOriginCount
+        self.modelClassifiedBagOriginCount = modelClassifiedBagOriginCount
+        self.modelClassifiedBagColorCount = modelClassifiedBagColorCount
+        self.modelClassifiedBikeBrandCount = modelClassifiedBikeBrandCount
+        self.distinctBagBrandsTrained = distinctBagBrandsTrained
+        self.leaveOneOutEvaluatedCount = leaveOneOutEvaluatedCount
+        self.leaveOneOutCorrectCount = leaveOneOutCorrectCount
+        self.leaveOneOutAccuracy = leaveOneOutAccuracy
+        self.exemplarSpecimenId = exemplarSpecimenId
+        self.exemplarNeighbors = exemplarNeighbors
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case modelName
+        case scannedCount
+        case handLabeledBagOriginCount
+        case modelClassifiedBagOriginCount
+        case modelClassifiedBagColorCount
+        case modelClassifiedBikeBrandCount
+        case distinctBagBrandsTrained
+        case leaveOneOutEvaluatedCount
+        case leaveOneOutCorrectCount
+        case leaveOneOutAccuracy
+        case exemplarSpecimenId
+        case exemplarNeighbors
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(modelName, forKey: .modelName)
+        try container.encode(scannedCount, forKey: .scannedCount)
+        try container.encode(handLabeledBagOriginCount, forKey: .handLabeledBagOriginCount)
+        try container.encode(modelClassifiedBagOriginCount, forKey: .modelClassifiedBagOriginCount)
+        try container.encode(modelClassifiedBagColorCount, forKey: .modelClassifiedBagColorCount)
+        try container.encode(modelClassifiedBikeBrandCount, forKey: .modelClassifiedBikeBrandCount)
+        try container.encode(distinctBagBrandsTrained, forKey: .distinctBagBrandsTrained)
+        try container.encode(leaveOneOutEvaluatedCount, forKey: .leaveOneOutEvaluatedCount)
+        try container.encode(leaveOneOutCorrectCount, forKey: .leaveOneOutCorrectCount)
+        try container.encode(leaveOneOutAccuracy, forKey: .leaveOneOutAccuracy)
+        try container.encode(exemplarSpecimenId, forKey: .exemplarSpecimenId)
+        try container.encode(exemplarNeighbors, forKey: .exemplarNeighbors)
+    }
+}
+
+/// Per-specimen ML provenance, dominant bag color swatch, 2D cluster coordinates, and OCR hits.
+public struct BundleSpecimenML: Codable, Equatable, Sendable {
+    public let bagOriginSource: BundleLabelSource?
+    public let bagOriginConfidence: Double?
+    public let bagColorSource: BundleLabelSource?
+    public let bikeBrandSource: BundleLabelSource?
+    public let dominantColorHex: String?
+    public let embeddingX: Double?
+    public let embeddingY: Double?
+    public let ocrTokens: [String]
+
+    public init(
+        bagOriginSource: BundleLabelSource?,
+        bagOriginConfidence: Double?,
+        bagColorSource: BundleLabelSource?,
+        bikeBrandSource: BundleLabelSource?,
+        dominantColorHex: String?,
+        embeddingX: Double?,
+        embeddingY: Double?,
+        ocrTokens: [String]
+    ) {
+        self.bagOriginSource = bagOriginSource
+        self.bagOriginConfidence = bagOriginConfidence
+        self.bagColorSource = bagColorSource
+        self.bikeBrandSource = bikeBrandSource
+        self.dominantColorHex = dominantColorHex
+        self.embeddingX = embeddingX
+        self.embeddingY = embeddingY
+        self.ocrTokens = ocrTokens
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case bagOriginSource
+        case bagOriginConfidence
+        case bagColorSource
+        case bikeBrandSource
+        case dominantColorHex
+        case embeddingX
+        case embeddingY
+        case ocrTokens
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(bagOriginSource, forKey: .bagOriginSource)
+        try container.encode(bagOriginConfidence, forKey: .bagOriginConfidence)
+        try container.encode(bagColorSource, forKey: .bagColorSource)
+        try container.encode(bikeBrandSource, forKey: .bikeBrandSource)
+        try container.encode(dominantColorHex, forKey: .dominantColorHex)
+        try container.encode(embeddingX, forKey: .embeddingX)
+        try container.encode(embeddingY, forKey: .embeddingY)
+        try container.encode(ocrTokens, forKey: .ocrTokens)
+    }
+}
+
 /// Root manifest conforming strictly to spec/bundle.schema.json (schemaVersion 1).
 public struct WebBundleDocument: Codable, Equatable, Sendable {
     public let schemaVersion: Int
@@ -7,19 +156,22 @@ public struct WebBundleDocument: Codable, Equatable, Sendable {
     public let taxonomyVersion: Int
     public let gpsPolicy: GPSPolicy
     public let specimens: [BundleSpecimen]
+    public let mlSummary: BundleMLSummary?
 
     public init(
         schemaVersion: Int = 1,
         exportedAt: Date,
         taxonomyVersion: Int,
         gpsPolicy: GPSPolicy,
-        specimens: [BundleSpecimen]
+        specimens: [BundleSpecimen],
+        mlSummary: BundleMLSummary? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.exportedAt = exportedAt
         self.taxonomyVersion = taxonomyVersion
         self.gpsPolicy = gpsPolicy
         self.specimens = specimens
+        self.mlSummary = mlSummary
     }
 }
 
@@ -36,6 +188,7 @@ public struct BundleSpecimen: Codable, Equatable, Sendable {
     public let images: BundleImages
     public let captureCount: Int
     public let notes: String?
+    public let ml: BundleSpecimenML?
 
     public init(
         id: UUID,
@@ -48,7 +201,8 @@ public struct BundleSpecimen: Codable, Equatable, Sendable {
         framing: BundleFraming,
         images: BundleImages,
         captureCount: Int,
-        notes: String?
+        notes: String?,
+        ml: BundleSpecimenML? = nil
     ) {
         self.id = id
         self.slug = slug
@@ -61,6 +215,7 @@ public struct BundleSpecimen: Codable, Equatable, Sendable {
         self.images = images
         self.captureCount = captureCount
         self.notes = notes
+        self.ml = ml
     }
 }
 

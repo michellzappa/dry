@@ -169,4 +169,74 @@ final class BagMLClassifierTests: XCTestCase {
         XCTAssertEqual(at90.precision ?? 0, 2.0 / 3.0, accuracy: 0.0001)
         XCTAssertNil(summary.calibration(atThreshold: 0.99).precision)
     }
+
+    func testPredictBagColorPCA2DNeighborsAndDuplicates() {
+        var blueHist = [Float](repeating: 0, count: 24)
+        blueHist[9] = 0.85
+        blueHist[10] = 0.52
+        let bluePred = BagMLClassifier.predictBagColor(from: blueHist)
+        XCTAssertEqual(bluePred?.colorID, "blue")
+        XCTAssertTrue(bluePred?.hexColor.hasPrefix("#") == true)
+
+        var blackHist = [Float](repeating: 0, count: 24)
+        blackHist[16] = 0.9
+        blackHist[17] = 0.43
+        let blackPred = BagMLClassifier.predictBagColor(from: blackHist)
+        XCTAssertEqual(blackPred?.colorID, "black")
+
+        let id1 = UUID()
+        let id2 = UUID()
+        let id3 = UUID()
+        let rec1 = BagMLFeatureRecord(
+            specimenID: id1,
+            imageFingerprint: "f1",
+            featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            colorHistogram: blueHist,
+            ocrTokens: ["VanMoof"]
+        )
+        let rec2 = BagMLFeatureRecord(
+            specimenID: id2,
+            imageFingerprint: "f2",
+            featureVector: BagMLClassifier.l2Normalize([0.99, 0.05, 0]),
+            colorHistogram: blueHist,
+            ocrTokens: []
+        )
+        let rec3 = BagMLFeatureRecord(
+            specimenID: id3,
+            imageFingerprint: "f3",
+            featureVector: BagMLClassifier.l2Normalize([0, 0, 1]),
+            colorHistogram: blackHist,
+            ocrTokens: []
+        )
+
+        let neighbors = BagMLClassifier.nearestTrainingNeighbors(
+            target: rec2,
+            trainingSet: [("albert-heijn", rec1), ("hema", rec3)],
+            limit: 2
+        )
+        XCTAssertEqual(neighbors.first?.specimenID, id1)
+        XCTAssertEqual(neighbors.first?.label, "albert-heijn")
+
+        let projected = BagMLClassifier.projectEmbeddings2D(records: [rec1, rec2, rec3])
+        XCTAssertEqual(projected.count, 3)
+        for (_, pt) in projected {
+            XCTAssertGreaterThanOrEqual(pt.x, 0.06)
+            XCTAssertLessThanOrEqual(pt.x, 0.94)
+            XCTAssertGreaterThanOrEqual(pt.y, 0.06)
+            XCTAssertLessThanOrEqual(pt.y, 0.94)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let candidates = [
+            BagMLDuplicateCandidate(id: id1, capturedAt: now, latitude: 52.3569, longitude: 4.8885),
+            BagMLDuplicateCandidate(id: id2, capturedAt: now.addingTimeInterval(3600), latitude: 52.35692, longitude: 4.88852),
+            BagMLDuplicateCandidate(id: id3, capturedAt: now.addingTimeInterval(3600), latitude: 52.3700, longitude: 4.8900),
+        ]
+        let dups = BagMLClassifier.findDuplicatePairs(
+            candidates: candidates,
+            records: [id1: rec1, id2: rec2, id3: rec3]
+        )
+        XCTAssertEqual(dups.count, 1)
+        XCTAssertEqual(Set([dups[0].firstID, dups[0].secondID]), Set([id1, id2]))
+    }
 }

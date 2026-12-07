@@ -71,8 +71,23 @@ export interface ArchiveStats {
   wijkCount: number;
   byBagOrigin: CountEntry[];
   byBikeBrand: CountEntry[];
+  byBagColor: CountEntry[];
   byCameraProfile: CountEntry[];
   byWijk: CountEntry[];
+}
+
+export function formatTagWithSource(
+  value: string | null | undefined,
+  options: TaxonomyOption[],
+  source: "human" | "model" | null | undefined,
+  confidence?: number | null
+): string {
+  const base = labelFor(value, options);
+  if (!value || source !== "model") return base;
+  if (typeof confidence === "number" && Number.isFinite(confidence)) {
+    return `${base} (model, ${Math.round(confidence * 100)}%)`;
+  }
+  return `${base} (model)`;
 }
 
 export function labelFor(
@@ -153,6 +168,10 @@ export function computeArchiveStats(
     byBikeBrand: aggregateCounts(
       specimens.map((s) => s.taxonomy.bikeBrand),
       taxonomy.bikeBrand
+    ),
+    byBagColor: aggregateCounts(
+      specimens.map((s) => s.taxonomy.bagColor),
+      taxonomy.bagColor
     ),
     byCameraProfile: aggregateCounts(
       specimens.map((s) => s.camera.profile),

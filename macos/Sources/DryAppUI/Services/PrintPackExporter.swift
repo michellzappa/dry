@@ -66,7 +66,7 @@ public final class PrintPackExporter {
         onProgress: @MainActor (WebBundleExporter.ExportProgress) -> Void
     ) async throws -> PrintExportResult {
         let curated = specimens
-            .filter { $0.status == .curated }
+            .filter { $0.status != .archived }
             .sorted { lhs, rhs in
                 let ls = lhs.slug ?? "zzzz"
                 let rs = rhs.slug ?? "zzzz"

@@ -27,6 +27,50 @@
       "type": "string",
       "enum": ["coarsen150m", "buurtCentroid", "exact", "omit"]
     },
+    "mlSummary": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "modelName",
+        "scannedCount",
+        "handLabeledBagOriginCount",
+        "modelClassifiedBagOriginCount",
+        "modelClassifiedBagColorCount",
+        "modelClassifiedBikeBrandCount",
+        "distinctBagBrandsTrained",
+        "leaveOneOutEvaluatedCount",
+        "leaveOneOutCorrectCount",
+        "leaveOneOutAccuracy",
+        "exemplarSpecimenId",
+        "exemplarNeighbors"
+      ],
+      "properties": {
+        "modelName": { "type": "string", "minLength": 1 },
+        "scannedCount": { "type": "integer", "minimum": 0 },
+        "handLabeledBagOriginCount": { "type": "integer", "minimum": 0 },
+        "modelClassifiedBagOriginCount": { "type": "integer", "minimum": 0 },
+        "modelClassifiedBagColorCount": { "type": "integer", "minimum": 0 },
+        "modelClassifiedBikeBrandCount": { "type": "integer", "minimum": 0 },
+        "distinctBagBrandsTrained": { "type": "integer", "minimum": 0 },
+        "leaveOneOutEvaluatedCount": { "type": "integer", "minimum": 0 },
+        "leaveOneOutCorrectCount": { "type": "integer", "minimum": 0 },
+        "leaveOneOutAccuracy": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "exemplarSpecimenId": { "type": ["string", "null"], "format": "uuid" },
+        "exemplarNeighbors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["specimenId", "similarity", "bagOrigin"],
+            "properties": {
+              "specimenId": { "type": "string", "format": "uuid" },
+              "similarity": { "type": "number", "minimum": 0, "maximum": 1 },
+              "bagOrigin": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "specimens": {
       "type": "array",
       "items": {
@@ -172,6 +216,33 @@
         },
         "notes": {
           "type": ["string", "null"]
+        },
+        "ml": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": [
+            "bagOriginSource",
+            "bagOriginConfidence",
+            "bagColorSource",
+            "bikeBrandSource",
+            "dominantColorHex",
+            "embeddingX",
+            "embeddingY",
+            "ocrTokens"
+          ],
+          "properties": {
+            "bagOriginSource": { "type": ["string", "null"], "enum": ["human", "model", null] },
+            "bagOriginConfidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "bagColorSource": { "type": ["string", "null"], "enum": ["human", "model", null] },
+            "bikeBrandSource": { "type": ["string", "null"], "enum": ["human", "model", null] },
+            "dominantColorHex": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$" },
+            "embeddingX": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "embeddingY": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "ocrTokens": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
         }
       }
     }

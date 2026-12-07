@@ -92,6 +92,8 @@ public struct CatalogView: View {
 
         let filtered = specimens.filter { specimen in
             switch statusFilter {
+            case .live:
+                guard specimen.status != .archived else { return false }
             case .inbox:
                 guard specimen.status == .inbox else { return false }
             case .curated:

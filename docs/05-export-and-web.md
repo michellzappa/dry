@@ -6,8 +6,9 @@
 
 ### Inclusion and slug stability
 
-- Export only Specimens with `status == .curated` by default.
-- Assign an immutable internal `slug` (`dry-0001`, `dry-0002`, ...) on first curation as the stable R2 media storage key and backup key. The public website does not show catalog numbering; it identifies plates by neighborhood and capture date and routes public pages by opaque 8-character specimen IDs with `301` redirects from legacy slugs.
+- Publish every non-excluded Specimen (`status != .archived`, covering both `Auto` and `Refined` states) by default.
+- Allocate an immutable internal `slug` (`dry-0001`, `dry-0002`, ...) on first publish as the stable R2 media storage key and backup key. The public website does not show catalog numbering; it identifies plates by neighborhood and capture date and routes public pages by opaque 8-character specimen IDs with `301` redirects from legacy slugs.
+- Include optional `mlSummary` at the manifest root and optional `ml` metadata per Specimen (`bagOriginSource`, `bagColorSource`, `bikeBrandSource`, `dominantColorHex`, 2D PCA coordinates, and OCR tokens) to power `/about` without separate endpoints.
 
 ### Media variants
 
@@ -46,7 +47,7 @@ The public site runs on `https://dry.michellzappa.com`:
 
 - **Framework**: Next.js App Router with `output: "export"`, React 19, TypeScript, Tailwind CSS, Zod, and `pnpm`.
 - **Hosting**: Cloudflare Worker (`dry-archive`) with static shell assets (`assets.directory` pointing to `web/out`), custom domain route `dry.michellzappa.com`, and `workers_dev: false`.
-- **Live R2 sync**: Cloudflare R2 bucket (`dry-media`, bound as `MEDIA`) holds live `data/specimens.json` and `images/<slug>/{master,1600,800}.jpg`. `Dry.app` (`LivePublishService`) debounces curation changes (1.2s) and uploads only changed plates plus `specimens.json` to authenticated `/api/publish/*` routes using the Keychain/Worker `DRY_PUBLISH_TOKEN` secret (fail-closed if unset).
+- **Live R2 sync**: Cloudflare R2 bucket (`dry-media`, bound as `MEDIA`) holds live `data/specimens.json` and `images/<slug>/{master,1600,800}.jpg`. `Dry.app` (`LivePublishService`) debounces changes (1.2s), uploads changed plates concurrently in batches of 4 with checkpoints every 20 plates, skips isolated missing assets cleanly in multi-plate batches, and writes `specimens.json` to authenticated `/api/publish/*` routes using the Keychain/Worker `DRY_PUBLISH_TOKEN` secret (fail-closed if unset).
 - **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[id]` (with `301` redirects from legacy `/specimen/dry-0001` links), Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2. Offline export (`pnpm import:bundle`, `pnpm media:sync`) remains supported.
 
 ### Routes

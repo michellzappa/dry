@@ -37,7 +37,7 @@ public struct ExportSheet: View {
     }
 
     private var curatedSpecimens: [Specimen] {
-        specimens.filter { $0.status == .curated }
+        specimens.filter { $0.status != .archived }
     }
 
     private var missingHeroCount: Int {
@@ -126,7 +126,7 @@ public struct ExportSheet: View {
                 }
 
                 Section("Preflight Summary") {
-                    LabeledContent("Curated Specimens", value: "\(curatedSpecimens.count)")
+                    LabeledContent("Live Specimens", value: "\(curatedSpecimens.count)")
                     LabeledContent("Missing Hero Assets", value: "\(missingHeroCount)")
                     LabeledContent("Below Resolution Floor", value: "\(belowFloorCount)")
                 }

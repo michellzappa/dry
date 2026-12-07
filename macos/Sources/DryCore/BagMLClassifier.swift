@@ -106,6 +106,73 @@ public struct BagMLAutoAcceptCandidate: Equatable, Sendable {
     public let confidence: Double
 }
 
+/// Predicted dominant bag color category and CSS hex swatch from 24-bin HSV histogram.
+public struct BagMLColorPrediction: Equatable, Sendable {
+    public let colorID: String
+    public let confidence: Double
+    public let hexColor: String
+
+    public init(colorID: String, confidence: Double, hexColor: String) {
+        self.colorID = colorID
+        self.confidence = confidence
+        self.hexColor = hexColor
+    }
+}
+
+/// One nearest training example matched by visual similarity.
+public struct BagMLNeighborMatch: Equatable, Sendable {
+    public let specimenID: UUID
+    public let label: String
+    public let similarity: Double
+
+    public init(specimenID: UUID, label: String, similarity: Double) {
+        self.specimenID = specimenID
+        self.label = label
+        self.similarity = similarity
+    }
+}
+
+/// Minimal timestamp and coordinate metadata for duplicate-pair detection.
+public struct BagMLDuplicateCandidate: Equatable, Sendable {
+    public let id: UUID
+    public let capturedAt: Date
+    public let latitude: Double?
+    public let longitude: Double?
+
+    public init(id: UUID, capturedAt: Date, latitude: Double?, longitude: Double?) {
+        self.id = id
+        self.capturedAt = capturedAt
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+}
+
+/// Two visually or spatio-temporally similar sightings flagged for optional merge.
+public struct BagMLDuplicatePair: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let firstID: UUID
+    public let secondID: UUID
+    public let similarity: Double
+    public let distanceMeters: Double?
+    public let timeDeltaSeconds: Double
+
+    public init(
+        firstID: UUID,
+        secondID: UUID,
+        similarity: Double,
+        distanceMeters: Double?,
+        timeDeltaSeconds: Double
+    ) {
+        let sortedIDs = [firstID.uuidString, secondID.uuidString].sorted()
+        self.id = "\(sortedIDs[0])|\(sortedIDs[1])"
+        self.firstID = firstID
+        self.secondID = secondID
+        self.similarity = similarity
+        self.distanceMeters = distanceMeters
+        self.timeDeltaSeconds = timeDeltaSeconds
+    }
+}
+
 /// Summary of labeled training examples and Leave-One-Out validation accuracy.
 public struct BagMLEvaluationSummary: Codable, Equatable, Sendable {
     public static let empty = BagMLEvaluationSummary(
@@ -535,5 +602,422 @@ public enum BagMLClassifier {
             }
         }
         return nil
+    }
+
+    // MARK: - Bag Color, Bike Brand, Neighbors, 2D Projection & Duplicates
+
+    /// Infers canonical taxonomy color ID and RGB hex swatch from 24-bin L2-normalized HSV descriptor.
+    public static func predictBagColor(from colorHistogram: [Float]) -> BagMLColorPrediction? {
+        guard colorHistogram.count >= 24 else { return nil }
+
+        let weights = colorHistogram.prefix(24).map { Double($0) * Double($0) }
+        let totalWeight = weights.reduce(0.0, +)
+        guard totalWeight > 1e-6 else { return nil }
+
+        var chromaticTotal = 0.0
+        var familyWeights: [String: Double] = [:]
+        var bestHueBin = 0
+        var bestHueWeight = -1.0
+
+        for bin in 0..<16 {
+            let w = weights[bin]
+            chromaticTotal += w
+            if w > bestHueWeight {
+                bestHueWeight = w
+                bestHueBin = bin
+            }
+            let h = (Double(bin) + 0.5) / 16.0
+            let family: String
+            if h < 0.05 || h >= 0.93 {
+                family = "red"
+            } else if h < 0.12 {
+                family = "orange"
+            } else if h < 0.21 {
+                family = "yellow"
+            } else if h < 0.45 {
+                family = "green"
+            } else if h < 0.72 {
+                family = "blue"
+            } else {
+                family = "other"
+            }
+            familyWeights[family, default: 0.0] += w
+        }
+
+        var neutralTotal = 0.0
+        var neutralWeights: [String: Double] = [:]
+        var neutralLumWeightedSum = 0.0
+        for lumIdx in 0..<8 {
+            let w = weights[16 + lumIdx]
+            neutralTotal += w
+            let lumCenter = (Double(lumIdx) + 0.5) / 8.0
+            neutralLumWeightedSum += w * lumCenter
+            let bucket: String
+            if lumIdx <= 1 {
+                bucket = "black"
+            } else if lumIdx <= 5 {
+                bucket = "grey"
+            } else {
+                bucket = "white"
+            }
+            neutralWeights[bucket, default: 0.0] += w
+        }
+
+        let normChromatic = chromaticTotal / totalWeight
+        let normNeutral = neutralTotal / totalWeight
+
+        if normChromatic >= 0.30 {
+            let sortedFamilies = familyWeights.sorted {
+                $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+            }
+            let hex = hsvToHex(
+                hue: (Double(bestHueBin) + 0.5) / 16.0,
+                saturation: 0.72,
+                value: 0.76
+            )
+            if let top = sortedFamilies.first {
+                if let runnerUp = sortedFamilies.dropFirst().first,
+                   runnerUp.value >= 0.28 * chromaticTotal,
+                   runnerUp.value / totalWeight >= 0.14 {
+                    return BagMLColorPrediction(
+                        colorID: "multicolor",
+                        confidence: min(max(normChromatic, 0.0), 1.0),
+                        hexColor: hex
+                    )
+                }
+                return BagMLColorPrediction(
+                    colorID: top.key,
+                    confidence: min(max(top.value / max(chromaticTotal, 1e-6), 0.0), 1.0),
+                    hexColor: hex
+                )
+            }
+        }
+
+        let topNeutral = neutralWeights.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }.first
+        let colorID = topNeutral?.key ?? "grey"
+        let meanLum = neutralTotal > 1e-6 ? (neutralLumWeightedSum / neutralTotal) : 0.5
+        let clampedLum = min(max(meanLum, 0.10), 0.93)
+        let grayByte = Int((clampedLum * 255.0).rounded())
+        let hex = String(format: "#%02x%02x%02x", grayByte, grayByte, grayByte)
+        return BagMLColorPrediction(
+            colorID: colorID,
+            confidence: min(max((topNeutral?.value ?? normNeutral) / max(neutralTotal, 1e-6), 0.0), 1.0),
+            hexColor: hex
+        )
+    }
+
+    /// Infers e-bike brand from OCR brand logos first, then confident few-shot visual matches.
+    public static func predictBikeBrand(
+        target: BagMLFeatureRecord,
+        labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)],
+        excludeSpecimenID: UUID? = nil
+    ) -> String? {
+        if let ocrBrand = matchOCRBikeBrand(tokens: target.ocrTokens) {
+            return ocrBrand
+        }
+        let usable = labeledBikeBrands.filter {
+            $0.record.specimenID != excludeSpecimenID &&
+            !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            !$0.record.featureVector.isEmpty
+        }
+        guard usable.count >= 2 else { return nil }
+        let pred = predict(
+            target: target,
+            trainingSet: usable,
+            excludeSpecimenID: excludeSpecimenID
+        )
+        guard let top = pred.topCandidates.first, top.confidence >= 0.72 else {
+            return nil
+        }
+        let runnerUp = pred.topCandidates.dropFirst().first?.confidence ?? 0.0
+        guard top.confidence - runnerUp >= 0.15 else {
+            return nil
+        }
+        return top.label
+    }
+
+    /// Returns top hand-labeled neighbors ranked by visual similarity.
+    public static func nearestTrainingNeighbors(
+        target: BagMLFeatureRecord,
+        trainingSet: [(label: String, record: BagMLFeatureRecord)],
+        limit: Int = 3,
+        excludeSpecimenID: UUID? = nil
+    ) -> [BagMLNeighborMatch] {
+        guard !target.featureVector.isEmpty, limit > 0 else { return [] }
+        return trainingSet.compactMap { item -> BagMLNeighborMatch? in
+            if let excludeSpecimenID, item.record.specimenID == excludeSpecimenID {
+                return nil
+            }
+            let trimmed = item.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !item.record.featureVector.isEmpty else {
+                return nil
+            }
+            let sim = min(max(visualSimilarity(target, item.record), 0.0), 1.0)
+            return BagMLNeighborMatch(
+                specimenID: item.record.specimenID,
+                label: trimmed,
+                similarity: sim
+            )
+        }
+        .sorted { lhs, rhs in
+            lhs.similarity == rhs.similarity
+                ? lhs.specimenID.uuidString < rhs.specimenID.uuidString
+                : lhs.similarity > rhs.similarity
+        }
+        .prefix(limit)
+        .map { $0 }
+    }
+
+    /// Computes normalized 2D PCA coordinates in [0.06, 0.94] across all scanned feature records.
+    public static func projectEmbeddings2D(
+        records: [BagMLFeatureRecord]
+    ) -> [UUID: (x: Double, y: Double)] {
+        let valid = records
+            .filter { !$0.featureVector.isEmpty }
+            .sorted { $0.specimenID.uuidString < $1.specimenID.uuidString }
+        guard !valid.isEmpty else { return [:] }
+        if valid.count == 1 {
+            return [valid[0].specimenID: (0.5, 0.5)]
+        }
+
+        let featDim = valid.map(\.featureVector.count).max() ?? 0
+        let colorDim = valid.map(\.colorHistogram.count).max() ?? 0
+        let totalDim = featDim + colorDim
+        guard totalDim >= 2 else {
+            var uniform: [UUID: (x: Double, y: Double)] = [:]
+            for item in valid {
+                uniform[item.specimenID] = (0.5, 0.5)
+            }
+            return uniform
+        }
+
+        var matrix: [[Double]] = valid.map { record in
+            var row = [Double](repeating: 0.0, count: totalDim)
+            for (i, v) in record.featureVector.enumerated() where i < featDim {
+                row[i] = Double(v) * 0.78
+            }
+            for (j, c) in record.colorHistogram.enumerated() where j < colorDim {
+                row[featDim + j] = Double(c) * 0.22
+            }
+            return row
+        }
+
+        var mean = [Double](repeating: 0.0, count: totalDim)
+        for row in matrix {
+            for d in 0..<totalDim {
+                mean[d] += row[d]
+            }
+        }
+        let invN = 1.0 / Double(valid.count)
+        for d in 0..<totalDim {
+            mean[d] *= invN
+        }
+        for i in 0..<matrix.count {
+            for d in 0..<totalDim {
+                matrix[i][d] -= mean[d]
+            }
+        }
+
+        let pc1 = principalAxis(matrix: matrix, dim: totalDim, orthogonalTo: nil)
+        let pc2 = principalAxis(matrix: matrix, dim: totalDim, orthogonalTo: pc1)
+
+        var rawX = [Double](repeating: 0.0, count: matrix.count)
+        var rawY = [Double](repeating: 0.0, count: matrix.count)
+        for i in 0..<matrix.count {
+            rawX[i] = dot(matrix[i], pc1)
+            rawY[i] = dot(matrix[i], pc2)
+        }
+
+        let normX = normalizeUnitRange(rawX)
+        let normY = normalizeUnitRange(rawY)
+
+        var out: [UUID: (x: Double, y: Double)] = [:]
+        out.reserveCapacity(valid.count)
+        for i in 0..<valid.count {
+            out[valid[i].specimenID] = (normX[i], normY[i])
+        }
+        return out
+    }
+
+    /// Surfaces likely duplicate sightings for optional review using visual similarity + space/time proximity.
+    public static func findDuplicatePairs(
+        candidates: [BagMLDuplicateCandidate],
+        records: [UUID: BagMLFeatureRecord],
+        dismissedPairKeys: Set<String> = [],
+        limit: Int = 80
+    ) -> [BagMLDuplicatePair] {
+        guard candidates.count >= 2, limit > 0 else { return [] }
+        let sorted = candidates.sorted { $0.capturedAt < $1.capturedAt }
+        var pairs: [BagMLDuplicatePair] = []
+
+        for i in 0..<(sorted.count - 1) {
+            let a = sorted[i]
+            guard let recA = records[a.id], !recA.featureVector.isEmpty else { continue }
+            for j in (i + 1)..<sorted.count {
+                let b = sorted[j]
+                guard let recB = records[b.id], !recB.featureVector.isEmpty else { continue }
+
+                let keyParts = [a.id.uuidString, b.id.uuidString].sorted()
+                let pairKey = "\(keyParts[0])|\(keyParts[1])"
+                if dismissedPairKeys.contains(pairKey) { continue }
+
+                let sim = visualSimilarity(recA, recB)
+                guard sim >= 0.85 else { continue }
+
+                let timeDelta = abs(b.capturedAt.timeIntervalSince(a.capturedAt))
+                let distMeters: Double?
+                if let latA = a.latitude, let lonA = a.longitude,
+                   let latB = b.latitude, let lonB = b.longitude {
+                    distMeters = haversineMeters(lat1: latA, lon1: lonA, lat2: latB, lon2: lonB)
+                } else {
+                    distMeters = nil
+                }
+
+                let qualifies: Bool
+                if sim >= 0.91 {
+                    qualifies = true
+                } else if let dist = distMeters {
+                    qualifies = dist <= 40.0 && timeDelta <= 14.0 * 86_400.0
+                } else {
+                    qualifies = timeDelta <= 1800.0
+                }
+
+                if qualifies {
+                    pairs.append(
+                        BagMLDuplicatePair(
+                            firstID: a.id,
+                            secondID: b.id,
+                            similarity: min(max(sim, 0.0), 1.0),
+                            distanceMeters: distMeters,
+                            timeDeltaSeconds: timeDelta
+                        )
+                    )
+                }
+            }
+        }
+
+        return Array(
+            pairs.sorted { lhs, rhs in
+                lhs.similarity == rhs.similarity ? lhs.id < rhs.id : lhs.similarity > rhs.similarity
+            }
+            .prefix(limit)
+        )
+    }
+
+    private static func principalAxis(
+        matrix: [[Double]],
+        dim: Int,
+        orthogonalTo prevAxis: [Double]?
+    ) -> [Double] {
+        var seed = [Double](repeating: 0.0, count: dim)
+        for d in 0..<dim {
+            seed[d] = 1.0 / sqrt(Double(dim)) + Double(d % 7) * 0.01
+        }
+        if let prevAxis {
+            let proj = dot(seed, prevAxis)
+            for d in 0..<dim { seed[d] -= proj * prevAxis[d] }
+        }
+        var v = normalizeVector(seed, fallbackIndex: prevAxis == nil ? 0 : min(1, dim - 1))
+
+        for _ in 0..<24 {
+            var next = [Double](repeating: 0.0, count: dim)
+            for row in matrix {
+                let s = dot(row, v)
+                if abs(s) < 1e-12 { continue }
+                for d in 0..<dim {
+                    next[d] += row[d] * s
+                }
+            }
+            if let prevAxis {
+                let proj = dot(next, prevAxis)
+                for d in 0..<dim {
+                    next[d] -= proj * prevAxis[d]
+                }
+            }
+            v = normalizeVector(next, fallbackIndex: prevAxis == nil ? 0 : min(1, dim - 1))
+        }
+
+        var maxIdx = 0
+        var maxAbs = -1.0
+        for d in 0..<dim {
+            let a = abs(v[d])
+            if a > maxAbs {
+                maxAbs = a
+                maxIdx = d
+            }
+        }
+        if v[maxIdx] < 0 {
+            for d in 0..<dim { v[d] = -v[d] }
+        }
+        return v
+    }
+
+    private static func normalizeVector(_ vec: [Double], fallbackIndex: Int) -> [Double] {
+        var sumSq = 0.0
+        for val in vec { sumSq += val * val }
+        guard sumSq > 1e-12 else {
+            var basis = [Double](repeating: 0.0, count: vec.count)
+            if !basis.isEmpty {
+                basis[min(max(fallbackIndex, 0), basis.count - 1)] = 1.0
+            }
+            return basis
+        }
+        let inv = 1.0 / sqrt(sumSq)
+        return vec.map { $0 * inv }
+    }
+
+    private static func dot(_ a: [Double], _ b: [Double]) -> Double {
+        var total = 0.0
+        for i in 0..<min(a.count, b.count) {
+            total += a[i] * b[i]
+        }
+        return total
+    }
+
+    private static func normalizeUnitRange(_ values: [Double]) -> [Double] {
+        guard let minVal = values.min(), let maxVal = values.max() else { return [] }
+        let span = maxVal - minVal
+        guard span > 1e-9 else {
+            return values.map { _ in 0.5 }
+        }
+        return values.map { 0.06 + (($0 - minVal) / span) * 0.88 }
+    }
+
+    private static func hsvToHex(hue: Double, saturation: Double, value: Double) -> String {
+        let h = ((hue.truncatingRemainder(dividingBy: 1.0)) + 1.0).truncatingRemainder(dividingBy: 1.0) * 6.0
+        let i = Int(floor(h))
+        let f = h - Double(i)
+        let p = value * (1.0 - saturation)
+        let q = value * (1.0 - saturation * f)
+        let t = value * (1.0 - saturation * (1.0 - f))
+
+        let (r, g, b): (Double, Double, Double)
+        switch i % 6 {
+        case 0: (r, g, b) = (value, t, p)
+        case 1: (r, g, b) = (q, value, p)
+        case 2: (r, g, b) = (p, value, t)
+        case 3: (r, g, b) = (p, q, value)
+        case 4: (r, g, b) = (t, p, value)
+        default: (r, g, b) = (value, p, q)
+        }
+        return String(
+            format: "#%02x%02x%02x",
+            min(max(Int((r * 255.0).rounded()), 0), 255),
+            min(max(Int((g * 255.0).rounded()), 0), 255),
+            min(max(Int((b * 255.0).rounded()), 0), 255)
+        )
+    }
+
+    private static func haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double {
+        let earthRadius = 6_371_000.0
+        let dLat = (lat2 - lat1) * .pi / 180.0
+        let dLon = (lon2 - lon1) * .pi / 180.0
+        let rLat1 = lat1 * .pi / 180.0
+        let rLat2 = lat2 * .pi / 180.0
+        let a = sin(dLat * 0.5) * sin(dLat * 0.5) + cos(rLat1) * cos(rLat2) * sin(dLon * 0.5) * sin(dLon * 0.5)
+        let c = 2.0 * atan2(sqrt(a), sqrt(max(1.0 - a, 0.0)))
+        return earthRadius * c
     }
 }

@@ -66,6 +66,49 @@ export const BundleImagesSchema = z
   })
   .strict();
 
+export const BundleLabelSourceSchema = z.enum(["human", "model"]);
+
+export const BundleMLNeighborSchema = z
+  .object({
+    specimenId: z.string().uuid(),
+    similarity: z.number().min(0).max(1),
+    bagOrigin: z.string().min(1),
+  })
+  .strict();
+
+export const BundleMLSummarySchema = z
+  .object({
+    modelName: z.string().min(1),
+    scannedCount: z.number().int().min(0),
+    handLabeledBagOriginCount: z.number().int().min(0),
+    modelClassifiedBagOriginCount: z.number().int().min(0),
+    modelClassifiedBagColorCount: z.number().int().min(0),
+    modelClassifiedBikeBrandCount: z.number().int().min(0),
+    distinctBagBrandsTrained: z.number().int().min(0),
+    leaveOneOutEvaluatedCount: z.number().int().min(0),
+    leaveOneOutCorrectCount: z.number().int().min(0),
+    leaveOneOutAccuracy: z.number().min(0).max(1).nullable(),
+    exemplarSpecimenId: z.string().uuid().nullable(),
+    exemplarNeighbors: z.array(BundleMLNeighborSchema),
+  })
+  .strict();
+
+export const BundleSpecimenMLSchema = z
+  .object({
+    bagOriginSource: BundleLabelSourceSchema.nullable(),
+    bagOriginConfidence: z.number().min(0).max(1).nullable(),
+    bagColorSource: BundleLabelSourceSchema.nullable(),
+    bikeBrandSource: BundleLabelSourceSchema.nullable(),
+    dominantColorHex: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .nullable(),
+    embeddingX: z.number().min(0).max(1).nullable(),
+    embeddingY: z.number().min(0).max(1).nullable(),
+    ocrTokens: z.array(z.string()),
+  })
+  .strict();
+
 export const BundleSpecimenSchema = z
   .object({
     id: z.string().uuid(),
@@ -79,6 +122,7 @@ export const BundleSpecimenSchema = z
     images: BundleImagesSchema,
     captureCount: z.number().int().min(1),
     notes: z.string().nullable().optional(),
+    ml: BundleSpecimenMLSchema.nullable().optional(),
   })
   .strict();
 
@@ -88,6 +132,7 @@ export const WebBundleSchema = z
     exportedAt: z.string().datetime({ offset: true }),
     taxonomyVersion: z.number().int().min(1),
     gpsPolicy: GPSPolicySchema,
+    mlSummary: BundleMLSummarySchema.nullable().optional(),
     specimens: z.array(BundleSpecimenSchema),
   })
   .strict();
@@ -117,5 +162,8 @@ export const TaxonomyCatalogSchema = z.object({
 
 export type WebBundle = z.infer<typeof WebBundleSchema>;
 export type BundleSpecimen = z.infer<typeof BundleSpecimenSchema>;
+export type BundleSpecimenML = z.infer<typeof BundleSpecimenMLSchema>;
+export type BundleMLSummary = z.infer<typeof BundleMLSummarySchema>;
+export type BundleMLNeighbor = z.infer<typeof BundleMLNeighborSchema>;
 export type TaxonomyOption = z.infer<typeof TaxonomyOptionSchema>;
 export type TaxonomyCatalog = z.infer<typeof TaxonomyCatalogSchema>;

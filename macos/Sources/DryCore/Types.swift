@@ -42,9 +42,9 @@ public enum SpecimenStatus: String, Codable, CaseIterable, Sendable {
 
     public var displayLabel: String {
         switch self {
-        case .inbox: return "Inbox"
-        case .curated: return "Curated"
-        case .archived: return "Archived"
+        case .inbox: return "Auto"
+        case .curated: return "Refined"
+        case .archived: return "Excluded"
         }
     }
 }

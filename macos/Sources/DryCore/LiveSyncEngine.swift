@@ -92,7 +92,8 @@ public enum LiveSyncEngine {
     public static func manifestHash(
         taxonomyVersion: Int,
         gpsPolicy: GPSPolicy,
-        specimens: [BundleSpecimen]
+        specimens: [BundleSpecimen],
+        mlSummary: BundleMLSummary? = nil
     ) throws -> String {
         let sorted = specimens.sorted { $0.slug < $1.slug }
         let canonicalDoc = WebBundleDocument(
@@ -100,7 +101,8 @@ public enum LiveSyncEngine {
             exportedAt: Date(timeIntervalSince1970: 0),
             taxonomyVersion: taxonomyVersion,
             gpsPolicy: gpsPolicy,
-            specimens: sorted
+            specimens: sorted,
+            mlSummary: mlSummary
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -116,7 +118,8 @@ public enum LiveSyncEngine {
         gpsPolicy: GPSPolicy,
         inputs: [LiveSpecimenSyncInput],
         previousState: LiveSyncState?,
-        forceFullUpload: Bool = false
+        forceFullUpload: Bool = false,
+        mlSummary: BundleMLSummary? = nil
     ) throws -> LiveSyncPlan {
         let sortedInputs = inputs.sorted { $0.slug < $1.slug }
         let currentBySlug = Dictionary(
@@ -149,7 +152,8 @@ public enum LiveSyncEngine {
         let hash = try manifestHash(
             taxonomyVersion: taxonomyVersion,
             gpsPolicy: gpsPolicy,
-            specimens: sortedInputs.map(\.specimenPayload)
+            specimens: sortedInputs.map(\.specimenPayload),
+            mlSummary: mlSummary
         )
 
         let needsManifest: Bool

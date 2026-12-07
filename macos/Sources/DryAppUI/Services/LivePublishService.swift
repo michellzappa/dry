@@ -132,6 +132,9 @@ public final class LivePublishService: Sendable {
         resolutionFloorPx: Int,
         allowNetworkDownload: Bool,
         forceFullUpload: Bool = false,
+        includeAuto: Bool = true,
+        mlContext: WebPlateMLContext? = nil,
+        onBeforeUpload: (@MainActor () -> Void)? = nil,
         onStatus: (@MainActor (String) -> Void)? = nil
     ) async throws -> LivePublishResult {
         try await publish(
@@ -144,6 +147,9 @@ public final class LivePublishService: Sendable {
             resolutionFloorPx: resolutionFloorPx,
             allowNetworkDownload: allowNetworkDownload,
             forceFullUpload: forceFullUpload,
+            includeAuto: includeAuto,
+            mlContext: mlContext,
+            onBeforeUpload: onBeforeUpload,
             loadFullResolutionImage: { localIdentifier, allowNetwork in
                 await imageLoader.loadFullResolutionCGImage(
                     localIdentifier: localIdentifier,
@@ -165,6 +171,9 @@ public final class LivePublishService: Sendable {
         resolutionFloorPx: Int,
         allowNetworkDownload: Bool,
         forceFullUpload: Bool = false,
+        includeAuto: Bool = true,
+        mlContext: WebPlateMLContext? = nil,
+        onBeforeUpload: (@MainActor () -> Void)? = nil,
         loadFullResolutionImage: @MainActor (String, Bool) async -> CGImage?,
         onStatus: (@MainActor (String) -> Void)? = nil
     ) async throws -> LivePublishResult {
@@ -182,8 +191,13 @@ public final class LivePublishService: Sendable {
             specimens: specimens,
             geoResolver: geoResolver,
             gpsPolicy: gpsPolicy,
-            resolutionFloorPx: resolutionFloorPx
+            resolutionFloorPx: resolutionFloorPx,
+            includeAuto: includeAuto,
+            mlContext: mlContext
         )
+        onBeforeUpload?()
+
+        let fullMLSummary = mlContext.map { WebPlateBuilder.buildMLSummary(jobs: built.jobs, mlContext: $0) }
 
         var syncInputs: [LiveSpecimenSyncInput] = []
         syncInputs.reserveCapacity(built.jobs.count)
@@ -207,7 +221,8 @@ public final class LivePublishService: Sendable {
             gpsPolicy: gpsPolicy,
             inputs: syncInputs,
             previousState: previousState,
-            forceFullUpload: forceFullUpload
+            forceFullUpload: forceFullUpload,
+            mlSummary: fullMLSummary
         )
 
         if plan.isEmpty {
@@ -228,57 +243,151 @@ public final class LivePublishService: Sendable {
             }
         }
 
-        // Upload new or modified image variants before writing the live manifest.
         let jobsBySlug = Dictionary(built.jobs.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
-        for (idx, slug) in plan.slugsNeedingMediaUpload.enumerated() {
-            guard let job = jobsBySlug[slug] else { continue }
-            onStatus?("Uploading \(slug) (\(idx + 1)/\(plan.slugsNeedingMediaUpload.count))")
+        let totalToUpload = plan.slugsNeedingMediaUpload.count
+        var uploadedSlugs: [String] = []
+        var skippedMediaSlugs = Set<String>()
 
-            guard let fullImage = await loadFullResolutionImage(
-                job.heroLocalIdentifier,
-                allowNetworkDownload
-            ) else {
-                throw LivePublishError.missingFullResolutionImage(slug: slug)
+        let checkpointSize = 20
+        let concurrencyLimit = 4
+        var checkpointStart = 0
+        var lastPublishedAt = Date()
+
+        while checkpointStart < totalToUpload {
+            try Task.checkCancellation()
+            let checkpointEnd = min(checkpointStart + checkpointSize, totalToUpload)
+            let checkpointSlice = Array(plan.slugsNeedingMediaUpload[checkpointStart..<checkpointEnd])
+            var subStart = 0
+
+            while subStart < checkpointSlice.count {
+                try Task.checkCancellation()
+                let subEnd = min(subStart + concurrencyLimit, checkpointSlice.count)
+                let miniBatch = Array(checkpointSlice[subStart..<subEnd])
+
+                var loadedBatch: [(job: WebPlateJob, image: CGImage)] = []
+                for slug in miniBatch {
+                    guard let job = jobsBySlug[slug] else { continue }
+                    let globalIdx = checkpointStart + subStart + loadedBatch.count + 1
+                    onStatus?("Uploading \(slug) (\(min(globalIdx, totalToUpload))/\(totalToUpload))")
+
+                    guard let fullImage = await loadFullResolutionImage(
+                        job.heroLocalIdentifier,
+                        allowNetworkDownload
+                    ) else {
+                        if totalToUpload == 1 {
+                            throw LivePublishError.missingFullResolutionImage(slug: slug)
+                        }
+                        skippedMediaSlugs.insert(slug)
+                        continue
+                    }
+                    loadedBatch.append((job, fullImage))
+                }
+
+                let results = try await withThrowingTaskGroup(
+                    of: (slug: String, width: Int, height: Int, fingerprint: String)?.self
+                ) { group in
+                    for (job, fullImage) in loadedBatch {
+                        group.addTask {
+                            try Task.checkCancellation()
+                            let variants = try await WebPlateBuilder.renderVariants(
+                                image: fullImage,
+                                framing: job.framing
+                            )
+                            try await self.uploadJPEG(variants.master.data, slug: job.slug, variant: "master.jpg", baseURL: baseURL, token: trimmedToken)
+                            try await self.uploadJPEG(variants.w1600.data, slug: job.slug, variant: "1600.jpg", baseURL: baseURL, token: trimmedToken)
+                            try await self.uploadJPEG(variants.w800.data, slug: job.slug, variant: "800.jpg", baseURL: baseURL, token: trimmedToken)
+                            return (job.slug, variants.master.width, variants.master.height, job.imageFingerprint)
+                        }
+                    }
+
+                    var completed: [(slug: String, width: Int, height: Int, fingerprint: String)] = []
+                    while let next = try await group.next() {
+                        if let next {
+                            completed.append(next)
+                        }
+                    }
+                    return completed
+                }
+
+                for item in results {
+                    uploadedSlugs.append(item.slug)
+                    finalDimensionsBySlug[item.slug] = (item.width, item.height)
+                    updatedRecords[item.slug] = LiveSyncSpecimenRecord(
+                        slug: item.slug,
+                        imageFingerprint: item.fingerprint,
+                        width: item.width,
+                        height: item.height
+                    )
+                }
+
+                subStart = subEnd
             }
 
-            let variants = try await WebPlateBuilder.renderVariants(
-                image: fullImage,
-                framing: job.framing
-            )
+            // Persist a live checkpoint manifest every 20 uploaded plates so long batches show up immediately.
+            let isFinalCheckpoint = checkpointEnd >= totalToUpload
+            if !isFinalCheckpoint && !uploadedSlugs.isEmpty {
+                lastPublishedAt = Date()
+                let checkpointJobs = built.jobs.filter {
+                    updatedRecords[$0.slug] != nil && !skippedMediaSlugs.contains($0.slug)
+                }
+                let checkpointBundleSpecimens = checkpointJobs.map { job in
+                    let dims = finalDimensionsBySlug[job.slug] ?? (1, 1)
+                    return WebPlateBuilder.makeBundleSpecimen(job: job, width: dims.width, height: dims.height)
+                }
+                let checkpointSummary = mlContext.map {
+                    WebPlateBuilder.buildMLSummary(jobs: checkpointJobs, mlContext: $0)
+                }
+                onStatus?("Checkpoint manifest (\(checkpointBundleSpecimens.count) plates)")
+                let checkpointDoc = WebBundleDocument(
+                    schemaVersion: 1,
+                    exportedAt: lastPublishedAt,
+                    taxonomyVersion: taxonomy.version,
+                    gpsPolicy: gpsPolicy,
+                    specimens: checkpointBundleSpecimens,
+                    mlSummary: checkpointSummary
+                )
+                let manifestData = try WebBundleCodec.encode(checkpointDoc)
+                try await uploadManifest(manifestData, baseURL: baseURL, token: trimmedToken)
+                try saveState(
+                    LiveSyncState(
+                        endpointURL: normalizedEndpoint,
+                        uploadedBySlug: updatedRecords,
+                        lastManifestHash: nil,
+                        lastPublishedAt: lastPublishedAt
+                    )
+                )
+            }
 
-            try await uploadJPEG(variants.master.data, slug: slug, variant: "master.jpg", baseURL: baseURL, token: trimmedToken)
-            try await uploadJPEG(variants.w1600.data, slug: slug, variant: "1600.jpg", baseURL: baseURL, token: trimmedToken)
-            try await uploadJPEG(variants.w800.data, slug: slug, variant: "800.jpg", baseURL: baseURL, token: trimmedToken)
-
-            finalDimensionsBySlug[slug] = (variants.master.width, variants.master.height)
-            updatedRecords[slug] = LiveSyncSpecimenRecord(
-                slug: slug,
-                imageFingerprint: job.imageFingerprint,
-                width: variants.master.width,
-                height: variants.master.height
-            )
+            checkpointStart = checkpointEnd
         }
 
-        let finalBundleSpecimens: [BundleSpecimen] = built.jobs.map { job in
+        let publishableJobs = built.jobs.filter {
+            !skippedMediaSlugs.contains($0.slug) && (updatedRecords[$0.slug] != nil || forceFullUpload)
+        }
+        let finalBundleSpecimens: [BundleSpecimen] = publishableJobs.map { job in
             let dims = finalDimensionsBySlug[job.slug] ?? (1, 1)
             return WebPlateBuilder.makeBundleSpecimen(job: job, width: dims.width, height: dims.height)
         }
-
+        let finalMLSummary = mlContext.map {
+            WebPlateBuilder.buildMLSummary(jobs: publishableJobs, mlContext: $0)
+        }
         let finalManifestHash = try LiveSyncEngine.manifestHash(
             taxonomyVersion: taxonomy.version,
             gpsPolicy: gpsPolicy,
-            specimens: finalBundleSpecimens
+            specimens: finalBundleSpecimens,
+            mlSummary: finalMLSummary
         )
 
         let publishedAt = Date()
-        if plan.needsManifestUpload {
+        if plan.needsManifestUpload || !uploadedSlugs.isEmpty {
             onStatus?("Publishing manifest (\(finalBundleSpecimens.count) plates)")
             let doc = WebBundleDocument(
                 schemaVersion: 1,
                 exportedAt: publishedAt,
                 taxonomyVersion: taxonomy.version,
                 gpsPolicy: gpsPolicy,
-                specimens: finalBundleSpecimens
+                specimens: finalBundleSpecimens,
+                mlSummary: finalMLSummary
             )
             let manifestData = try WebBundleCodec.encode(doc)
             try await uploadManifest(manifestData, baseURL: baseURL, token: trimmedToken)
@@ -293,20 +402,20 @@ public final class LivePublishService: Sendable {
 
         // Clear any stale entries on endpoint change.
         if previousState?.endpointURL != normalizedEndpoint {
-            let activeSet = Set(built.jobs.map(\.slug))
+            let activeSet = Set(publishableJobs.map(\.slug))
             updatedRecords = updatedRecords.filter { activeSet.contains($0.key) }
         }
 
         let nextState = LiveSyncState(
             endpointURL: normalizedEndpoint,
             uploadedBySlug: updatedRecords,
-            lastManifestHash: finalManifestHash,
+            lastManifestHash: skippedMediaSlugs.isEmpty ? finalManifestHash : nil,
             lastPublishedAt: publishedAt
         )
         try saveState(nextState)
 
         return LivePublishResult(
-            uploadedMediaSlugs: plan.slugsNeedingMediaUpload,
+            uploadedMediaSlugs: uploadedSlugs,
             deletedMediaSlugs: plan.slugsNeedingMediaDelete,
             publishedCount: finalBundleSpecimens.count,
             skippedNoChanges: false,

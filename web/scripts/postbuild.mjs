@@ -172,7 +172,9 @@ fs.writeFileSync(path.join(outDir, "map.md"), mapMd);
 const aboutMd = [
   "# About Dry",
   "",
-  "Dry collects photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
+  "Electric bikes in Amsterdam, like VanMoofs, cost a small fortune and still end up wearing ten-cent supermarket bags to stay dry. Dry collects every sighting I photograph across the city.",
+  "",
+  "Tagging hundreds of saddles by hand made no sense, so I trained a small vision model on my Mac instead. I label a small set of bags myself. From those examples, the model compares each new saddle visually, reads printed store text with OCR, and measures the bag color. Every time I correct a guess, it retrains locally and updates the site.",
   "",
   `Plates: ${specimens.length}`,
   "",

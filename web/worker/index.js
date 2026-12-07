@@ -151,17 +151,93 @@ function hasExactAllowedKeys(obj, requiredKeys, optionalKeys = []) {
   return null;
 }
 
+const LABEL_SOURCES = new Set(["human", "model"]);
+const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+function isNullableUnitNumber(value) {
+  return value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1);
+}
+
+function validateMlSummary(summary) {
+  if (summary === null) return null;
+  if (!isPlainObject(summary)) return "mlSummary must be an object or null.";
+  const summaryErr = hasExactAllowedKeys(summary, [
+    "modelName",
+    "scannedCount",
+    "handLabeledBagOriginCount",
+    "modelClassifiedBagOriginCount",
+    "modelClassifiedBagColorCount",
+    "modelClassifiedBikeBrandCount",
+    "distinctBagBrandsTrained",
+    "leaveOneOutEvaluatedCount",
+    "leaveOneOutCorrectCount",
+    "leaveOneOutAccuracy",
+    "exemplarSpecimenId",
+    "exemplarNeighbors",
+  ]);
+  if (summaryErr) return `mlSummary ${summaryErr}.`;
+  if (typeof summary.modelName !== "string" || summary.modelName.length === 0) {
+    return "mlSummary.modelName must be non-empty string.";
+  }
+  for (const key of [
+    "scannedCount",
+    "handLabeledBagOriginCount",
+    "modelClassifiedBagOriginCount",
+    "modelClassifiedBagColorCount",
+    "modelClassifiedBikeBrandCount",
+    "distinctBagBrandsTrained",
+    "leaveOneOutEvaluatedCount",
+    "leaveOneOutCorrectCount",
+  ]) {
+    if (!Number.isInteger(summary[key]) || summary[key] < 0) {
+      return `mlSummary.${key} must be integer >= 0.`;
+    }
+  }
+  if (!isNullableUnitNumber(summary.leaveOneOutAccuracy)) {
+    return "mlSummary.leaveOneOutAccuracy is invalid.";
+  }
+  if (
+    summary.exemplarSpecimenId !== null &&
+    (typeof summary.exemplarSpecimenId !== "string" || !UUID_REGEX.test(summary.exemplarSpecimenId))
+  ) {
+    return "mlSummary.exemplarSpecimenId is invalid.";
+  }
+  if (!Array.isArray(summary.exemplarNeighbors)) {
+    return "mlSummary.exemplarNeighbors must be an array.";
+  }
+  for (let i = 0; i < summary.exemplarNeighbors.length; i += 1) {
+    const n = summary.exemplarNeighbors[i];
+    if (!isPlainObject(n)) return `mlSummary.exemplarNeighbors[${i}] must be an object.`;
+    const nErr = hasExactAllowedKeys(n, ["specimenId", "similarity", "bagOrigin"]);
+    if (nErr) return `mlSummary.exemplarNeighbors[${i}] ${nErr}.`;
+    if (typeof n.specimenId !== "string" || !UUID_REGEX.test(n.specimenId)) {
+      return `mlSummary.exemplarNeighbors[${i}].specimenId is invalid.`;
+    }
+    if (typeof n.similarity !== "number" || !Number.isFinite(n.similarity) || n.similarity < 0 || n.similarity > 1) {
+      return `mlSummary.exemplarNeighbors[${i}].similarity is invalid.`;
+    }
+    if (typeof n.bagOrigin !== "string" || n.bagOrigin.length === 0) {
+      return `mlSummary.exemplarNeighbors[${i}].bagOrigin is invalid.`;
+    }
+  }
+  return null;
+}
+
 function validateManifest(data) {
   if (!isPlainObject(data)) {
     return "Bundle root must be an object.";
   }
-  const rootKeyErr = hasExactAllowedKeys(data, [
-    "schemaVersion",
-    "exportedAt",
-    "taxonomyVersion",
-    "gpsPolicy",
-    "specimens",
-  ]);
+  const rootKeyErr = hasExactAllowedKeys(
+    data,
+    [
+      "schemaVersion",
+      "exportedAt",
+      "taxonomyVersion",
+      "gpsPolicy",
+      "specimens",
+    ],
+    ["mlSummary"]
+  );
   if (rootKeyErr) return `Root ${rootKeyErr}.`;
 
   if (data.schemaVersion !== 1) {
@@ -175,6 +251,10 @@ function validateManifest(data) {
   }
   if (!GPS_POLICIES.has(data.gpsPolicy)) {
     return "gpsPolicy is invalid.";
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "mlSummary")) {
+    const mlSummaryErr = validateMlSummary(data.mlSummary);
+    if (mlSummaryErr) return mlSummaryErr;
   }
   if (!Array.isArray(data.specimens)) {
     return "specimens must be an array.";
@@ -200,7 +280,7 @@ function validateManifest(data) {
         "images",
         "captureCount",
       ],
-      ["notes"]
+      ["notes", "ml"]
     );
     if (specErr) return `${p} ${specErr}.`;
 
@@ -358,6 +438,42 @@ function validateManifest(data) {
       s.images.height < 1
     ) {
       return `${p}.images fields are invalid.`;
+    }
+
+    // Optional ML metadata
+    if (Object.prototype.hasOwnProperty.call(s, "ml") && s.ml !== null) {
+      if (!isPlainObject(s.ml)) return `${p}.ml must be an object or null.`;
+      const mlErr = hasExactAllowedKeys(s.ml, [
+        "bagOriginSource",
+        "bagOriginConfidence",
+        "bagColorSource",
+        "bikeBrandSource",
+        "dominantColorHex",
+        "embeddingX",
+        "embeddingY",
+        "ocrTokens",
+      ]);
+      if (mlErr) return `${p}.ml ${mlErr}.`;
+      for (const srcKey of ["bagOriginSource", "bagColorSource", "bikeBrandSource"]) {
+        if (s.ml[srcKey] !== null && !LABEL_SOURCES.has(s.ml[srcKey])) {
+          return `${p}.ml.${srcKey} is invalid.`;
+        }
+      }
+      if (!isNullableUnitNumber(s.ml.bagOriginConfidence)) {
+        return `${p}.ml.bagOriginConfidence is invalid.`;
+      }
+      if (
+        s.ml.dominantColorHex !== null &&
+        (typeof s.ml.dominantColorHex !== "string" || !/^#[0-9a-fA-F]{6}$/.test(s.ml.dominantColorHex))
+      ) {
+        return `${p}.ml.dominantColorHex is invalid.`;
+      }
+      if (!isNullableUnitNumber(s.ml.embeddingX) || !isNullableUnitNumber(s.ml.embeddingY)) {
+        return `${p}.ml embeddings are invalid.`;
+      }
+      if (!Array.isArray(s.ml.ocrTokens) || !s.ml.ocrTokens.every((tok) => typeof tok === "string")) {
+        return `${p}.ml.ocrTokens is invalid.`;
+      }
     }
   }
 
@@ -572,16 +688,42 @@ function buildMapMarkdown(bundle) {
   ].join("\n");
 }
 
+function formatTagWithSource(value, list, source, confidence = null) {
+  const base = labelFor(value, list);
+  if (!value || source !== "model") return base;
+  if (typeof confidence === "number" && Number.isFinite(confidence)) {
+    return `${base} (model, ${Math.round(confidence * 100)}%)`;
+  }
+  return `${base} (model)`;
+}
+
 function buildAboutMarkdown(bundle) {
   const specimens = bundle.specimens || [];
-  return [
+  const summary = bundle.mlSummary;
+  const lines = [
     "# About Dry",
     "",
-    "Dry collects photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
+    "Electric bikes in Amsterdam, like VanMoofs, cost a small fortune and still end up wearing ten-cent supermarket bags to stay dry. Dry collects every sighting I photograph across the city.",
+    "",
+    "Tagging hundreds of saddles by hand made no sense, so I trained a small vision model on my Mac instead. I label a small set of bags myself. From those examples, the model compares each new saddle visually, reads printed store text with OCR, and measures the bag color. Every time I correct a guess, it retrains locally and updates the site.",
     "",
     `Plates: ${specimens.length}`,
-    "",
-  ].join("\n");
+  ];
+  if (summary) {
+    lines.push(
+      `Model: ${summary.modelName}`,
+      `Trained by hand: ${summary.handLabeledBagOriginCount} bikes across ${summary.distinctBagBrandsTrained} brands`,
+      `Auto-classified bag origins: ${summary.modelClassifiedBagOriginCount}`,
+      `Auto-classified bag colors: ${summary.modelClassifiedBagColorCount}`
+    );
+    if (typeof summary.leaveOneOutAccuracy === "number") {
+      lines.push(
+        `Measured accuracy: ${Math.round(summary.leaveOneOutAccuracy * 100)}% (${summary.leaveOneOutCorrectCount}/${summary.leaveOneOutEvaluatedCount} leave-one-out)`
+      );
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
 }
 
 function buildSpecimenMarkdown(s, taxonomy) {
@@ -669,10 +811,23 @@ function renderSpecimenHtml({
   const img1600 = `/media/${String(specimen.images.w1600).replace(/^\/+/, "")}`;
   const imgMaster = `/media/${String(specimen.images.master).replace(/^\/+/, "")}`;
 
-  const originLabel = labelFor(specimen.taxonomy?.bagOrigin, taxonomy.bagOrigin);
-  const brandLabel = labelFor(specimen.taxonomy?.bikeBrand, taxonomy.bikeBrand);
+  const originLabel = formatTagWithSource(
+    specimen.taxonomy?.bagOrigin,
+    taxonomy.bagOrigin,
+    specimen.ml?.bagOriginSource,
+    specimen.ml?.bagOriginConfidence
+  );
+  const brandLabel = formatTagWithSource(
+    specimen.taxonomy?.bikeBrand,
+    taxonomy.bikeBrand,
+    specimen.ml?.bikeBrandSource
+  );
   const bagTypeLabel = labelFor(specimen.taxonomy?.bagType, taxonomy.bagType);
-  const bagColorLabel = labelFor(specimen.taxonomy?.bagColor, taxonomy.bagColor);
+  const bagColorLabel = formatTagWithSource(
+    specimen.taxonomy?.bagColor,
+    taxonomy.bagColor,
+    specimen.ml?.bagColorSource
+  );
   const integrityLabel = labelFor(specimen.taxonomy?.integrity, taxonomy.integrity);
   const cameraProfileLabel = labelFor(specimen.camera?.profile, taxonomy.cameraProfile);
   const shortPlace = formatNeighborhood(specimen);
@@ -696,6 +851,9 @@ function renderSpecimenHtml({
     ["Bag type", bagTypeLabel],
     ["Bag color", bagColorLabel],
     ["Integrity", integrityLabel],
+    ...(Array.isArray(specimen.ml?.ocrTokens) && specimen.ml.ocrTokens.length > 0
+      ? [["Detected text", specimen.ml.ocrTokens.slice(0, 6).join(", ")]]
+      : []),
     ["Camera profile", cameraProfileLabel],
     ["Camera", specimen.camera?.cameraModel || "Unknown"],
     ["Lens", specimen.camera?.lensModel || "Unknown"],
