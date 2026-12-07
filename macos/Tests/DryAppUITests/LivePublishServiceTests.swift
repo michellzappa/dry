@@ -26,6 +26,7 @@ private final class MockLivePublishTransport: LivePublishTransport, @unchecked S
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try Task.checkCancellation()
         let path = request.url?.path ?? ""
         let prefix = Array((request.httpBody ?? Data()).prefix(4))
         let recorded = RecordedHTTPRequest(
@@ -202,5 +203,65 @@ final class LivePublishServiceTests: XCTestCase {
                 "DELETE /api/publish/media/dry-0001"
             ]
         )
+    }
+
+    func testDebouncedScheduleLivePublishDoesNotSelfCancel() async throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let suiteName = "dry-test-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer {
+            testDefaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-live-debounce-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempStateURL) }
+
+        let transport = MockLivePublishTransport()
+        let publishService = LivePublishService(stateURL: tempStateURL, transport: transport)
+        let seedState = LiveSyncState(
+            endpointURL: PhotoIngestionService.defaultLiveEndpoint,
+            uploadedBySlug: [
+                "dry-0001": LiveSyncSpecimenRecord(
+                    slug: "dry-0001",
+                    imageFingerprint: "fp-seed",
+                    width: 1600,
+                    height: 2000
+                )
+            ]
+        )
+        try publishService.saveState(seedState)
+
+        let ingestionService = PhotoIngestionService(
+            modelContext: container.mainContext,
+            livePublishService: publishService,
+            observeLibraryChanges: false,
+            enableLivePublish: true,
+            enableBagML: false,
+            defaults: testDefaults,
+            livePublishDebounceDuration: .milliseconds(25),
+            publishTokenProvider: { "test-token-1234567890" }
+        )
+
+        ingestionService.scheduleLivePublish()
+
+        for _ in 0..<80 {
+            try await Task.sleep(for: .milliseconds(25))
+            if !ingestionService.isLivePublishing && transport.requests.count >= 2 {
+                break
+            }
+        }
+
+        XCTAssertNil(ingestionService.livePublishError)
+        XCTAssertEqual(
+            transport.requests.map { "\($0.method) \($0.path)" },
+            [
+                "PUT /api/publish/manifest",
+                "DELETE /api/publish/media/dry-0001"
+            ]
+        )
+        XCTAssertNotNil(ingestionService.lastLivePublishAt)
     }
 }

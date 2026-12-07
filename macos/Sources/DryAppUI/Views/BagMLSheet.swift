@@ -17,6 +17,22 @@ private enum BagMLReviewFilter: String, CaseIterable, Sendable {
     }
 }
 
+private struct BagMLZoomSelection: Identifiable, Equatable {
+    let id: UUID
+}
+
+private enum BagMLZoomMode: String, CaseIterable, Sendable {
+    case saddleCrop
+    case fullPhoto
+
+    var displayLabel: String {
+        switch self {
+        case .saddleCrop: return "Saddle Crop"
+        case .fullPhoto: return "Full Photo"
+        }
+    }
+}
+
 /// Interactive on-device Bag ML training, batch scan, active-learning, and Create ML export studio.
 public struct BagMLSheet: View {
     @Bindable public var service: PhotoIngestionService
@@ -26,6 +42,7 @@ public struct BagMLSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var reviewFilter: BagMLReviewFilter = .topGuesses
+    @State private var zoomedSelection: BagMLZoomSelection?
     @State private var isExportingDataset: Bool = false
     @State private var exportMessage: String?
 
@@ -111,6 +128,9 @@ public struct BagMLSheet: View {
                                 onConfirm: { label in
                                     service.acceptBagMLOrigin(label, for: specimen)
                                 },
+                                onZoom: {
+                                    zoomedSelection = BagMLZoomSelection(id: specimen.id)
+                                },
                                 onOpenInTriage: {
                                     dismiss()
                                     onOpenInTriage(specimen)
@@ -134,7 +154,24 @@ public struct BagMLSheet: View {
                 .padding(.vertical, 8)
             }
         }
-        .frame(width: 780, height: 640)
+        .frame(minWidth: 820, idealWidth: 880, minHeight: 640, idealHeight: 680)
+        .sheet(item: $zoomedSelection) { selection in
+            BagMLZoomSheet(
+                service: service,
+                specimens: specimens,
+                queue: filteredRows,
+                brandOptions: brandOptions,
+                initialSpecimenID: selection.id,
+                onClose: {
+                    zoomedSelection = nil
+                },
+                onOpenInTriage: { target in
+                    zoomedSelection = nil
+                    dismiss()
+                    onOpenInTriage(target)
+                }
+            )
+        }
     }
 
     private var emptyTitle: String {
@@ -264,6 +301,11 @@ public struct BagMLSheet: View {
 
             Spacer()
 
+            Text("Progress auto-saved")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+
             Text(verbatim: "\(filteredRows.count) untagged shown")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -304,25 +346,38 @@ private struct BagMLReviewRow: View {
     let imageLoader: PhotoImageLoader
     let allowNetworkDownload: Bool
     let onConfirm: (String) -> Void
+    let onZoom: () -> Void
     let onOpenInTriage: () -> Void
 
     @State private var thumb: CGImage?
 
     var body: some View {
         HStack(spacing: 12) {
-            Color.black.opacity(0.08)
-                .frame(width: 64, height: 80)
-                .overlay {
-                    if let thumb {
-                        Image(decorative: thumb, scale: 1.0)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .rotationEffect(.degrees(specimen.rotationDegrees))
-                    } else {
-                        ProgressView().controlSize(.small)
+            Button(action: onZoom) {
+                Color.black.opacity(0.08)
+                    .frame(width: 72, height: 90)
+                    .overlay {
+                        if let thumb {
+                            Image(decorative: thumb, scale: 1.0)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .rotationEffect(.degrees(specimen.rotationDegrees))
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
                     }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.black.opacity(0.65), in: Circle())
+                            .padding(4)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help("Zoom Photo")
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -355,6 +410,15 @@ private struct BagMLReviewRow: View {
             }
 
             Spacer()
+
+            Button {
+                onZoom()
+            } label: {
+                Label("Zoom", systemImage: "magnifyingglass")
+            }
+            .controlSize(.small)
+            .fixedSize()
+            .help("Inspect photo up close")
 
             if let top = prediction?.topCandidates.first {
                 let topLabel = taxonomy.label(for: top.label, in: taxonomy.bagOrigin) ?? top.label
@@ -402,5 +466,489 @@ private struct BagMLReviewRow: View {
             ).integral
             thumb = loaded.cropping(to: cropRect) ?? loaded
         }
+    }
+}
+
+private struct BagMLZoomSheet: View {
+    @Bindable var service: PhotoIngestionService
+    let specimens: [Specimen]
+    let queue: [Specimen]
+    let brandOptions: [TaxonomyOption]
+    let onClose: () -> Void
+    let onOpenInTriage: (Specimen) -> Void
+
+    @State private var currentSpecimenID: UUID
+    @State private var zoomMode: BagMLZoomMode = .saddleCrop
+    @State private var zoomScale: CGFloat = 1.0
+    @State private var gestureStartScale: CGFloat?
+    @State private var panOffset: CGSize = .zero
+    @State private var dragStartOffset: CGSize?
+    @State private var sourceImage: CGImage?
+    @State private var croppedImage: CGImage?
+    @State private var isLoading: Bool = false
+
+    init(
+        service: PhotoIngestionService,
+        specimens: [Specimen],
+        queue: [Specimen],
+        brandOptions: [TaxonomyOption],
+        initialSpecimenID: UUID,
+        onClose: @escaping () -> Void,
+        onOpenInTriage: @escaping (Specimen) -> Void
+    ) {
+        self.service = service
+        self.specimens = specimens
+        self.queue = queue
+        self.brandOptions = brandOptions
+        self.onClose = onClose
+        self.onOpenInTriage = onOpenInTriage
+        _currentSpecimenID = State(initialValue: initialSpecimenID)
+    }
+
+    private var currentSpecimen: Specimen? {
+        queue.first(where: { $0.id == currentSpecimenID })
+            ?? specimens.first(where: { $0.id == currentSpecimenID })
+    }
+
+    private var queueIndex: Int? {
+        queue.firstIndex(where: { $0.id == currentSpecimenID })
+    }
+
+    private var displayedImage: CGImage? {
+        switch zoomMode {
+        case .saddleCrop:
+            return croppedImage ?? sourceImage
+        case .fullPhoto:
+            return sourceImage
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let specimen = currentSpecimen {
+                topBar(for: specimen)
+                Divider()
+                photoViewport
+                Divider()
+                bottomBar(for: specimen)
+            } else {
+                ContentUnavailableView(
+                    "Photo Unavailable",
+                    systemImage: "photo",
+                    description: Text("No photo is currently selected.")
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 880, idealWidth: 960, minHeight: 680, idealHeight: 740)
+        .task(id: currentSpecimenID) {
+            await loadHighResImages(for: currentSpecimenID)
+        }
+    }
+
+    private func topBar(for specimen: Specimen) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: specimen.slug ?? specimen.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                    .font(.headline)
+                Text(verbatim: specimen.displayNeighborhood)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Picker(selection: $zoomMode) {
+                ForEach(BagMLZoomMode.allCases, id: \.self) { mode in
+                    Text(mode.displayLabel).tag(mode)
+                }
+            } label: {
+                EmptyView()
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .onChange(of: zoomMode) { _, _ in
+                panOffset = .zero
+                dragStartOffset = nil
+            }
+
+            HStack(spacing: 6) {
+                Button {
+                    setZoomScale(max(zoomScale - 0.5, 1.0))
+                } label: {
+                    Image(systemName: "minus.magnifyingglass")
+                }
+                .disabled(zoomScale <= 1.01)
+                .keyboardShortcut("-", modifiers: [])
+                .help("Zoom Out (-)")
+
+                Slider(value: $zoomScale, in: 1.0...6.0)
+                    .frame(width: 110)
+
+                Button {
+                    setZoomScale(min(zoomScale + 0.5, 6.0))
+                } label: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .disabled(zoomScale >= 5.99)
+                .keyboardShortcut("=", modifiers: [])
+                .help("Zoom In (=)")
+
+                Text(verbatim: "\(Int((zoomScale * 100.0).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .frame(width: 44, alignment: .trailing)
+
+                Button("1x") { setZoomScale(1.0) }
+                    .controlSize(.small)
+                    .fixedSize()
+                    .keyboardShortcut("0", modifiers: [])
+
+                Button("2x") { setZoomScale(2.0) }
+                    .controlSize(.small)
+                    .fixedSize()
+
+                Button("4x") { setZoomScale(4.0) }
+                    .controlSize(.small)
+                    .fixedSize()
+            }
+
+            Button("Close") {
+                onClose()
+            }
+            .keyboardShortcut(.escape, modifiers: [])
+            .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var photoViewport: some View {
+        GeometryReader { proxy in
+            let viewport = proxy.size
+            ZStack {
+                Color(white: 0.08)
+
+                if let image = displayedImage {
+                    let fitted = Self.aspectFitSize(
+                        imageWidth: CGFloat(image.width),
+                        imageHeight: CGFloat(image.height),
+                        in: viewport
+                    )
+                    let clamped = Self.clampedPan(
+                        panOffset,
+                        viewport: viewport,
+                        fitted: fitted,
+                        scale: zoomScale
+                    )
+
+                    Image(decorative: image, scale: 1.0)
+                        .resizable()
+                        .frame(width: fitted.width, height: fitted.height)
+                        .scaleEffect(zoomScale)
+                        .offset(clamped)
+                } else if isLoading {
+                    ProgressView("Loading full resolution...")
+                        .tint(.white)
+                        .foregroundStyle(.white)
+                } else {
+                    Text("Could not load photo from Apple Photos.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: viewport.width, height: viewport.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    if zoomScale > 1.05 {
+                        zoomScale = 1.0
+                        panOffset = .zero
+                        dragStartOffset = nil
+                    } else {
+                        zoomScale = 2.5
+                    }
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        guard zoomScale > 1.01, let image = displayedImage else { return }
+                        let base = dragStartOffset ?? panOffset
+                        if dragStartOffset == nil {
+                            dragStartOffset = panOffset
+                        }
+                        let fitted = Self.aspectFitSize(
+                            imageWidth: CGFloat(image.width),
+                            imageHeight: CGFloat(image.height),
+                            in: viewport
+                        )
+                        let candidate = CGSize(
+                            width: base.width + value.translation.width,
+                            height: base.height + value.translation.height
+                        )
+                        panOffset = Self.clampedPan(
+                            candidate,
+                            viewport: viewport,
+                            fitted: fitted,
+                            scale: zoomScale
+                        )
+                    }
+                    .onEnded { _ in
+                        dragStartOffset = nil
+                    }
+            )
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        let start = gestureStartScale ?? zoomScale
+                        if gestureStartScale == nil {
+                            gestureStartScale = zoomScale
+                        }
+                        let next = min(max(start * value.magnification, 1.0), 6.0)
+                        zoomScale = next
+                        if next <= 1.01 {
+                            panOffset = .zero
+                        }
+                    }
+                    .onEnded { _ in
+                        gestureStartScale = nil
+                    }
+            )
+            .onChange(of: zoomScale) { _, newScale in
+                if newScale <= 1.01 {
+                    panOffset = .zero
+                    dragStartOffset = nil
+                } else if let image = displayedImage {
+                    let fitted = Self.aspectFitSize(
+                        imageWidth: CGFloat(image.width),
+                        imageHeight: CGFloat(image.height),
+                        in: viewport
+                    )
+                    panOffset = Self.clampedPan(
+                        panOffset,
+                        viewport: viewport,
+                        fitted: fitted,
+                        scale: newScale
+                    )
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text("Double-click or pinch to zoom · Drag to pan")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .padding(12)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func bottomBar(for specimen: Specimen) -> some View {
+        let prediction = service.bagMLPredictions[specimen.id]
+        let idx = queueIndex
+        let prevID: UUID? = idx.flatMap { $0 > 0 ? queue[$0 - 1].id : nil }
+        let nextID: UUID? = idx.flatMap { $0 + 1 < queue.count ? queue[$0 + 1].id : nil }
+
+        return HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Button {
+                    if let prevID {
+                        currentSpecimenID = prevID
+                    }
+                } label: {
+                    Label("Prev", systemImage: "chevron.left")
+                }
+                .disabled(prevID == nil)
+                .keyboardShortcut(.leftArrow, modifiers: [])
+                .controlSize(.small)
+                .fixedSize()
+
+                if let idx {
+                    Text(verbatim: "\(idx + 1)/\(queue.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+
+                Button {
+                    if let nextID {
+                        currentSpecimenID = nextID
+                    }
+                } label: {
+                    Label("Next", systemImage: "chevron.right")
+                }
+                .disabled(nextID == nil)
+                .keyboardShortcut(.rightArrow, modifiers: [])
+                .controlSize(.small)
+                .fixedSize()
+            }
+
+            Divider()
+                .frame(height: 18)
+
+            if let prediction, let top = prediction.topCandidates.first {
+                let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
+                let pct = Int((top.confidence * 100.0).rounded())
+                Text(verbatim: "Top guess: \(topLabel) (\(pct)% · \(top.source.displayLabel))")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                if !prediction.matchedOCRTokens.isEmpty {
+                    Text(verbatim: "OCR: \(prediction.matchedOCRTokens.joined(separator: ", "))")
+                        .font(.caption2.monospaced())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                }
+            } else {
+                Text("No visual or OCR match yet")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if let top = prediction?.topCandidates.first {
+                let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
+                Button("Confirm \(topLabel)") {
+                    applyBrand(top.label, to: specimen)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize()
+            }
+
+            Menu("Teach Brand") {
+                ForEach(brandOptions) { option in
+                    Button(option.label) {
+                        applyBrand(option.id, to: specimen)
+                    }
+                }
+            }
+            .controlSize(.small)
+            .fixedSize()
+
+            Button("Triage") {
+                onOpenInTriage(specimen)
+            }
+            .controlSize(.small)
+            .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func setZoomScale(_ scale: CGFloat) {
+        withAnimation(.easeOut(duration: 0.14)) {
+            zoomScale = min(max(scale, 1.0), 6.0)
+            if zoomScale <= 1.01 {
+                panOffset = .zero
+                dragStartOffset = nil
+            }
+        }
+    }
+
+    private func applyBrand(_ label: String, to specimen: Specimen) {
+        let nextID: UUID?
+        if let idx = queue.firstIndex(where: { $0.id == specimen.id }) {
+            if idx + 1 < queue.count {
+                nextID = queue[idx + 1].id
+            } else if idx > 0 {
+                nextID = queue[idx - 1].id
+            } else {
+                nextID = nil
+            }
+        } else {
+            nextID = queue.first(where: { $0.id != specimen.id })?.id
+        }
+
+        service.acceptBagMLOrigin(label, for: specimen)
+
+        if let nextID {
+            currentSpecimenID = nextID
+        } else {
+            onClose()
+        }
+    }
+
+    private func loadHighResImages(for specimenID: UUID) async {
+        zoomScale = 1.0
+        panOffset = .zero
+        dragStartOffset = nil
+        gestureStartScale = nil
+        sourceImage = nil
+        croppedImage = nil
+
+        guard let specimen = queue.first(where: { $0.id == specimenID })
+                ?? specimens.first(where: { $0.id == specimenID }),
+              let heroID = specimen.heroCapture?.localIdentifier else {
+            return
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+
+        guard let loaded = await service.imageLoader.loadImage(
+            localIdentifier: heroID,
+            targetLongEdge: 2400,
+            allowNetworkAccess: service.allowNetworkDownload
+        ) else {
+            return
+        }
+        guard !Task.isCancelled, currentSpecimenID == specimenID else { return }
+
+        sourceImage = loaded
+
+        let imgW = Double(max(loaded.width, 1))
+        let imgH = Double(max(loaded.height, 1))
+        let lockedCrop = specimen.framing.crop.enforcingAspectRatio(
+            .fourByFive,
+            imageWidth: imgW,
+            imageHeight: imgH
+        )
+        let lockedFraming = FramingState(
+            crop: lockedCrop,
+            rotationDegrees: specimen.rotationDegrees,
+            aspectRatio: .fourByFive
+        )
+
+        let renderedCrop = await Task.detached(priority: .userInitiated) {
+            try? CropRenderer.renderCroppedCGImage(
+                sourceImage: loaded,
+                framing: lockedFraming,
+                maxLongEdgePx: 2400
+            )
+        }.value
+
+        guard !Task.isCancelled, currentSpecimenID == specimenID else { return }
+        croppedImage = renderedCrop
+    }
+
+    private static func aspectFitSize(
+        imageWidth: CGFloat,
+        imageHeight: CGFloat,
+        in container: CGSize
+    ) -> CGSize {
+        guard imageWidth > 0, imageHeight > 0, container.width > 0, container.height > 0 else {
+            return .zero
+        }
+        let scale = min(container.width / imageWidth, container.height / imageHeight)
+        return CGSize(width: imageWidth * scale, height: imageHeight * scale)
+    }
+
+    private static func clampedPan(
+        _ raw: CGSize,
+        viewport: CGSize,
+        fitted: CGSize,
+        scale: CGFloat
+    ) -> CGSize {
+        let maxX = max((fitted.width * scale - viewport.width) * 0.5, 0)
+        let maxY = max((fitted.height * scale - viewport.height) * 0.5, 0)
+        return CGSize(
+            width: min(max(raw.width, -maxX), maxX),
+            height: min(max(raw.height, -maxY), maxY)
+        )
     }
 }

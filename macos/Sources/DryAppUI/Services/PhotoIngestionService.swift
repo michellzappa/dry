@@ -83,34 +83,37 @@ public final class PhotoIngestionService {
     public let bagMLService: OnDeviceBagMLService
     private let enableLivePublish: Bool
     private let enableBagML: Bool
+    private let defaults: UserDefaults
+    private let livePublishDebounceDuration: Duration
+    private let publishTokenProvider: () -> String?
 
     public var albumTitle: String {
-        didSet { UserDefaults.standard.set(albumTitle, forKey: DefaultsKey.albumTitle) }
+        didSet { defaults.set(albumTitle, forKey: DefaultsKey.albumTitle) }
     }
     public var maxTimeDelta: Double {
-        didSet { UserDefaults.standard.set(maxTimeDelta, forKey: DefaultsKey.maxTimeDelta) }
+        didSet { defaults.set(maxTimeDelta, forKey: DefaultsKey.maxTimeDelta) }
     }
     public var maxDistanceMeters: Double {
-        didSet { UserDefaults.standard.set(maxDistanceMeters, forKey: DefaultsKey.maxDistanceMeters) }
+        didSet { defaults.set(maxDistanceMeters, forKey: DefaultsKey.maxDistanceMeters) }
     }
     public var missingGPSTimeDelta: Double {
-        didSet { UserDefaults.standard.set(missingGPSTimeDelta, forKey: DefaultsKey.missingGPSTimeDelta) }
+        didSet { defaults.set(missingGPSTimeDelta, forKey: DefaultsKey.missingGPSTimeDelta) }
     }
     public var resolutionFloorPx: Int {
-        didSet { UserDefaults.standard.set(resolutionFloorPx, forKey: DefaultsKey.resolutionFloorPx) }
+        didSet { defaults.set(resolutionFloorPx, forKey: DefaultsKey.resolutionFloorPx) }
     }
     public var allowNetworkDownload: Bool {
-        didSet { UserDefaults.standard.set(allowNetworkDownload, forKey: DefaultsKey.allowNetworkDownload) }
+        didSet { defaults.set(allowNetworkDownload, forKey: DefaultsKey.allowNetworkDownload) }
     }
     public var aiProvider: AIProviderKind {
-        didSet { UserDefaults.standard.set(aiProvider.rawValue, forKey: DefaultsKey.aiProvider) }
+        didSet { defaults.set(aiProvider.rawValue, forKey: DefaultsKey.aiProvider) }
     }
     public var aiModelId: String {
-        didSet { UserDefaults.standard.set(aiModelId, forKey: DefaultsKey.aiModelId) }
+        didSet { defaults.set(aiModelId, forKey: DefaultsKey.aiModelId) }
     }
     public var livePublishEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(livePublishEnabled, forKey: DefaultsKey.livePublishEnabled)
+            defaults.set(livePublishEnabled, forKey: DefaultsKey.livePublishEnabled)
             refreshLivePublishStatus()
             if livePublishEnabled {
                 scheduleLivePublish()
@@ -119,13 +122,13 @@ public final class PhotoIngestionService {
     }
     public var livePublishEndpoint: String {
         didSet {
-            UserDefaults.standard.set(livePublishEndpoint, forKey: DefaultsKey.livePublishEndpoint)
+            defaults.set(livePublishEndpoint, forKey: DefaultsKey.livePublishEndpoint)
             refreshLivePublishStatus()
         }
     }
     public var livePublishGPSPolicy: GPSPolicy {
         didSet {
-            UserDefaults.standard.set(livePublishGPSPolicy.rawValue, forKey: DefaultsKey.livePublishGPSPolicy)
+            defaults.set(livePublishGPSPolicy.rawValue, forKey: DefaultsKey.livePublishGPSPolicy)
             scheduleLivePublish()
         }
     }
@@ -171,7 +174,10 @@ public final class PhotoIngestionService {
         bagMLService: OnDeviceBagMLService = OnDeviceBagMLService(),
         observeLibraryChanges: Bool = true,
         enableLivePublish: Bool = true,
-        enableBagML: Bool = true
+        enableBagML: Bool = true,
+        defaults: UserDefaults = .standard,
+        livePublishDebounceDuration: Duration = .milliseconds(1200),
+        publishTokenProvider: @escaping () -> String? = { KeychainStore.loadPublishToken() }
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
@@ -181,8 +187,10 @@ public final class PhotoIngestionService {
         self.bagMLService = bagMLService
         self.enableLivePublish = enableLivePublish
         self.enableBagML = enableBagML
+        self.defaults = defaults
+        self.livePublishDebounceDuration = livePublishDebounceDuration
+        self.publishTokenProvider = publishTokenProvider
 
-        let defaults = UserDefaults.standard
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
         self.maxTimeDelta = defaults.object(forKey: DefaultsKey.maxTimeDelta) as? Double ?? 90.0
         self.maxDistanceMeters = defaults.object(forKey: DefaultsKey.maxDistanceMeters) as? Double ?? 15.0
@@ -1032,7 +1040,7 @@ public final class PhotoIngestionService {
             livePublishStatus = .disabled
             return
         }
-        guard KeychainStore.loadPublishToken() != nil else {
+        guard publishTokenProvider() != nil else {
             livePublishStatus = .missingToken
             return
         }
@@ -1054,10 +1062,14 @@ public final class PhotoIngestionService {
             return
         }
         livePublishDebounceTask?.cancel()
+        let delay = livePublishDebounceDuration
         livePublishDebounceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(1200))
-            guard !Task.isCancelled else { return }
-            await self?.publishLiveNow(forceFullUpload: false)
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.livePublishDebounceTask = nil
+            await self.runLivePublish(forceFullUpload: false)
         }
     }
 
@@ -1077,11 +1089,27 @@ public final class PhotoIngestionService {
         livePublishDebounceTask?.cancel()
         livePublishDebounceTask = nil
 
+        await runLivePublish(forceFullUpload: forceFullUpload)
+    }
+
+    private func runLivePublish(forceFullUpload: Bool) async {
+        guard enableLivePublish else {
+            livePublishStatus = .disabled
+            return
+        }
+        if isLivePublishing {
+            needsFollowUpLivePublish = true
+            if forceFullUpload {
+                pendingForceFullLivePublish = true
+            }
+            return
+        }
+
         guard livePublishEnabled || forceFullUpload else {
             livePublishStatus = .disabled
             return
         }
-        guard let token = KeychainStore.loadPublishToken(), !token.isEmpty else {
+        guard let token = publishTokenProvider(), !token.isEmpty else {
             livePublishStatus = .missingToken
             if forceFullUpload {
                 livePublishError = LivePublishError.missingToken.localizedDescription
@@ -1130,12 +1158,12 @@ public final class PhotoIngestionService {
             let followUpForce = pendingForceFullLivePublish
             needsFollowUpLivePublish = false
             pendingForceFullLivePublish = false
-            await publishLiveNow(forceFullUpload: followUpForce)
+            await runLivePublish(forceFullUpload: followUpForce)
         }
     }
 
     public func testLiveConnection() async -> String {
-        guard let token = KeychainStore.loadPublishToken(), !token.isEmpty else {
+        guard let token = publishTokenProvider(), !token.isEmpty else {
             return LivePublishError.missingToken.localizedDescription
         }
         do {
