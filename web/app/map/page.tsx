@@ -1,17 +1,14 @@
 import type { Metadata } from "next";
 import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
-import { loadAmsterdamMapProjection } from "@/lib/amsterdam-map";
 import { loadTaxonomy } from "@/lib/archive";
 
 export const metadata: Metadata = {
   title: "Map | Dry",
-  description:
-    "Where covered electric bike saddles appear across Amsterdam.",
+  description: "Mostly central Amsterdam, mapped from wherever I walk.",
 };
 
 export default function MapPage() {
   const taxonomy = loadTaxonomy();
-  const projection = loadAmsterdamMapProjection();
   const mediaBaseUrl = process.env.NEXT_PUBLIC_MEDIA_BASE_URL || "/media";
 
   return (
@@ -21,18 +18,11 @@ export default function MapPage() {
           Amsterdam map
         </h1>
         <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Electric bike sightings across Amsterdam neighborhoods.
+          Mostly central Amsterdam, mapped from wherever I walk.
         </p>
       </section>
 
-      <AmsterdamMapClient
-        width={projection.width}
-        height={projection.height}
-        bounds={projection.bounds}
-        features={projection.features}
-        taxonomy={taxonomy}
-        mediaBaseUrl={mediaBaseUrl}
-      />
+      <AmsterdamMapClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />
     </div>
   );
 }

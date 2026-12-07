@@ -2,6 +2,52 @@ import CoreGraphics
 import DryCore
 import Foundation
 
+/// Resolved tag values and provenance (human vs on-device ML) matching WebPlateBuilder output.
+public struct EffectiveSpecimenTags: Sendable, Equatable {
+    public let bagOrigin: String?
+    public let bagOriginSource: BundleLabelSource?
+    public let bagOriginConfidence: Double?
+    public let handLabeledBagOrigin: Bool
+    public let bagColor: String?
+    public let bagColorSource: BundleLabelSource?
+    public let dominantColorHex: String?
+    public let bikeBrand: String?
+    public let bikeBrandSource: BundleLabelSource?
+    public let ocrTokens: [String]
+
+    public var hasAnyModelTag: Bool {
+        bagOriginSource == .model || bagColorSource == .model || bikeBrandSource == .model
+    }
+
+    public var hasAnyHumanTag: Bool {
+        bagOriginSource == .human || bagColorSource == .human || bikeBrandSource == .human
+    }
+
+    public init(
+        bagOrigin: String?,
+        bagOriginSource: BundleLabelSource?,
+        bagOriginConfidence: Double?,
+        handLabeledBagOrigin: Bool,
+        bagColor: String?,
+        bagColorSource: BundleLabelSource?,
+        dominantColorHex: String?,
+        bikeBrand: String?,
+        bikeBrandSource: BundleLabelSource?,
+        ocrTokens: [String]
+    ) {
+        self.bagOrigin = bagOrigin
+        self.bagOriginSource = bagOriginSource
+        self.bagOriginConfidence = bagOriginConfidence
+        self.handLabeledBagOrigin = handLabeledBagOrigin
+        self.bagColor = bagColor
+        self.bagColorSource = bagColorSource
+        self.dominantColorHex = dominantColorHex
+        self.bikeBrand = bikeBrand
+        self.bikeBrandSource = bikeBrandSource
+        self.ocrTokens = ocrTokens
+    }
+}
+
 /// On-device ML predictions, color swatches, 2D embeddings, and evaluation passed to plate export.
 public struct WebPlateMLContext: Sendable {
     public let modelName: String
@@ -325,30 +371,18 @@ public enum WebPlateBuilder {
     }
 
     @MainActor
-    private static func resolveTaxonomyAndML(
+    public static func resolveEffectiveTags(
         specimen: Specimen,
-        mlContext: WebPlateMLContext?
-    ) -> (
-        bagOrigin: String?,
-        bagColor: String?,
-        bikeBrand: String?,
-        mlPayload: BundleSpecimenML?,
-        handLabeledBagOrigin: Bool
-    ) {
+        prediction: BagMLPrediction?,
+        colorPrediction: BagMLColorPrediction?,
+        bikeBrandPrediction: String?,
+        ocrTokens: [String],
+        isAutoAcceptedOrigin: Bool
+    ) -> EffectiveSpecimenTags {
         let rawOrigin = nonEmpty(specimen.bagOrigin)
         let rawColor = nonEmpty(specimen.bagColor)
         let rawBrand = nonEmpty(specimen.bikeBrand)
 
-        guard let mlContext else {
-            return (rawOrigin, rawColor, rawBrand, nil, rawOrigin != nil)
-        }
-
-        let prediction = mlContext.predictions[specimen.id]
-        let record = mlContext.records[specimen.id]
-        let colorPred = mlContext.colorPredictions[specimen.id]
-        let brandPred = mlContext.bikeBrandPredictions[specimen.id]
-
-        let isAutoAcceptedOrigin = mlContext.autoAcceptedBagOriginIDs.contains(specimen.id)
         let effectiveOrigin: String?
         let originSource: BundleLabelSource?
         let originConfidence: Double?
@@ -390,8 +424,8 @@ public enum WebPlateBuilder {
         if let rawColor {
             effectiveColor = rawColor
             colorSource = .human
-        } else if let predColor = colorPred {
-            effectiveColor = predColor.colorID
+        } else if let colorPrediction {
+            effectiveColor = colorPrediction.colorID
             colorSource = .model
         } else {
             effectiveColor = nil
@@ -403,27 +437,77 @@ public enum WebPlateBuilder {
         if let rawBrand {
             effectiveBrand = rawBrand
             brandSource = .human
-        } else if let brandPred {
-            effectiveBrand = brandPred
+        } else if let bikeBrandPrediction = nonEmpty(bikeBrandPrediction) {
+            effectiveBrand = bikeBrandPrediction
             brandSource = .model
         } else {
             effectiveBrand = nil
             brandSource = nil
         }
 
-        let hasAnyML = record != nil || originSource != nil || colorSource != nil || brandSource != nil
-        let mlPayload: BundleSpecimenML? = hasAnyML ? BundleSpecimenML(
+        return EffectiveSpecimenTags(
+            bagOrigin: effectiveOrigin,
             bagOriginSource: originSource,
             bagOriginConfidence: originConfidence,
+            handLabeledBagOrigin: handLabeledOrigin,
+            bagColor: effectiveColor,
             bagColorSource: colorSource,
+            dominantColorHex: colorPrediction?.hexColor,
+            bikeBrand: effectiveBrand,
             bikeBrandSource: brandSource,
-            dominantColorHex: colorPred?.hexColor,
+            ocrTokens: ocrTokens
+        )
+    }
+
+    @MainActor
+    private static func resolveTaxonomyAndML(
+        specimen: Specimen,
+        mlContext: WebPlateMLContext?
+    ) -> (
+        bagOrigin: String?,
+        bagColor: String?,
+        bikeBrand: String?,
+        mlPayload: BundleSpecimenML?,
+        handLabeledBagOrigin: Bool
+    ) {
+        guard let mlContext else {
+            let plain = resolveEffectiveTags(
+                specimen: specimen,
+                prediction: nil,
+                colorPrediction: nil,
+                bikeBrandPrediction: nil,
+                ocrTokens: [],
+                isAutoAcceptedOrigin: false
+            )
+            return (plain.bagOrigin, plain.bagColor, plain.bikeBrand, nil, plain.handLabeledBagOrigin)
+        }
+
+        let record = mlContext.records[specimen.id]
+        let effective = resolveEffectiveTags(
+            specimen: specimen,
+            prediction: mlContext.predictions[specimen.id],
+            colorPrediction: mlContext.colorPredictions[specimen.id],
+            bikeBrandPrediction: mlContext.bikeBrandPredictions[specimen.id],
+            ocrTokens: record?.ocrTokens ?? [],
+            isAutoAcceptedOrigin: mlContext.autoAcceptedBagOriginIDs.contains(specimen.id)
+        )
+
+        let hasAnyML = record != nil
+            || effective.bagOriginSource != nil
+            || effective.bagColorSource != nil
+            || effective.bikeBrandSource != nil
+        let mlPayload: BundleSpecimenML? = hasAnyML ? BundleSpecimenML(
+            bagOriginSource: effective.bagOriginSource,
+            bagOriginConfidence: effective.bagOriginConfidence,
+            bagColorSource: effective.bagColorSource,
+            bikeBrandSource: effective.bikeBrandSource,
+            dominantColorHex: effective.dominantColorHex,
             embeddingX: mlContext.embeddings2D[specimen.id]?.x,
             embeddingY: mlContext.embeddings2D[specimen.id]?.y,
-            ocrTokens: record?.ocrTokens ?? []
+            ocrTokens: effective.ocrTokens
         ) : nil
 
-        return (effectiveOrigin, effectiveColor, effectiveBrand, mlPayload, handLabeledOrigin)
+        return (effective.bagOrigin, effective.bagColor, effective.bikeBrand, mlPayload, effective.handLabeledBagOrigin)
     }
 
     private static func nonEmpty(_ raw: String?) -> String? {

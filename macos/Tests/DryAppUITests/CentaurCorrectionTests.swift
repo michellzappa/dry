@@ -1,0 +1,523 @@
+@testable import DryAppUI
+import DryCore
+import Foundation
+import SwiftData
+import XCTest
+
+@MainActor
+final class CentaurCorrectionTests: XCTestCase {
+    private func makeSpecimenWithCapture(
+        in context: ModelContext,
+        captureID: String,
+        slug: String? = nil,
+        status: SpecimenStatus = .inbox,
+        capturedAt: Date,
+        bagOrigin: String? = nil,
+        bagColor: String? = nil,
+        bikeBrand: String? = nil
+    ) -> Specimen {
+        let capture = Capture(
+            localIdentifier: captureID,
+            creationDate: capturedAt,
+            orientedPixelWidth: 200,
+            orientedPixelHeight: 250,
+            exifStatus: .extracted,
+            cameraProfile: .iphone15Pro5x
+        )
+        let specimen = Specimen(
+            slug: slug,
+            status: status,
+            capturedAt: capturedAt,
+            curatedAt: status == .curated ? capturedAt : nil,
+            heroCaptureId: captureID,
+            bikeBrand: bikeBrand,
+            bagOrigin: bagOrigin,
+            bagColor: bagColor,
+            cropX: 0.0,
+            cropY: 0.0,
+            cropWidth: 1.0,
+            cropHeight: 1.0,
+            aspectRatio: .fourByFive
+        )
+        context.insert(specimen)
+        context.insert(capture)
+        capture.specimen = specimen
+        specimen.captures.append(capture)
+        return specimen
+    }
+
+    private func makeBlueHistogram() -> [Float] {
+        var hist = Array(repeating: Float(0), count: 24)
+        hist[9] = 1.0
+        return BagMLClassifier.l2Normalize(hist)
+    }
+
+    func testEffectiveTagsMatchesWebPlatePrecedence() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+
+        let sHuman = makeSpecimenWithCapture(
+            in: context,
+            captureID: "cap-human",
+            slug: "dry-0001",
+            status: .curated,
+            capturedAt: now,
+            bagOrigin: "hema",
+            bagColor: "yellow",
+            bikeBrand: "cowboy"
+        )
+        let sAuto = makeSpecimenWithCapture(
+            in: context,
+            captureID: "cap-auto",
+            slug: "dry-0002",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(60),
+            bagOrigin: "albert-heijn"
+        )
+        let sOCR = makeSpecimenWithCapture(
+            in: context,
+            captureID: "cap-ocr",
+            slug: "dry-0003",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(120)
+        )
+        let sUncertain = makeSpecimenWithCapture(
+            in: context,
+            captureID: "cap-uncertain",
+            slug: "dry-0004",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(180)
+        )
+        try context.save()
+
+        let hist = makeBlueHistogram()
+        let colorPred = try XCTUnwrap(BagMLClassifier.predictBagColor(from: hist))
+
+        let records: [UUID: BagMLFeatureRecord] = [
+            sHuman.id: BagMLFeatureRecord(
+                specimenID: sHuman.id,
+                imageFingerprint: "fp-human",
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: hist,
+                ocrTokens: ["AH"]
+            ),
+            sAuto.id: BagMLFeatureRecord(
+                specimenID: sAuto.id,
+                imageFingerprint: "fp-auto",
+                featureVector: BagMLClassifier.l2Normalize([0.9, 0.1, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            ),
+            sOCR.id: BagMLFeatureRecord(
+                specimenID: sOCR.id,
+                imageFingerprint: "fp-ocr",
+                featureVector: BagMLClassifier.l2Normalize([0, 1, 0]),
+                colorHistogram: hist,
+                ocrTokens: ["Jumbo", "VanMoof"]
+            ),
+            sUncertain.id: BagMLFeatureRecord(
+                specimenID: sUncertain.id,
+                imageFingerprint: "fp-uncertain",
+                featureVector: BagMLClassifier.l2Normalize([0, 0, 1]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        ]
+
+        let predictions: [UUID: BagMLPrediction] = [
+            sHuman.id: BagMLPrediction(
+                specimenID: sHuman.id,
+                topCandidates: [BagMLCandidate(label: "albert-heijn", confidence: 0.99, source: .ocr)],
+                matchedOCRTokens: ["ah"],
+                predictedBikeBrand: "vanmoof"
+            ),
+            sAuto.id: BagMLPrediction(
+                specimenID: sAuto.id,
+                topCandidates: [BagMLCandidate(label: "albert-heijn", confidence: 0.93, source: .visual)],
+                matchedOCRTokens: [],
+                predictedBikeBrand: "vanmoof"
+            ),
+            sOCR.id: BagMLPrediction(
+                specimenID: sOCR.id,
+                topCandidates: [BagMLCandidate(label: "jumbo", confidence: 0.94, source: .ocr)],
+                matchedOCRTokens: ["jumbo"],
+                predictedBikeBrand: "vanmoof"
+            ),
+            sUncertain.id: BagMLPrediction(
+                specimenID: sUncertain.id,
+                topCandidates: [
+                    BagMLCandidate(label: "dirk", confidence: 0.60, source: .visual),
+                    BagMLCandidate(label: "albert-heijn", confidence: 0.55, source: .visual)
+                ],
+                matchedOCRTokens: [],
+                predictedBikeBrand: nil
+            )
+        ]
+
+        let colorPredictions: [UUID: BagMLColorPrediction] = [
+            sHuman.id: colorPred,
+            sAuto.id: colorPred,
+            sOCR.id: colorPred,
+            sUncertain.id: colorPred
+        ]
+        let bikeBrandPredictions: [UUID: String] = [
+            sHuman.id: "vanmoof",
+            sAuto.id: "vanmoof",
+            sOCR.id: "vanmoof"
+        ]
+        let autoAccepted: Set<UUID> = [sAuto.id]
+
+        let mlContext = WebPlateMLContext(
+            predictions: predictions,
+            records: records,
+            colorPredictions: colorPredictions,
+            bikeBrandPredictions: bikeBrandPredictions,
+            embeddings2D: [:],
+            autoAcceptedBagOriginIDs: autoAccepted,
+            evaluation: .empty,
+            trainingRecords: [],
+            scannedCount: records.count
+        )
+
+        let built = WebPlateBuilder.buildJobs(
+            specimens: [sHuman, sAuto, sOCR, sUncertain],
+            geoResolver: nil,
+            gpsPolicy: .coarsen150m,
+            resolutionFloorPx: 1600,
+            includeAuto: true,
+            mlContext: mlContext
+        )
+        XCTAssertEqual(built.jobs.count, 4)
+
+        for specimen in [sHuman, sAuto, sOCR, sUncertain] {
+            let job = try XCTUnwrap(built.jobs.first(where: { $0.id == specimen.id }))
+            let effective = WebPlateBuilder.resolveEffectiveTags(
+                specimen: specimen,
+                prediction: predictions[specimen.id],
+                colorPrediction: colorPredictions[specimen.id],
+                bikeBrandPrediction: bikeBrandPredictions[specimen.id],
+                ocrTokens: records[specimen.id]?.ocrTokens ?? [],
+                isAutoAcceptedOrigin: autoAccepted.contains(specimen.id)
+            )
+            XCTAssertEqual(job.bagOrigin, effective.bagOrigin)
+            XCTAssertEqual(job.bagColor, effective.bagColor)
+            XCTAssertEqual(job.bikeBrand, effective.bikeBrand)
+            XCTAssertEqual(job.handLabeledBagOrigin, effective.handLabeledBagOrigin)
+            XCTAssertEqual(job.ml?.bagOriginSource, effective.bagOriginSource)
+            XCTAssertEqual(job.ml?.bagOriginConfidence, effective.bagOriginConfidence)
+            XCTAssertEqual(job.ml?.bagColorSource, effective.bagColorSource)
+            XCTAssertEqual(job.ml?.bikeBrandSource, effective.bikeBrandSource)
+            XCTAssertEqual(job.ml?.dominantColorHex, effective.dominantColorHex)
+            XCTAssertEqual(job.ml?.ocrTokens, effective.ocrTokens)
+        }
+
+        let effHuman = WebPlateBuilder.resolveEffectiveTags(
+            specimen: sHuman,
+            prediction: predictions[sHuman.id],
+            colorPrediction: colorPredictions[sHuman.id],
+            bikeBrandPrediction: bikeBrandPredictions[sHuman.id],
+            ocrTokens: records[sHuman.id]?.ocrTokens ?? [],
+            isAutoAcceptedOrigin: false
+        )
+        XCTAssertEqual(effHuman.bagOrigin, "hema")
+        XCTAssertEqual(effHuman.bagOriginSource, .human)
+        XCTAssertEqual(effHuman.bagColor, "yellow")
+        XCTAssertEqual(effHuman.bagColorSource, .human)
+        XCTAssertEqual(effHuman.bikeBrand, "cowboy")
+        XCTAssertEqual(effHuman.bikeBrandSource, .human)
+        XCTAssertTrue(effHuman.handLabeledBagOrigin)
+
+        let effAuto = WebPlateBuilder.resolveEffectiveTags(
+            specimen: sAuto,
+            prediction: predictions[sAuto.id],
+            colorPrediction: colorPredictions[sAuto.id],
+            bikeBrandPrediction: bikeBrandPredictions[sAuto.id],
+            ocrTokens: [],
+            isAutoAcceptedOrigin: true
+        )
+        XCTAssertEqual(effAuto.bagOrigin, "albert-heijn")
+        XCTAssertEqual(effAuto.bagOriginSource, .model)
+        XCTAssertEqual(effAuto.bagOriginConfidence, 0.93)
+        XCTAssertFalse(effAuto.handLabeledBagOrigin)
+
+        let effOCR = WebPlateBuilder.resolveEffectiveTags(
+            specimen: sOCR,
+            prediction: predictions[sOCR.id],
+            colorPrediction: colorPredictions[sOCR.id],
+            bikeBrandPrediction: bikeBrandPredictions[sOCR.id],
+            ocrTokens: ["Jumbo", "VanMoof"],
+            isAutoAcceptedOrigin: false
+        )
+        XCTAssertEqual(effOCR.bagOrigin, "jumbo")
+        XCTAssertEqual(effOCR.bagOriginSource, .model)
+        XCTAssertEqual(effOCR.bagColor, "blue")
+        XCTAssertEqual(effOCR.bagColorSource, .model)
+        XCTAssertEqual(effOCR.bikeBrand, "vanmoof")
+        XCTAssertEqual(effOCR.bikeBrandSource, .model)
+
+        let effUncertain = WebPlateBuilder.resolveEffectiveTags(
+            specimen: sUncertain,
+            prediction: predictions[sUncertain.id],
+            colorPrediction: colorPredictions[sUncertain.id],
+            bikeBrandPrediction: bikeBrandPredictions[sUncertain.id],
+            ocrTokens: [],
+            isAutoAcceptedOrigin: false
+        )
+        XCTAssertNil(effUncertain.bagOrigin)
+        XCTAssertNil(effUncertain.bagOriginSource)
+    }
+
+    func testBatchCorrectionConfirmAndUndoRedo() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-centaur-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer {
+            testDefaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-centaur-ml-\(UUID().uuidString).plist")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-centaur-sync-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(in: context, captureID: "cap-1", capturedAt: now)
+        let s2 = makeSpecimenWithCapture(in: context, captureID: "cap-2", capturedAt: now.addingTimeInterval(30))
+        let s3 = makeSpecimenWithCapture(in: context, captureID: "cap-3", capturedAt: now.addingTimeInterval(60))
+        try context.save()
+
+        let hist = makeBlueHistogram()
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        for (idx, spec) in [s1, s2, s3].enumerated() {
+            let capID = spec.heroCaptureId ?? "cap-\(idx + 1)"
+            let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: capID, framing: spec.framing)
+            bagMLService.store(
+                BagMLFeatureRecord(
+                    specimenID: spec.id,
+                    imageFingerprint: fp,
+                    featureVector: BagMLClassifier.l2Normalize([1, Float(idx) * 0.1, 0]),
+                    colorHistogram: hist,
+                    ocrTokens: ["Albert Heijn", "VanMoof"]
+                )
+            )
+        }
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults
+        )
+
+        // Seed s1 as auto-accepted albert-heijn via batch auto-accept, then verify Centaur overrides.
+        let autoAcceptedCount = service.autoAcceptBagMLOrigins()
+        XCTAssertEqual(autoAcceptedCount, 3)
+        XCTAssertTrue(service.autoAcceptedBagOriginIDs.contains(s1.id))
+        XCTAssertEqual(service.effectiveTags(for: s1).bagOriginSource, .model)
+        XCTAssertEqual(service.effectiveTags(for: s2).bagOriginSource, .model)
+        XCTAssertEqual(service.effectiveTags(for: s3).bagOriginSource, .model)
+
+        // 1. Batch setBagOrigin on [s1, s2] + Undo + Redo
+        service.setBagOrigin("dirk", for: [s1, s2])
+        XCTAssertEqual(s1.bagOrigin, "dirk")
+        XCTAssertEqual(s2.bagOrigin, "dirk")
+        XCTAssertEqual(s3.bagOrigin, "albert-heijn")
+        XCTAssertFalse(service.autoAcceptedBagOriginIDs.contains(s1.id))
+        XCTAssertFalse(service.autoAcceptedBagOriginIDs.contains(s2.id))
+        XCTAssertTrue(service.autoAcceptedBagOriginIDs.contains(s3.id))
+
+        service.undo()
+        XCTAssertEqual(s1.bagOrigin, "albert-heijn")
+        XCTAssertEqual(s2.bagOrigin, "albert-heijn")
+        XCTAssertTrue(service.autoAcceptedBagOriginIDs.contains(s1.id))
+        XCTAssertTrue(service.autoAcceptedBagOriginIDs.contains(s2.id))
+
+        service.redo()
+        XCTAssertEqual(s1.bagOrigin, "dirk")
+        XCTAssertEqual(s2.bagOrigin, "dirk")
+        XCTAssertFalse(service.autoAcceptedBagOriginIDs.contains(s1.id))
+        XCTAssertFalse(service.autoAcceptedBagOriginIDs.contains(s2.id))
+
+        // 2. Batch confirmModelTags across all 3 (origin on s3, color+brand on all 3) + Undo
+        let confirmed = service.confirmModelTags(for: [s1, s2, s3], fields: .all)
+        XCTAssertEqual(confirmed, 3)
+        XCTAssertEqual(s1.bagColor, "blue")
+        XCTAssertEqual(s2.bagColor, "blue")
+        XCTAssertEqual(s3.bagOrigin, "albert-heijn")
+        XCTAssertEqual(s3.bagColor, "blue")
+        XCTAssertEqual(s3.bikeBrand, "vanmoof")
+        XCTAssertFalse(service.autoAcceptedBagOriginIDs.contains(s3.id))
+        XCTAssertEqual(service.effectiveTags(for: s3).bagOriginSource, .human)
+        XCTAssertEqual(service.effectiveTags(for: s3).bagColorSource, .human)
+        XCTAssertEqual(service.effectiveTags(for: s3).bikeBrandSource, .human)
+
+        service.undo()
+        XCTAssertNil(s1.bagColor)
+        XCTAssertNil(s2.bagColor)
+        XCTAssertNil(s3.bagColor)
+        XCTAssertNil(s3.bikeBrand)
+        XCTAssertTrue(service.autoAcceptedBagOriginIDs.contains(s3.id))
+        XCTAssertEqual(service.effectiveTags(for: s3).bagOriginSource, .model)
+
+        // 3. Batch status transitions (.archived & .curated) with unique slug allocation + Undo
+        service.setStatus(.archived, for: [s1, s2])
+        XCTAssertEqual(s1.status, .archived)
+        XCTAssertEqual(s2.status, .archived)
+        XCTAssertEqual(s3.status, .inbox)
+
+        service.undo()
+        XCTAssertEqual(s1.status, .inbox)
+        XCTAssertEqual(s2.status, .inbox)
+
+        service.setStatus(.curated, for: [s1, s2])
+        XCTAssertEqual(s1.status, .curated)
+        XCTAssertEqual(s2.status, .curated)
+        XCTAssertNotNil(s1.slug)
+        XCTAssertNotNil(s2.slug)
+        XCTAssertNotEqual(s1.slug, s2.slug)
+
+        service.undo()
+        XCTAssertEqual(s1.status, .inbox)
+        XCTAssertEqual(s2.status, .inbox)
+        XCTAssertNil(s1.slug)
+        XCTAssertNil(s2.slug)
+    }
+
+    func testColorAndBikeBrandLearnFromCorrections() throws {
+        // 1. Dark-navy histogram whose pure HSV base falls into neutral "black" learns "blue" from 2 corrections.
+        var navyRaw = Array(repeating: Float(0), count: 24)
+        navyRaw[10] = sqrt(0.18) // blue hue (< 0.30 chromatic threshold)
+        navyRaw[17] = sqrt(0.82) // dark neutral luminance ("black")
+        let navyHist = BagMLClassifier.l2Normalize(navyRaw)
+
+        var yellowRaw = Array(repeating: Float(0), count: 24)
+        yellowRaw[2] = 1.0 // yellow hue bin
+        let yellowHist = BagMLClassifier.l2Normalize(yellowRaw)
+
+        var greenRaw = Array(repeating: Float(0), count: 24)
+        greenRaw[5] = 1.0 // green hue bin
+        let greenHist = BagMLClassifier.l2Normalize(greenRaw)
+
+        XCTAssertEqual(BagMLClassifier.predictBagColor(from: navyHist)?.colorID, "black")
+        XCTAssertEqual(BagMLClassifier.predictBagColor(from: yellowHist)?.colorID, "yellow")
+
+        let c1 = BagMLFeatureRecord(
+            specimenID: UUID(),
+            imageFingerprint: "navy-1",
+            featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            colorHistogram: navyHist,
+            ocrTokens: []
+        )
+        let c2 = BagMLFeatureRecord(
+            specimenID: UUID(),
+            imageFingerprint: "navy-2",
+            featureVector: BagMLClassifier.l2Normalize([0, 1, 0]),
+            colorHistogram: navyHist,
+            ocrTokens: []
+        )
+        let colorTraining: [(label: String, record: BagMLFeatureRecord)] = [("blue", c1), ("blue", c2)]
+        XCTAssertEqual(
+            BagMLClassifier.predictBagColor(from: navyHist, labeledBagColors: colorTraining)?.colorID,
+            "blue"
+        )
+        XCTAssertEqual(
+            BagMLClassifier.predictBagColor(from: yellowHist, labeledBagColors: colorTraining)?.colorID,
+            "yellow"
+        )
+
+        // 2. Bike brand learns visually from corrected featureVectors despite orthogonal saddle bag colors.
+        let vm1 = BagMLFeatureRecord(
+            specimenID: UUID(),
+            imageFingerprint: "vm-1",
+            featureVector: BagMLClassifier.l2Normalize([1.0, 0.0, 0.0]),
+            colorHistogram: yellowHist,
+            ocrTokens: []
+        )
+        let vm2 = BagMLFeatureRecord(
+            specimenID: UUID(),
+            imageFingerprint: "vm-2",
+            featureVector: BagMLClassifier.l2Normalize([0.99, 0.05, 0.0]),
+            colorHistogram: makeBlueHistogram(),
+            ocrTokens: []
+        )
+        let vmTarget = BagMLFeatureRecord(
+            specimenID: UUID(),
+            imageFingerprint: "vm-probe",
+            featureVector: BagMLClassifier.l2Normalize([0.98, 0.06, 0.0]),
+            colorHistogram: greenHist,
+            ocrTokens: []
+        )
+        let bikePred = BagMLClassifier.predictBikeBrand(
+            target: vmTarget,
+            labeledBikeBrands: [("vanmoof", vm1), ("vanmoof", vm2)]
+        )
+        XCTAssertEqual(bikePred, "vanmoof")
+
+        // 3. PhotoIngestionService.setBagColor triggers immediate retraining on unlabeled similar bags.
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-learn-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer {
+            testDefaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-learn-ml-\(UUID().uuidString).plist")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-learn-sync-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(in: context, captureID: "ln-1", capturedAt: now)
+        let s2 = makeSpecimenWithCapture(in: context, captureID: "ln-2", capturedAt: now.addingTimeInterval(30))
+        let s3 = makeSpecimenWithCapture(in: context, captureID: "ln-3", capturedAt: now.addingTimeInterval(60))
+        try context.save()
+
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        for (idx, spec) in [s1, s2, s3].enumerated() {
+            let capID = spec.heroCaptureId ?? "ln-\(idx + 1)"
+            let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: capID, framing: spec.framing)
+            bagMLService.store(
+                BagMLFeatureRecord(
+                    specimenID: spec.id,
+                    imageFingerprint: fp,
+                    featureVector: BagMLClassifier.l2Normalize([Float(idx + 1), 1, 0]),
+                    colorHistogram: navyHist,
+                    ocrTokens: []
+                )
+            )
+        }
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults
+        )
+        XCTAssertEqual(service.effectiveTags(for: s3).bagColor, "black")
+
+        service.setBagColor("blue", for: [s1, s2])
+        XCTAssertEqual(service.effectiveTags(for: s3).bagColor, "blue")
+        XCTAssertEqual(service.effectiveTags(for: s3).bagColorSource, .model)
+    }
+}

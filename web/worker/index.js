@@ -681,7 +681,7 @@ function buildMapMarkdown(bundle) {
   return [
     "# Dry: Amsterdam Map",
     "",
-    "Electric bike sightings across Amsterdam neighborhoods.",
+    "Mostly central Amsterdam, mapped from wherever I walk.",
     "",
     `Plates: ${specimens.length}`,
     "",
@@ -710,9 +710,10 @@ function buildAboutMarkdown(bundle) {
     `Plates: ${specimens.length}`,
   ];
   if (summary) {
+    const bikeUnit = summary.handLabeledBagOriginCount === 1 ? "bike" : "bikes";
     lines.push(
       `Model: ${summary.modelName}`,
-      `Trained by hand: ${summary.handLabeledBagOriginCount} bikes across ${summary.distinctBagBrandsTrained} brands`,
+      `Trained by hand: ${summary.handLabeledBagOriginCount} ${bikeUnit} across ${summary.distinctBagBrandsTrained} brands`,
       `Auto-classified bag origins: ${summary.modelClassifiedBagOriginCount}`,
       `Auto-classified bag colors: ${summary.modelClassifiedBagColorCount}`
     );
@@ -774,7 +775,7 @@ function buildLlmsTxt(bundle, origin) {
     "## Pages",
     "",
     `- [Archive grid](${origin}/index.md): ${specimens.length} plates`,
-    `- [Amsterdam map](${origin}/map.md): Neighborhood sightings`,
+    `- [Amsterdam map](${origin}/map.md): Central Amsterdam sightings`,
     `- [About](${origin}/about.md): Overview and counts`,
     "",
   ].join("\n");

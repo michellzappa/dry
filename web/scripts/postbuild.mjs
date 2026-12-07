@@ -136,6 +136,12 @@ fs.writeFileSync(
 );
 fs.copyFileSync(taxonomyPath, path.join(outDir, "_taxonomy.json"));
 
+fs.mkdirSync(path.join(outDir, "data"), { recursive: true });
+fs.copyFileSync(
+  path.join(webRoot, "data/amsterdam-buurten.json"),
+  path.join(outDir, "data/amsterdam-buurten.json")
+);
+
 // Generate robots.txt (fallback; live Worker overrides dynamically from R2).
 const robotsTxt = `User-agent: *\nAllow: /\nDisallow: /specimen/_empty\nDisallow: /api/\n\nSitemap: ${siteOrigin}/sitemap.xml\n# Agent index: ${siteOrigin}/llms.txt\n`;
 fs.writeFileSync(path.join(outDir, "robots.txt"), robotsTxt);
@@ -162,7 +168,7 @@ fs.writeFileSync(path.join(outDir, "index.md"), indexMd);
 const mapMd = [
   "# Dry: Amsterdam Map",
   "",
-  "Electric bike sightings across Amsterdam neighborhoods.",
+  "Mostly central Amsterdam, mapped from wherever I walk.",
   "",
   `Plates: ${specimens.length}`,
   "",
@@ -221,7 +227,7 @@ const llmsTxt = [
   "## Pages",
   "",
   `- [Archive grid](${siteOrigin}/index.md): ${specimens.length} plates`,
-  `- [Amsterdam map](${siteOrigin}/map.md): Neighborhood sightings`,
+  `- [Amsterdam map](${siteOrigin}/map.md): Central Amsterdam sightings`,
   `- [About](${siteOrigin}/about.md): Overview and counts`,
   "",
 ].join("\n");

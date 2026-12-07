@@ -362,67 +362,16 @@ public enum BagMLClassifier {
             return (trimmed, item.record)
         }
 
-        var visualScoresByClass: [String: Double] = [:]
-        var maxVisualSim: Double = 0.0
-        var distinctVisualClassCount = 0
-        if !filteredTraining.isEmpty && !target.featureVector.isEmpty {
-            // 1. Pairwise visual similarity (Vision embedding + center-saddle HSV color histogram).
-            let scoredNeighbors: [(label: String, sim: Double)] = filteredTraining.map { item in
-                let sim = visualSimilarity(target, item.record)
-                return (item.label, sim)
-            }
-            .sorted { $0.sim > $1.sim }
-            maxVisualSim = scoredNeighbors.first?.sim ?? 0.0
-
-            let kNeighbors = Array(scoredNeighbors.prefix(max(topK, 1)))
-            var knnExpByClass: [String: Double] = [:]
-            var knnTotalExp: Double = 0.0
-            for neighbor in kNeighbors {
-                let w = exp(neighbor.sim / temperature)
-                knnExpByClass[neighbor.label, default: 0.0] += w
-                knnTotalExp += w
-            }
-
-            // 2. Per-class centroid similarity so minority brands remain competitive.
-            var classFeatureSums: [String: [Float]] = [:]
-            var classColorSums: [String: [Float]] = [:]
-            for item in filteredTraining {
-                let normFeat = l2Normalize(item.record.featureVector)
-                accumulate(&classFeatureSums, key: item.label, adding: normFeat)
-                if !item.record.colorHistogram.isEmpty {
-                    let normColor = l2Normalize(item.record.colorHistogram)
-                    accumulate(&classColorSums, key: item.label, adding: normColor)
-                }
-            }
-            distinctVisualClassCount = classFeatureSums.count
-
-            var protoExpByClass: [String: Double] = [:]
-            var protoTotalExp: Double = 0.0
-            for (label, sumFeat) in classFeatureSums {
-                let protoFeat = l2Normalize(sumFeat)
-                let featSim = cosineSimilarity(target.featureVector, protoFeat)
-                let sim: Double
-                if !target.colorHistogram.isEmpty,
-                   let sumColor = classColorSums[label],
-                   sumColor.count == target.colorHistogram.count {
-                    let protoColor = l2Normalize(sumColor)
-                    let colorSim = cosineSimilarity(target.colorHistogram, protoColor)
-                    sim = 0.78 * featSim + 0.22 * colorSim
-                } else {
-                    sim = featSim
-                }
-                let w = exp(sim / temperature)
-                protoExpByClass[label] = w
-                protoTotalExp += w
-            }
-
-            let allVisualLabels = Set(knnExpByClass.keys).union(protoExpByClass.keys)
-            for label in allVisualLabels {
-                let knnProb = knnTotalExp > 0 ? (knnExpByClass[label] ?? 0.0) / knnTotalExp : 0.0
-                let protoProb = protoTotalExp > 0 ? (protoExpByClass[label] ?? 0.0) / protoTotalExp : 0.0
-                visualScoresByClass[label] = visualWeightKNN * knnProb + visualWeightPrototype * protoProb
-            }
-        }
+        let visualDist = scoreVisualDistribution(
+            targetPrimary: target.featureVector,
+            targetSecondary: target.colorHistogram,
+            secondaryWeight: 0.22,
+            trainingSamples: filteredTraining.map { ($0.label, $0.record.featureVector, $0.record.colorHistogram) },
+            topK: topK
+        )
+        let visualScoresByClass = visualDist.scoresByClass
+        let maxVisualSim = visualDist.maxSimilarity
+        let distinctVisualClassCount = visualDist.distinctClasses
 
         // Fuse OCR brand signals with visual class probabilities.
         var fusedRawScores: [String: Double] = visualScoresByClass
@@ -545,6 +494,93 @@ public enum BagMLClassifier {
         .sorted { $0.confidence == $1.confidence ? $0.specimenID.uuidString < $1.specimenID.uuidString : $0.confidence > $1.confidence }
     }
 
+    private struct VisualDistribution {
+        let scoresByClass: [String: Double]
+        let maxSimilarity: Double
+        let distinctClasses: Int
+    }
+
+    private static func scoreVisualDistribution(
+        targetPrimary: [Float],
+        targetSecondary: [Float] = [],
+        secondaryWeight: Double = 0.0,
+        trainingSamples: [(label: String, primary: [Float], secondary: [Float])],
+        topK: Int = 7
+    ) -> VisualDistribution {
+        guard !trainingSamples.isEmpty && !targetPrimary.isEmpty else {
+            return VisualDistribution(scoresByClass: [:], maxSimilarity: 0.0, distinctClasses: 0)
+        }
+
+        let primaryWeight = 1.0 - secondaryWeight
+        let scoredNeighbors: [(label: String, sim: Double)] = trainingSamples.map { sample in
+            let primarySim = cosineSimilarity(targetPrimary, sample.primary)
+            let sim: Double
+            if secondaryWeight > 0,
+               !targetSecondary.isEmpty,
+               targetSecondary.count == sample.secondary.count {
+                let secSim = cosineSimilarity(targetSecondary, sample.secondary)
+                sim = primaryWeight * primarySim + secondaryWeight * secSim
+            } else {
+                sim = primarySim
+            }
+            return (sample.label, sim)
+        }
+        .sorted { $0.sim > $1.sim }
+
+        let maxVisualSim = scoredNeighbors.first?.sim ?? 0.0
+        let kNeighbors = Array(scoredNeighbors.prefix(max(topK, 1)))
+        var knnExpByClass: [String: Double] = [:]
+        var knnTotalExp: Double = 0.0
+        for neighbor in kNeighbors {
+            let w = exp(neighbor.sim / temperature)
+            knnExpByClass[neighbor.label, default: 0.0] += w
+            knnTotalExp += w
+        }
+
+        var classPrimarySums: [String: [Float]] = [:]
+        var classSecondarySums: [String: [Float]] = [:]
+        for sample in trainingSamples {
+            accumulate(&classPrimarySums, key: sample.label, adding: l2Normalize(sample.primary))
+            if secondaryWeight > 0, !sample.secondary.isEmpty {
+                accumulate(&classSecondarySums, key: sample.label, adding: l2Normalize(sample.secondary))
+            }
+        }
+
+        var protoExpByClass: [String: Double] = [:]
+        var protoTotalExp: Double = 0.0
+        for (label, sumPrimary) in classPrimarySums {
+            let protoPrimary = l2Normalize(sumPrimary)
+            let primarySim = cosineSimilarity(targetPrimary, protoPrimary)
+            let sim: Double
+            if secondaryWeight > 0,
+               !targetSecondary.isEmpty,
+               let sumSecondary = classSecondarySums[label],
+               sumSecondary.count == targetSecondary.count {
+                let protoSecondary = l2Normalize(sumSecondary)
+                let secSim = cosineSimilarity(targetSecondary, protoSecondary)
+                sim = primaryWeight * primarySim + secondaryWeight * secSim
+            } else {
+                sim = primarySim
+            }
+            let w = exp(sim / temperature)
+            protoExpByClass[label] = w
+            protoTotalExp += w
+        }
+
+        var scoresByClass: [String: Double] = [:]
+        for label in Set(knnExpByClass.keys).union(protoExpByClass.keys) {
+            let knnProb = knnTotalExp > 0 ? (knnExpByClass[label] ?? 0.0) / knnTotalExp : 0.0
+            let protoProb = protoTotalExp > 0 ? (protoExpByClass[label] ?? 0.0) / protoTotalExp : 0.0
+            scoresByClass[label] = visualWeightKNN * knnProb + visualWeightPrototype * protoProb
+        }
+
+        return VisualDistribution(
+            scoresByClass: scoresByClass,
+            maxSimilarity: maxVisualSim,
+            distinctClasses: classPrimarySums.count
+        )
+    }
+
     private static func visualSimilarity(_ a: BagMLFeatureRecord, _ b: BagMLFeatureRecord) -> Double {
         let featSim = cosineSimilarity(a.featureVector, b.featureVector)
         if !a.colorHistogram.isEmpty, a.colorHistogram.count == b.colorHistogram.count {
@@ -608,6 +644,63 @@ public enum BagMLClassifier {
 
     /// Infers canonical taxonomy color ID and RGB hex swatch from 24-bin L2-normalized HSV descriptor.
     public static func predictBagColor(from colorHistogram: [Float]) -> BagMLColorPrediction? {
+        predictBagColor(from: colorHistogram, labeledBagColors: [], excludeSpecimenID: nil)
+    }
+
+    /// Infers bag color from HSV prior fused with k-NN + centroid learning over user-corrected bag colors.
+    public static func predictBagColor(
+        from colorHistogram: [Float],
+        labeledBagColors: [(label: String, record: BagMLFeatureRecord)],
+        excludeSpecimenID: UUID? = nil
+    ) -> BagMLColorPrediction? {
+        guard let base = predictHSVBaseBagColor(from: colorHistogram) else {
+            return nil
+        }
+
+        let usable = labeledBagColors.compactMap { item -> (label: String, record: BagMLFeatureRecord)? in
+            if let excludeSpecimenID, item.record.specimenID == excludeSpecimenID {
+                return nil
+            }
+            let trimmed = item.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, item.record.colorHistogram.count >= 24 else {
+                return nil
+            }
+            return (trimmed, item.record)
+        }
+        guard usable.count >= 2 else {
+            return base
+        }
+
+        let targetHist = l2Normalize(Array(colorHistogram.prefix(24)))
+        let samples = usable.map { ($0.label, l2Normalize(Array($0.record.colorHistogram.prefix(24))), [Float]()) }
+        let dist = scoreVisualDistribution(targetPrimary: targetHist, trainingSamples: samples)
+        let simScale = min(max((dist.maxSimilarity - 0.65) / 0.25, 0.0), 1.0)
+        guard simScale > 0, !dist.scoresByClass.isEmpty else {
+            return base
+        }
+
+        var fused: [String: Double] = [base.colorID: 0.25]
+        let learnedWeight = 0.75 * simScale
+        for (label, prob) in dist.scoresByClass {
+            fused[label, default: 0.0] += learnedWeight * prob
+        }
+
+        let total = fused.values.reduce(0.0, +)
+        guard total > 0,
+              let best = fused.sorted(by: { lhs, rhs in
+                  lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+              }).first else {
+            return base
+        }
+
+        return BagMLColorPrediction(
+            colorID: best.key,
+            confidence: min(max(best.value / total, 0.0), 1.0),
+            hexColor: base.hexColor
+        )
+    }
+
+    private static func predictHSVBaseBagColor(from colorHistogram: [Float]) -> BagMLColorPrediction? {
         guard colorHistogram.count >= 24 else { return nil }
 
         let weights = colorHistogram.prefix(24).map { Double($0) * Double($0) }
@@ -708,7 +801,7 @@ public enum BagMLClassifier {
         )
     }
 
-    /// Infers e-bike brand from OCR brand logos first, then confident few-shot visual matches.
+    /// Infers e-bike brand from OCR brand logos first, then confident few-shot visual matches on image features.
     public static func predictBikeBrand(
         target: BagMLFeatureRecord,
         labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)],
@@ -717,21 +810,40 @@ public enum BagMLClassifier {
         if let ocrBrand = matchOCRBikeBrand(tokens: target.ocrTokens) {
             return ocrBrand
         }
-        let usable = labeledBikeBrands.filter {
-            $0.record.specimenID != excludeSpecimenID &&
-            !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !$0.record.featureVector.isEmpty
+        guard !target.featureVector.isEmpty else { return nil }
+        let usable = labeledBikeBrands.compactMap { item -> (label: String, record: BagMLFeatureRecord)? in
+            if let excludeSpecimenID, item.record.specimenID == excludeSpecimenID {
+                return nil
+            }
+            let trimmed = item.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !item.record.featureVector.isEmpty else {
+                return nil
+            }
+            return (trimmed, item.record)
         }
         guard usable.count >= 2 else { return nil }
-        let pred = predict(
-            target: target,
-            trainingSet: usable,
-            excludeSpecimenID: excludeSpecimenID
-        )
-        guard let top = pred.topCandidates.first, top.confidence >= 0.72 else {
+
+        let samples = usable.map { ($0.label, $0.record.featureVector, [Float]()) }
+        let dist = scoreVisualDistribution(targetPrimary: target.featureVector, trainingSamples: samples)
+        guard !dist.scoresByClass.isEmpty else { return nil }
+
+        let singleClassVisualScale = (dist.distinctClasses == 1)
+            ? min(max((dist.maxSimilarity - 0.15) / 0.65, 0.20), 0.90)
+            : 1.0
+
+        let scored: [(label: String, confidence: Double)] = dist.scoresByClass.map { label, score in
+            let scaled = score * singleClassVisualScale
+            let clamped = min(max(scaled, 0.0), 1.0)
+            return (label: label, confidence: clamped)
+        }
+        let ranked = scored.sorted { lhs, rhs in
+            lhs.confidence == rhs.confidence ? lhs.label < rhs.label : lhs.confidence > rhs.confidence
+        }
+
+        guard let top = ranked.first, top.confidence >= 0.72 else {
             return nil
         }
-        let runnerUp = pred.topCandidates.dropFirst().first?.confidence ?? 0.0
+        let runnerUp = ranked.dropFirst().first?.confidence ?? 0.0
         guard top.confidence - runnerUp >= 0.15 else {
             return nil
         }

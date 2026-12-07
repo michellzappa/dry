@@ -55,7 +55,7 @@ The public site runs on `https://dry.michellzappa.com`:
 | Route | Purpose |
 |---|---|
 | `/` | Typological grid reading live `/api/specimens.json` with filter controls (neighborhood, bike brand, bag origin, color, integrity, camera profile) and sort |
-| `/map` | Interactive Amsterdam neighborhood map shaded from live sighting counts with coarsened point markers |
+| `/map` | Interactive central Amsterdam street-and-canal map with live sighting markers, district filters, and optional neighborhood outlines |
 | `/specimen/[id]` | Worker-rendered plate view with high-res image, full taxonomy metadata table, camera specs, and previous/next navigation |
 | `/about` | Project colophon, methodology note, and live aggregate counts computed from `/api/specimens.json` |
 

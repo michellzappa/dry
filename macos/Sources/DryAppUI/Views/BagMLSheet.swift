@@ -25,7 +25,7 @@ private struct BagMLZoomSelection: Identifiable, Equatable {
     let id: UUID
 }
 
-private enum BagMLZoomMode: String, CaseIterable, Sendable {
+enum BagMLZoomMode: String, CaseIterable, Sendable {
     case saddleCrop
     case fullPhoto
 
@@ -33,6 +33,63 @@ private enum BagMLZoomMode: String, CaseIterable, Sendable {
         switch self {
         case .saddleCrop: return "Saddle Crop"
         case .fullPhoto: return "Full Photo"
+        }
+    }
+}
+
+/// Reusable menu item helpers shared by Catalog quick-correct menus and Zoom quick-tag controls.
+@MainActor
+enum CentaurTaxonomyMenus {
+    static let quickOriginIDs: Set<String> = ["unbranded", "other"]
+
+    static func prioritizedOrigins(from options: [TaxonomyOption]) -> (
+        quick: [TaxonomyOption],
+        remaining: [TaxonomyOption]
+    ) {
+        let quick = options.filter { quickOriginIDs.contains($0.id.lowercased()) }
+        let remaining = options.filter { !quickOriginIDs.contains($0.id.lowercased()) }
+        return (quick, remaining)
+    }
+
+    @ViewBuilder
+    static func originMenuItems(
+        options: [TaxonomyOption],
+        onSelect: @escaping (String?) -> Void
+    ) -> some View {
+        let grouped = prioritizedOrigins(from: options)
+        ForEach(grouped.quick) { option in
+            Button(option.label) {
+                onSelect(option.id)
+            }
+        }
+        if !grouped.quick.isEmpty && !grouped.remaining.isEmpty {
+            Divider()
+        }
+        ForEach(grouped.remaining) { option in
+            Button(option.label) {
+                onSelect(option.id)
+            }
+        }
+        Divider()
+        Button("Clear Bag Origin") {
+            onSelect(nil)
+        }
+    }
+
+    @ViewBuilder
+    static func taxonomyMenuItems(
+        options: [TaxonomyOption],
+        clearTitle: String,
+        onSelect: @escaping (String?) -> Void
+    ) -> some View {
+        ForEach(options) { option in
+            Button(option.label) {
+                onSelect(option.id)
+            }
+        }
+        Divider()
+        Button(clearTitle) {
+            onSelect(nil)
         }
     }
 }
@@ -46,6 +103,7 @@ public struct BagMLSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var reviewFilter: BagMLReviewFilter = .topGuesses
+    @State private var selectedBrandFilter: String = ""
     @State private var zoomedSelection: BagMLZoomSelection?
     @State private var isExportingDataset: Bool = false
     @State private var exportMessage: String?
@@ -68,6 +126,20 @@ public struct BagMLSheet: View {
         )
     }
 
+    private var colorOptions: [TaxonomyOption] {
+        service.taxonomy.mergedOptions(
+            base: service.taxonomy.bagColor,
+            customValues: service.customValues(for: \.bagColor)
+        )
+    }
+
+    private var bikeBrandOptions: [TaxonomyOption] {
+        service.taxonomy.mergedOptions(
+            base: service.taxonomy.bikeBrand,
+            customValues: service.customValues(for: \.bikeBrand)
+        )
+    }
+
     private var nonMissingSpecimens: [Specimen] {
         specimens.filter { !($0.heroCapture?.missingFromPhotos ?? true) }
     }
@@ -78,10 +150,25 @@ public struct BagMLSheet: View {
         }
     }
 
+    private var availableFilterBrands: [String] {
+        var ids = Set(service.bagMLEvaluation.countsByBrand.keys)
+        for prediction in service.bagMLPredictions.values {
+            if let top = prediction.topCandidates.first?.label {
+                ids.insert(top)
+            }
+        }
+        return ids.sorted { lhs, rhs in
+            let lLabel = service.taxonomy.label(for: lhs, in: service.taxonomy.bagOrigin) ?? lhs
+            let rLabel = service.taxonomy.label(for: rhs, in: service.taxonomy.bagOrigin) ?? rhs
+            return lLabel.localizedCaseInsensitiveCompare(rLabel) == .orderedAscending
+        }
+    }
+
     private var filteredRows: [Specimen] {
+        let baseRows: [Specimen]
         switch reviewFilter {
         case .topGuesses:
-            return untaggedSpecimens
+            baseRows = untaggedSpecimens
                 .filter { !(service.bagMLPredictions[$0.id]?.topCandidates.isEmpty ?? true) }
                 .sorted { lhs, rhs in
                     let lc = service.bagMLPredictions[lhs.id]?.topCandidates.first?.confidence ?? 0
@@ -89,18 +176,18 @@ public struct BagMLSheet: View {
                     return lc == rc ? lhs.capturedAt > rhs.capturedAt : lc > rc
                 }
         case .needsLabel:
-            return untaggedSpecimens.sorted { lhs, rhs in
+            baseRows = untaggedSpecimens.sorted { lhs, rhs in
                 let lc = service.bagMLPredictions[lhs.id]?.topCandidates.first?.confidence ?? -1
                 let rc = service.bagMLPredictions[rhs.id]?.topCandidates.first?.confidence ?? -1
                 return lc == rc ? lhs.capturedAt < rhs.capturedAt : lc < rc
             }
         case .ocrHits:
-            return untaggedSpecimens
+            baseRows = untaggedSpecimens
                 .filter { !(service.bagMLPredictions[$0.id]?.matchedOCRTokens.isEmpty ?? true) }
                 .sorted { $0.capturedAt > $1.capturedAt }
         case .autoAccepted:
             // Lowest confidence first: the ones most worth a look.
-            return nonMissingSpecimens
+            baseRows = nonMissingSpecimens
                 .filter { service.autoAcceptedBagOriginIDs.contains($0.id) }
                 .sorted { lhs, rhs in
                     let lc = service.bagMLPredictions[lhs.id]?.topCandidates.first?.confidence ?? 0
@@ -109,6 +196,13 @@ public struct BagMLSheet: View {
                 }
         case .duplicates:
             return []
+        }
+
+        guard !selectedBrandFilter.isEmpty else { return baseRows }
+        return baseRows.filter { specimen in
+            let originMatches = specimen.bagOrigin == selectedBrandFilter
+            let guessMatches = service.bagMLPredictions[specimen.id]?.topCandidates.first?.label == selectedBrandFilter
+            return originMatches || guessMatches
         }
     }
 
@@ -185,6 +279,7 @@ public struct BagMLSheet: View {
                             BagMLReviewRow(
                                 specimen: specimen,
                                 prediction: service.bagMLPredictions[specimen.id],
+                                isLiveOnSiteML: service.effectiveTags(for: specimen).bagOriginSource == .model,
                                 taxonomy: service.taxonomy,
                                 brandOptions: brandOptions,
                                 imageLoader: service.imageLoader,
@@ -225,6 +320,9 @@ public struct BagMLSheet: View {
                 specimens: specimens,
                 queue: filteredRows,
                 brandOptions: brandOptions,
+                colorOptions: colorOptions,
+                bikeBrandOptions: bikeBrandOptions,
+                advanceOnOriginEdit: true,
                 initialSpecimenID: selection.id,
                 onClose: {
                     zoomedSelection = nil
@@ -340,14 +438,38 @@ public struct BagMLSheet: View {
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    if !selectedBrandFilter.isEmpty {
+                        Button("All Brands") {
+                            selectedBrandFilter = ""
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.16), in: Capsule())
+                        .fixedSize()
+                    }
                     ForEach(counts, id: \.key) { item in
                         let label = service.taxonomy.label(for: item.key, in: service.taxonomy.bagOrigin) ?? item.key
-                        Text(verbatim: "\(label): \(item.value)")
-                            .font(.caption.monospacedDigit())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary, in: Capsule())
-                            .fixedSize()
+                        let isSelected = selectedBrandFilter == item.key
+                        Button {
+                            selectedBrandFilter = isSelected ? "" : item.key
+                        } label: {
+                            Text(verbatim: "\(label): \(item.value)")
+                                .font(.caption.monospacedDigit())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(
+                                    isSelected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.16),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
                     }
                 }
                 .padding(.horizontal, 14)
@@ -357,7 +479,7 @@ public struct BagMLSheet: View {
     }
 
     private var controlsBar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Picker(selection: $reviewFilter) {
                 ForEach(BagMLReviewFilter.allCases, id: \.self) { filter in
                     if filter == .duplicates {
@@ -372,6 +494,19 @@ public struct BagMLSheet: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+
+            if reviewFilter != .duplicates && !availableFilterBrands.isEmpty {
+                Picker(selection: $selectedBrandFilter) {
+                    Text("All Brands").tag("")
+                    ForEach(availableFilterBrands, id: \.self) { brand in
+                        Text(verbatim: service.taxonomy.label(for: brand, in: service.taxonomy.bagOrigin) ?? brand).tag(brand)
+                    }
+                } label: {
+                    EmptyView()
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
 
             Spacer()
 
@@ -476,6 +611,7 @@ public struct BagMLSheet: View {
 private struct BagMLReviewRow: View {
     let specimen: Specimen
     let prediction: BagMLPrediction?
+    let isLiveOnSiteML: Bool
     let taxonomy: TaxonomyCatalog
     let brandOptions: [TaxonomyOption]
     let imageLoader: PhotoImageLoader
@@ -521,6 +657,15 @@ private struct BagMLReviewRow: View {
                     Text(verbatim: specimen.displayNeighborhood)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if isLiveOnSiteML {
+                        Text("On Site")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.blue)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(.blue.opacity(0.12), in: Capsule())
+                            .fixedSize()
+                    }
                 }
 
                 if let prediction, let top = prediction.topCandidates.first {
@@ -566,9 +711,9 @@ private struct BagMLReviewRow: View {
             }
 
             Menu("Teach Brand") {
-                ForEach(brandOptions) { option in
-                    Button(option.label) {
-                        onConfirm(option.id)
+                CentaurTaxonomyMenus.originMenuItems(options: brandOptions) { selected in
+                    if let selected {
+                        onConfirm(selected)
                     }
                 }
             }
@@ -696,11 +841,14 @@ private struct BagMLDuplicateRow: View {
     }
 }
 
-private struct BagMLZoomSheet: View {
+struct BagMLZoomSheet: View {
     @Bindable var service: PhotoIngestionService
     let specimens: [Specimen]
     let queue: [Specimen]
     let brandOptions: [TaxonomyOption]
+    let colorOptions: [TaxonomyOption]
+    let bikeBrandOptions: [TaxonomyOption]
+    let advanceOnOriginEdit: Bool
     let onClose: () -> Void
     let onOpenInTriage: (Specimen) -> Void
 
@@ -719,6 +867,9 @@ private struct BagMLZoomSheet: View {
         specimens: [Specimen],
         queue: [Specimen],
         brandOptions: [TaxonomyOption],
+        colorOptions: [TaxonomyOption] = [],
+        bikeBrandOptions: [TaxonomyOption] = [],
+        advanceOnOriginEdit: Bool = true,
         initialSpecimenID: UUID,
         onClose: @escaping () -> Void,
         onOpenInTriage: @escaping (Specimen) -> Void
@@ -727,6 +878,9 @@ private struct BagMLZoomSheet: View {
         self.specimens = specimens
         self.queue = queue
         self.brandOptions = brandOptions
+        self.colorOptions = colorOptions
+        self.bikeBrandOptions = bikeBrandOptions
+        self.advanceOnOriginEdit = advanceOnOriginEdit
         self.onClose = onClose
         self.onOpenInTriage = onOpenInTriage
         _currentSpecimenID = State(initialValue: initialSpecimenID)
@@ -975,93 +1129,153 @@ private struct BagMLZoomSheet: View {
 
     private func bottomBar(for specimen: Specimen) -> some View {
         let prediction = service.bagMLPredictions[specimen.id]
+        let tags = service.effectiveTags(for: specimen)
         let idx = queueIndex
         let prevID: UUID? = idx.flatMap { $0 > 0 ? queue[$0 - 1].id : nil }
         let nextID: UUID? = idx.flatMap { $0 + 1 < queue.count ? queue[$0 + 1].id : nil }
 
-        return HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Button {
-                    if let prevID {
-                        currentSpecimenID = prevID
-                    }
-                } label: {
-                    Label("Prev", systemImage: "chevron.left")
-                }
-                .disabled(prevID == nil)
-                .keyboardShortcut(.leftArrow, modifiers: [])
-                .controlSize(.small)
-                .fixedSize()
+        let originLabel = service.taxonomy.label(for: tags.bagOrigin, in: service.taxonomy.bagOrigin)
+            ?? tags.bagOrigin
+            ?? "Unset"
+        let colorLabel = service.taxonomy.label(for: tags.bagColor, in: service.taxonomy.bagColor)
+            ?? tags.bagColor
+            ?? "Unset"
+        let bikeLabel = service.taxonomy.label(for: tags.bikeBrand, in: service.taxonomy.bikeBrand)
+            ?? tags.bikeBrand
+            ?? "Unset"
 
-                if let idx {
-                    Text(verbatim: "\(idx + 1)/\(queue.count)")
-                        .font(.caption.monospacedDigit())
+        return VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Button {
+                        if let prevID {
+                            currentSpecimenID = prevID
+                        }
+                    } label: {
+                        Label("Prev", systemImage: "chevron.left")
+                    }
+                    .disabled(prevID == nil)
+                    .keyboardShortcut(.leftArrow, modifiers: [])
+                    .controlSize(.small)
+                    .fixedSize()
+
+                    if let idx {
+                        Text(verbatim: "\(idx + 1)/\(queue.count)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+
+                    Button {
+                        if let nextID {
+                            currentSpecimenID = nextID
+                        }
+                    } label: {
+                        Label("Next", systemImage: "chevron.right")
+                    }
+                    .disabled(nextID == nil)
+                    .keyboardShortcut(.rightArrow, modifiers: [])
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                Divider()
+                    .frame(height: 18)
+
+                if let prediction, let top = prediction.topCandidates.first {
+                    let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
+                    let pct = Int((top.confidence * 100.0).rounded())
+                    Text(verbatim: "Guess: \(topLabel) (\(pct)% · \(top.source.displayLabel))")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    if !prediction.matchedOCRTokens.isEmpty {
+                        Text(verbatim: "OCR: \(prediction.matchedOCRTokens.joined(separator: ", "))")
+                            .font(.caption2.monospaced())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                } else {
+                    Text("No visual or OCR match yet")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if specimen.status == .archived {
+                    Text("Excluded")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(.orange.opacity(0.14), in: Capsule())
                         .fixedSize()
                 }
+            }
 
-                Button {
-                    if let nextID {
-                        currentSpecimenID = nextID
+            HStack(spacing: 8) {
+                Menu(tags.bagOriginSource == .model ? "Origin: \(originLabel) (ML)" : "Origin: \(originLabel)") {
+                    CentaurTaxonomyMenus.originMenuItems(options: brandOptions) { selected in
+                        updateBagOrigin(selected, for: specimen)
                     }
-                } label: {
-                    Label("Next", systemImage: "chevron.right")
                 }
-                .disabled(nextID == nil)
-                .keyboardShortcut(.rightArrow, modifiers: [])
+                .controlSize(.small)
+                .fixedSize()
+
+                Menu(tags.bagColorSource == .model ? "Color: \(colorLabel) (ML)" : "Color: \(colorLabel)") {
+                    CentaurTaxonomyMenus.taxonomyMenuItems(options: colorOptions, clearTitle: "Clear Bag Color") { selected in
+                        service.setBagColor(selected, for: [specimen])
+                    }
+                }
+                .controlSize(.small)
+                .fixedSize()
+
+                Menu(tags.bikeBrandSource == .model ? "Brand: \(bikeLabel) (ML)" : "Brand: \(bikeLabel)") {
+                    CentaurTaxonomyMenus.taxonomyMenuItems(options: bikeBrandOptions, clearTitle: "Clear Bike Brand") { selected in
+                        service.setBikeBrand(selected, for: [specimen])
+                    }
+                }
+                .controlSize(.small)
+                .fixedSize()
+
+                Spacer()
+
+                if let top = prediction?.topCandidates.first,
+                   specimen.bagOrigin == nil || service.autoAcceptedBagOriginIDs.contains(specimen.id) {
+                    let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
+                    Button("Confirm \(topLabel)") {
+                        updateBagOrigin(top.label, for: specimen)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                if tags.hasAnyModelTag {
+                    Button("Confirm ML") {
+                        service.confirmModelTags(for: [specimen])
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
+                }
+
+                Button(specimen.status == .archived ? "Restore" : "Exclude") {
+                    if specimen.status == .archived {
+                        service.setStatus(.inbox, for: [specimen])
+                    } else {
+                        excludeAndAdvance(specimen)
+                    }
+                }
+                .controlSize(.small)
+                .fixedSize()
+
+                Button("Triage") {
+                    onOpenInTriage(specimen)
+                }
                 .controlSize(.small)
                 .fixedSize()
             }
-
-            Divider()
-                .frame(height: 18)
-
-            if let prediction, let top = prediction.topCandidates.first {
-                let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
-                let pct = Int((top.confidence * 100.0).rounded())
-                Text(verbatim: "Top guess: \(topLabel) (\(pct)% · \(top.source.displayLabel))")
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                if !prediction.matchedOCRTokens.isEmpty {
-                    Text(verbatim: "OCR: \(prediction.matchedOCRTokens.joined(separator: ", "))")
-                        .font(.caption2.monospaced())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                }
-            } else {
-                Text("No visual or OCR match yet")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            if let top = prediction?.topCandidates.first {
-                let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
-                Button("Confirm \(topLabel)") {
-                    applyBrand(top.label, to: specimen)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .fixedSize()
-            }
-
-            Menu("Teach Brand") {
-                ForEach(brandOptions) { option in
-                    Button(option.label) {
-                        applyBrand(option.id, to: specimen)
-                    }
-                }
-            }
-            .controlSize(.small)
-            .fixedSize()
-
-            Button("Triage") {
-                onOpenInTriage(specimen)
-            }
-            .controlSize(.small)
-            .fixedSize()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -1077,22 +1291,34 @@ private struct BagMLZoomSheet: View {
         }
     }
 
-    private func applyBrand(_ label: String, to specimen: Specimen) {
-        let nextID: UUID?
+    private func neighborID(around specimen: Specimen) -> UUID? {
         if let idx = queue.firstIndex(where: { $0.id == specimen.id }) {
             if idx + 1 < queue.count {
-                nextID = queue[idx + 1].id
+                return queue[idx + 1].id
             } else if idx > 0 {
-                nextID = queue[idx - 1].id
+                return queue[idx - 1].id
             } else {
-                nextID = nil
+                return nil
             }
-        } else {
-            nextID = queue.first(where: { $0.id != specimen.id })?.id
         }
+        return queue.first(where: { $0.id != specimen.id })?.id
+    }
 
-        service.acceptBagMLOrigin(label, for: specimen)
+    private func updateBagOrigin(_ label: String?, for specimen: Specimen) {
+        let nextID = advanceOnOriginEdit ? neighborID(around: specimen) : nil
+        service.setBagOrigin(label, for: [specimen])
+        if advanceOnOriginEdit {
+            if let nextID {
+                currentSpecimenID = nextID
+            } else {
+                onClose()
+            }
+        }
+    }
 
+    private func excludeAndAdvance(_ specimen: Specimen) {
+        let nextID = neighborID(around: specimen)
+        service.setStatus(.archived, for: [specimen])
         if let nextID {
             currentSpecimenID = nextID
         } else {

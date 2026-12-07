@@ -4,22 +4,22 @@
 
 The macOS app has two primary workspace modes controlled by segmented picker or keyboard shortcuts, plus a compact window toolbar.
 
-- **Triage (`⌘1`)**: Single-Specimen editing workspace defaulting to `Live` (all non-excluded bikes) with tabs for `Auto`, `Refined`, `Excluded`, and `All`.
-- **Catalog (`⌘2`)**: Uniform cropped grid and Amsterdam MapKit view for browsing and filtering all Specimens.
-- **Toolbar**: Live sync badge, `Bikes` counter (`status != .archived`), `Bag ML` trainer (`⌘L`, with `Duplicates` review tab), Manual Sync button (`⇧⌘R`), Export button (`⌘E`), and Settings (`⌘,`).
+- **Catalog (`⌘2`, default)**: Uniform cropped grid, Centaur correction bar, and Amsterdam MapKit view for filtering and fixing effective tags (human plus on-device ML).
+- **Triage (`⌘1`)**: Single-Specimen editing workspace defaulting to `Live` (all non-excluded bikes) with tabs for `Auto`, `Refined`, `Excluded`, and `All`, or scoped to an active Catalog filter queue.
+- **Toolbar**: Live sync badge, `Bikes` counter (`status != .archived`), `Bag ML` trainer (`⌘L`, with brand filter, `On Site` badges, and `Duplicates` review tab), Manual Sync button (`⇧⌘R`), Export button (`⌘E`), and Settings (`⌘,`).
 
 ## Triage layout
 
-1. **Top metadata strip**: Specimen index (`14 / 38`), local capture timestamp, `Wijk · Buurt` pill (with missing-GPS or `outsideAmsterdam` indicator), Camera Profile pill (`15 Pro 5x` or `Air 2x`), and live effective cropped pixel dimensions with an amber warning badge when below the resolution floor.
+1. **Top metadata strip**: Specimen index (`14 / 38`), optional active `Filtered` queue pill (click `x` or switch status tabs to exit scope), local capture timestamp, `Wijk · Buurt` pill (with missing-GPS or `outsideAmsterdam` indicator), Camera Profile pill (`15 Pro 5x` or `Air 2x`), and live effective cropped pixel dimensions with an amber warning badge when below the resolution floor.
 2. **Center Framing canvas**: Displays the oriented Hero Capture inside an aspect-locked crop frame (default `4:5`, switchable to `1:1` or `3:4`). Supports corner drag, pan, straighten rotation (`-15` to `+15` degrees), and toggleable overlay guides:
    - Saddle silhouette ghost guide centered at consistent vertical proportion so wide/digital shots and tight telephoto shots align on the same visual horizon.
    - Rule-of-thirds grid.
    - No guide.
 3. **Bottom Capture filmstrip**: Lists all Captures in the active Specimen ordered by `creationDate`. Shows `1` to `9` shortcut badges, Hero Capture ring, Camera Profile badge, missing-from-Photos indicator, and a Split button to detach a Capture into a new Specimen.
 4. **Right compact inspector**:
-   - `status` pill (`inbox`, `curated`, `archived`).
+   - `status` pill (`Auto`, `Refined`, `Excluded`).
    - Neighborhood override field (shows resolved `Buurt` by default; editable override sets `geoStatus = manualOverride`).
-   - Taxonomy comboboxes with keyboard autocomplete backed by [spec/taxonomy.json](../spec/taxonomy.json): `bikeBrand`, `bagOrigin`, `bagType`, `bagColor`, `integrity`. Users can accept an existing value or type a custom local value.
+   - Taxonomy comboboxes with keyboard autocomplete backed by [spec/taxonomy.json](../spec/taxonomy.json): `bikeBrand`, `bagOrigin`, `bagType`, `bagColor`, `integrity`. Users can accept an existing value, confirm live model guesses (`Live on site` / `Live ML ... Confirm`), or type a custom local value.
    - Short `notes` field.
    - Optional AI suggestion strip showing model status and one-click accept/dismiss controls when a `Suggestion` exists.
 
@@ -41,7 +41,9 @@ All triage shortcuts are non-conflicting with standard macOS system shortcuts. N
 | `⌫` | Exclude and advance | Moves Specimen out of live archive (`⌘⌫` in text fields) |
 | `J` / `→` | Next Specimen | Moves forward in active queue |
 | `K` / `←` | Previous Specimen | Moves backward in active queue |
-| `⌘Z` / `⇧⌘Z` | Undo / Redo | Covers Framing, Hero Capture pick, and status transitions |
+| `⌘Z` / `⇧⌘Z` | Undo / Redo | Covers Framing, Hero Capture pick, status transitions, and multi-specimen Catalog edits |
+| `Space` (Catalog) | Zoom & Quick Tag | Opens zoomed crop/full view with Origin, Color, Bike Brand, `Confirm ML`, and `Exclude` |
+| `⌘A` / `Esc` (Catalog) | Select all / Clear selection | Applies to visible filtered grid tiles |
 | `⌘S` | Save and refresh backup | Flushes SwiftData and `dry-library-backup.json` |
 | `⌘E` | Open Export sheet | Web Bundle or Print Pack |
 
@@ -78,10 +80,14 @@ Check the print resolution floor (`1600px` long edge by default) against effecti
 
 ## Catalog mode
 
-- **View switch**: Toggle between uniform cropped thumbnail grid and interactive Amsterdam MapKit view using the same active filter set.
-- **Filters**: `status`, `stadsdeel` / `wijk` / `buurt`, `bikeBrand`, `bagOrigin`, `bagType`, `bagColor`, `integrity`, `cameraProfile`, `missingFromPhotos`, and `belowResolutionFloor`.
-- **Sort**: `capturedAt` newest or oldest first, `slug`, or `neighborhood`.
-- **Navigation**: Double-clicking a tile or pressing `↩` on a selected Catalog item opens that Specimen in Triage (`⌘1`).
+- **Centaur defaults**: Defaults to `Live` (`status != .archived`) and resolves tags through `WebPlateBuilder.resolveEffectiveTags` so dropdowns, counts, and searches match `dry.michellzappa.com` 1:1 across human labels and model guesses.
+- **View switch**: Toggle between uniform cropped thumbnail grid and interactive Amsterdam MapKit view using the same active filter set. Tiles show visual provenance (blue-tinted ML origin pills with confidence percentages, swatch dots on bag colors, subtle ML brand pills, and OCR indicator).
+- **Filters**: `status` (`Live`, `Auto`, `Refined`, `Excluded`, `All`), `Tag Source` (`All Sources`, `Model Guesses`, `Hand-Verified`), `neighborhood`, `bagOrigin` (including `Unassigned Origin`), `bagColor` (including `Unassigned Color`), `bikeBrand` (including `Unassigned Brand`), `integrity`, `cameraProfile`, `missingFromPhotos`, `belowResolutionFloor`, `hasML`, and text search over tags, OCR tokens, and places.
+- **In-place Centaur correction**:
+  - Multi-select tiles (`Click`, `⌘`-click, `⇧`-click, `⌘A`) to apply changes in one undoable batch.
+  - Docked bottom bar and tile right-click menu change `Origin` (with `Unbranded` and `Other` pinned at top), `Color`, `Brand`, `Status` / `Exclude` (`⌫`), open Zoom (`Space`), or `Confirm ML` (converting visible or selected model guesses into hand-verified training labels, undoable via `⌘Z`).
+  - Correcting or confirming `Bag Origin`, `Bag Color`, or `Bike Brand` in Catalog, Zoom, Bag ML, or Triage immediately retrains the local on-device model across all three attributes so similar unseen sightings update right away.
+  - `Edit Filtered (N)` (or double-clicking a tile / pressing `↩`) opens Triage (`⌘1`) scoped strictly to the active Catalog filter queue.
 
 ## Bag ML auto-accept
 

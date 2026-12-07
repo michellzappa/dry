@@ -25,8 +25,10 @@ public struct CuratorRootView: View {
     private var allSpecimens: [Specimen]
 
     @State private var service: PhotoIngestionService?
-    @State private var workspaceMode: WorkspaceMode = .triage
+    @State private var workspaceMode: WorkspaceMode = .catalog
     @State private var selectedSpecimenID: UUID?
+    @State private var triageScopedIDs: [UUID]?
+    @State private var triageScopeLabel: String?
     @State private var showSettings: Bool = false
     @State private var showExportSheet: Bool = false
     @State private var showBagMLSheet: Bool = false
@@ -69,6 +71,12 @@ public struct CuratorRootView: View {
                             service: service,
                             specimens: allSpecimens,
                             selectedSpecimenID: $selectedSpecimenID,
+                            scopedSpecimenIDs: triageScopedIDs,
+                            scopeLabel: triageScopeLabel,
+                            onClearScope: {
+                                triageScopedIDs = nil
+                                triageScopeLabel = nil
+                            },
                             onOpenBagML: {
                                 showBagMLSheet = true
                             }
@@ -77,8 +85,10 @@ public struct CuratorRootView: View {
                         CatalogView(
                             service: service,
                             specimens: allSpecimens,
-                            onOpenInTriage: { specimen in
+                            onOpenInTriage: { specimen, scopedIDs, scopeLabel in
                                 selectedSpecimenID = specimen.id
+                                triageScopedIDs = scopedIDs
+                                triageScopeLabel = scopeLabel
                                 workspaceMode = .triage
                             }
                         )
@@ -191,6 +201,8 @@ public struct CuratorRootView: View {
                 specimens: allSpecimens,
                 onOpenInTriage: { specimen in
                     selectedSpecimenID = specimen.id
+                    triageScopedIDs = nil
+                    triageScopeLabel = nil
                     workspaceMode = .triage
                 }
             )

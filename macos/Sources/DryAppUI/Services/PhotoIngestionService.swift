@@ -31,8 +31,21 @@ private struct IngestAssetSnapshot: Sendable {
     let rawPixelHeight: Int
 }
 
+/// Field mask selecting which model-inferred tags confirmModelTags promotes to hand-verified.
+public struct ConfirmMLFields: OptionSet, Sendable {
+    public let rawValue: Int
+
+    public init(rawValue: Int) {
+        self.rawValue = rawValue
+    }
+
+    public static let bagOrigin = ConfirmMLFields(rawValue: 1 << 0)
+    public static let bagColor = ConfirmMLFields(rawValue: 1 << 1)
+    public static let bikeBrand = ConfirmMLFields(rawValue: 1 << 2)
+    public static let all: ConfirmMLFields = [.bagOrigin, .bagColor, .bikeBrand]
+}
+
 private struct UndoSnapshot {
-    let description: String
     let specimenID: UUID
     let statusRaw: String
     let heroCaptureId: String?
@@ -50,6 +63,12 @@ private struct UndoSnapshot {
     let bagColor: String?
     let integrityRaw: String?
     let pendingSuggestionJSON: Data?
+    let wasAutoAcceptedBagOrigin: Bool
+}
+
+private struct UndoBatch {
+    let description: String
+    let snapshots: [UndoSnapshot]
 }
 
 /// Coordinates PhotoKit sync, clustering, GeoJSON lookup, Triage mutations, and backups.
@@ -154,6 +173,7 @@ public final class PhotoIngestionService {
     public var bagMLPredictions: [UUID: BagMLPrediction] = [:]
     public var bagMLColorPredictions: [UUID: BagMLColorPrediction] = [:]
     public var bagMLBikeBrandPredictions: [UUID: String] = [:]
+    public var bagMLOCRTokens: [UUID: [String]] = [:]
     public var bagMLEmbeddings2D: [UUID: (x: Double, y: Double)] = [:]
     public var duplicateSuspects: [BagMLDuplicatePair] = []
     public var bagMLEvaluation: BagMLEvaluationSummary = .empty
@@ -183,8 +203,8 @@ public final class PhotoIngestionService {
     /// The previous Bag Origin of every Specimen in the last auto-accept, for one-step undo.
     public private(set) var lastAutoAcceptBatch: [UUID: String?] = [:]
 
-    private var undoStack: [UndoSnapshot] = []
-    private var redoStack: [UndoSnapshot] = []
+    private var undoStack: [UndoBatch] = []
+    private var redoStack: [UndoBatch] = []
     private var observerBridge: PhotoLibraryChangeBridge?
     private var livePublishDebounceTask: Task<Void, Never>?
     private var bagMLScanTask: Task<Void, Never>?
@@ -629,20 +649,177 @@ public final class PhotoIngestionService {
         syncGeneration += 1
     }
 
+    public func effectiveTags(for specimen: Specimen) -> EffectiveSpecimenTags {
+        WebPlateBuilder.resolveEffectiveTags(
+            specimen: specimen,
+            prediction: bagMLPredictions[specimen.id],
+            colorPrediction: bagMLColorPredictions[specimen.id],
+            bikeBrandPrediction: bagMLBikeBrandPredictions[specimen.id],
+            ocrTokens: bagMLOCRTokens[specimen.id] ?? [],
+            isAutoAcceptedOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
+        )
+    }
+
     public func setStatus(_ status: SpecimenStatus, for specimen: Specimen) {
-        guard specimen.status != status else { return }
-        recordUndo("Set Status \(status.displayLabel)", for: specimen)
-        specimen.status = status
-        if status == .curated {
-            if specimen.slug == nil {
-                specimen.slug = allocateNextSlug()
-            }
-            if specimen.curatedAt == nil {
-                specimen.curatedAt = Date()
+        setStatus(status, for: [specimen])
+    }
+
+    public func setStatus(_ status: SpecimenStatus, for specimens: [Specimen]) {
+        let targets = uniqueSpecimens(specimens).filter { $0.status != status }
+        guard !targets.isEmpty else { return }
+
+        recordUndo("Set Status \(status.displayLabel)", for: targets)
+        let now = Date()
+        var existingSlugs = (status == .curated) ? Set(fetchAllSpecimens().compactMap(\.slug)) : []
+        for specimen in targets {
+            specimen.status = status
+            if status == .curated {
+                if specimen.slug == nil {
+                    let allocated = SlugAllocator.nextSlug(existingSlugs: existingSlugs)
+                    existingSlugs.insert(allocated)
+                    specimen.slug = allocated
+                }
+                if specimen.curatedAt == nil {
+                    specimen.curatedAt = now
+                }
             }
         }
         persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
         syncGeneration += 1
+    }
+
+    public func setBagOrigin(_ value: String?, for specimens: [Specimen]) {
+        let normalized = normalizedOptional(value)
+        let targets = uniqueSpecimens(specimens).filter {
+            normalizedOptional($0.bagOrigin) != normalized || autoAcceptedBagOriginIDs.contains($0.id)
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(normalized == nil ? "Clear Bag Origin" : "Set Bag Origin", for: targets)
+        for specimen in targets {
+            specimen.bagOrigin = normalized
+            autoAcceptedBagOriginIDs.remove(specimen.id)
+        }
+        persistAndBackup()
+        syncGeneration += 1
+        guard enableBagML else { return }
+
+        recomputeBagMLPredictions()
+        if targets.count == 1, let single = targets.first {
+            Task { @MainActor [weak self] in
+                await self?.ensureBagMLPrediction(for: single)
+            }
+        }
+    }
+
+    public func setBagColor(_ value: String?, for specimens: [Specimen]) {
+        let normalized = normalizedOptional(value)
+        let targets = uniqueSpecimens(specimens).filter {
+            normalizedOptional($0.bagColor) != normalized
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(normalized == nil ? "Clear Bag Color" : "Set Bag Color", for: targets)
+        for specimen in targets {
+            specimen.bagColor = normalized
+        }
+        persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
+        syncGeneration += 1
+    }
+
+    public func setBikeBrand(_ value: String?, for specimens: [Specimen]) {
+        let normalized = normalizedOptional(value)
+        let targets = uniqueSpecimens(specimens).filter {
+            normalizedOptional($0.bikeBrand) != normalized
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(normalized == nil ? "Clear Bike Brand" : "Set Bike Brand", for: targets)
+        for specimen in targets {
+            specimen.bikeBrand = normalized
+        }
+        persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
+        syncGeneration += 1
+    }
+
+    @discardableResult
+    public func confirmModelTags(for specimens: [Specimen], fields: ConfirmMLFields = .all) -> Int {
+        var planned: [(
+            specimen: Specimen,
+            tags: EffectiveSpecimenTags,
+            confirmOrigin: Bool,
+            confirmColor: Bool,
+            confirmBrand: Bool
+        )] = []
+
+        for specimen in uniqueSpecimens(specimens) {
+            let tags = effectiveTags(for: specimen)
+            let confirmOrigin = fields.contains(.bagOrigin)
+                && tags.bagOriginSource == .model
+                && normalizedOptional(tags.bagOrigin) != nil
+            let confirmColor = fields.contains(.bagColor)
+                && tags.bagColorSource == .model
+                && normalizedOptional(tags.bagColor) != nil
+            let confirmBrand = fields.contains(.bikeBrand)
+                && tags.bikeBrandSource == .model
+                && normalizedOptional(tags.bikeBrand) != nil
+
+            if confirmOrigin || confirmColor || confirmBrand {
+                planned.append((specimen, tags, confirmOrigin, confirmColor, confirmBrand))
+            }
+        }
+
+        guard !planned.isEmpty else { return 0 }
+
+        recordUndo("Confirm ML Tags", for: planned.map(\.specimen))
+        for item in planned {
+            if item.confirmOrigin, let origin = normalizedOptional(item.tags.bagOrigin) {
+                item.specimen.bagOrigin = origin
+                autoAcceptedBagOriginIDs.remove(item.specimen.id)
+            }
+            if item.confirmColor, let color = normalizedOptional(item.tags.bagColor) {
+                item.specimen.bagColor = color
+            }
+            if item.confirmBrand, let brand = normalizedOptional(item.tags.bikeBrand) {
+                item.specimen.bikeBrand = brand
+            }
+        }
+
+        persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
+        syncGeneration += 1
+        return planned.count
+    }
+
+    private func normalizedOptional(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private func uniqueSpecimens(_ specimens: [Specimen]) -> [Specimen] {
+        var seen = Set<UUID>()
+        var result: [Specimen] = []
+        result.reserveCapacity(specimens.count)
+        for specimen in specimens {
+            if seen.insert(specimen.id).inserted {
+                result.append(specimen)
+            }
+        }
+        return result
     }
 
     public func setNeighborhoodOverride(_ value: String?, for specimen: Specimen) {
@@ -743,20 +920,40 @@ public final class PhotoIngestionService {
     }
 
     public func undo() {
-        guard let snapshot = undoStack.popLast(),
-              let specimen = fetchSpecimen(id: snapshot.specimenID) else { return }
-        redoStack.append(makeSnapshot(description: snapshot.description, from: specimen))
-        applySnapshot(snapshot, to: specimen)
+        guard let batch = undoStack.popLast() else { return }
+        var redoSnapshots: [UndoSnapshot] = []
+        redoSnapshots.reserveCapacity(batch.snapshots.count)
+        for snapshot in batch.snapshots {
+            guard let specimen = fetchSpecimen(id: snapshot.specimenID) else { continue }
+            redoSnapshots.append(makeSnapshot(from: specimen))
+            applySnapshot(snapshot, to: specimen)
+        }
+        if !redoSnapshots.isEmpty {
+            redoStack.append(UndoBatch(description: batch.description, snapshots: redoSnapshots))
+        }
         persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
         syncGeneration += 1
     }
 
     public func redo() {
-        guard let snapshot = redoStack.popLast(),
-              let specimen = fetchSpecimen(id: snapshot.specimenID) else { return }
-        undoStack.append(makeSnapshot(description: snapshot.description, from: specimen))
-        applySnapshot(snapshot, to: specimen)
+        guard let batch = redoStack.popLast() else { return }
+        var undoSnapshots: [UndoSnapshot] = []
+        undoSnapshots.reserveCapacity(batch.snapshots.count)
+        for snapshot in batch.snapshots {
+            guard let specimen = fetchSpecimen(id: snapshot.specimenID) else { continue }
+            undoSnapshots.append(makeSnapshot(from: specimen))
+            applySnapshot(snapshot, to: specimen)
+        }
+        if !undoSnapshots.isEmpty {
+            undoStack.append(UndoBatch(description: batch.description, snapshots: undoSnapshots))
+        }
         persistAndBackup()
+        if enableBagML {
+            recomputeBagMLPredictions()
+        }
         syncGeneration += 1
     }
 
@@ -1061,16 +1258,22 @@ public final class PhotoIngestionService {
     }
 
     private func recordUndo(_ description: String, for specimen: Specimen) {
-        undoStack.append(makeSnapshot(description: description, from: specimen))
+        recordUndo(description, for: [specimen])
+    }
+
+    private func recordUndo(_ description: String, for specimens: [Specimen]) {
+        let targets = uniqueSpecimens(specimens)
+        guard !targets.isEmpty else { return }
+        let snapshots = targets.map { makeSnapshot(from: $0) }
+        undoStack.append(UndoBatch(description: description, snapshots: snapshots))
         if undoStack.count > 50 {
             undoStack.removeFirst()
         }
         redoStack.removeAll()
     }
 
-    private func makeSnapshot(description: String, from specimen: Specimen) -> UndoSnapshot {
+    private func makeSnapshot(from specimen: Specimen) -> UndoSnapshot {
         UndoSnapshot(
-            description: description,
             specimenID: specimen.id,
             statusRaw: specimen.statusRaw,
             heroCaptureId: specimen.heroCaptureId,
@@ -1087,7 +1290,8 @@ public final class PhotoIngestionService {
             bagType: specimen.bagType,
             bagColor: specimen.bagColor,
             integrityRaw: specimen.integrityRaw,
-            pendingSuggestionJSON: specimen.pendingSuggestionJSON
+            pendingSuggestionJSON: specimen.pendingSuggestionJSON,
+            wasAutoAcceptedBagOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
         )
     }
 
@@ -1108,6 +1312,11 @@ public final class PhotoIngestionService {
         specimen.bagColor = snapshot.bagColor
         specimen.integrityRaw = snapshot.integrityRaw
         specimen.pendingSuggestionJSON = snapshot.pendingSuggestionJSON
+        if snapshot.wasAutoAcceptedBagOrigin {
+            autoAcceptedBagOriginIDs.insert(specimen.id)
+        } else {
+            autoAcceptedBagOriginIDs.remove(specimen.id)
+        }
     }
 
     // MARK: - Live Web Archive Publishing
@@ -1273,13 +1482,19 @@ public final class PhotoIngestionService {
         let cached = bagMLService.allCachedRecords()
 
         var labeled: [(label: String, record: BagMLFeatureRecord)] = []
+        var labeledBagColors: [(label: String, record: BagMLFeatureRecord)] = []
         var labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)] = []
         var customLabelsSet = Set<String>()
         for specimen in specimens {
-            if let brand = specimen.bikeBrand?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !brand.isEmpty,
-               let record = cached[specimen.id] {
-                labeledBikeBrands.append((brand, record))
+            if let record = cached[specimen.id] {
+                if let color = specimen.bagColor?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !color.isEmpty {
+                    labeledBagColors.append((color, record))
+                }
+                if let brand = specimen.bikeBrand?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !brand.isEmpty {
+                    labeledBikeBrands.append((brand, record))
+                }
             }
             guard let raw = specimen.bagOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !raw.isEmpty else {
@@ -1301,16 +1516,23 @@ public final class PhotoIngestionService {
         var nextPredictions: [UUID: BagMLPrediction] = [:]
         var nextColorPredictions: [UUID: BagMLColorPrediction] = [:]
         var nextBikeBrandPredictions: [UUID: String] = [:]
+        var nextOCRTokens: [UUID: [String]] = [:]
         nextPredictions.reserveCapacity(specimens.count)
+        nextOCRTokens.reserveCapacity(specimens.count)
         for specimen in specimens {
             guard let record = cached[specimen.id] else { continue }
+            nextOCRTokens[specimen.id] = record.ocrTokens
             nextPredictions[specimen.id] = BagMLClassifier.predict(
                 target: record,
                 trainingSet: labeled,
                 customLabels: customLabels,
                 excludeSpecimenID: specimen.id
             )
-            if let colorPred = BagMLClassifier.predictBagColor(from: record.colorHistogram) {
+            if let colorPred = BagMLClassifier.predictBagColor(
+                from: record.colorHistogram,
+                labeledBagColors: labeledBagColors,
+                excludeSpecimenID: specimen.id
+            ) {
                 nextColorPredictions[specimen.id] = colorPred
             }
             if let brandPred = BagMLClassifier.predictBikeBrand(
@@ -1324,6 +1546,7 @@ public final class PhotoIngestionService {
         bagMLPredictions = nextPredictions
         bagMLColorPredictions = nextColorPredictions
         bagMLBikeBrandPredictions = nextBikeBrandPredictions
+        bagMLOCRTokens = nextOCRTokens
         bagMLEmbeddings2D = BagMLClassifier.projectEmbeddings2D(records: Array(cached.values))
         bagMLCachedCount = cached.count
 
@@ -1499,9 +1722,7 @@ public final class PhotoIngestionService {
     }
 
     public func acceptBagMLOrigin(_ label: String, for specimen: Specimen) {
-        recordUndo("Accept ML Bag Origin", for: specimen)
-        specimen.bagOrigin = label
-        notifyBagOriginChanged(for: specimen)
+        setBagOrigin(label, for: [specimen])
     }
 
     /// Untagged, non-missing Specimens whose top guess passes the auto-accept threshold.
@@ -1555,19 +1776,11 @@ public final class PhotoIngestionService {
 
     /// Marks an auto-accepted label as checked by mz, so it becomes training data.
     public func confirmAutoAcceptedOrigin(for specimen: Specimen) {
-        guard autoAcceptedBagOriginIDs.contains(specimen.id) else { return }
-        autoAcceptedBagOriginIDs.remove(specimen.id)
-        recomputeBagMLPredictions()
+        confirmModelTags(for: [specimen], fields: .bagOrigin)
     }
 
     public func acceptBagMLBikeBrand(_ label: String, for specimen: Specimen) {
-        recordUndo("Accept ML Bike Brand", for: specimen)
-        specimen.bikeBrand = label
-        persistAndBackup()
-        if enableBagML {
-            recomputeBagMLPredictions()
-        }
-        syncGeneration += 1
+        setBikeBrand(label, for: [specimen])
     }
 
     public func scanAllForBagML() {

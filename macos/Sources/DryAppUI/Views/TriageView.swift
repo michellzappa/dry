@@ -36,22 +36,35 @@ public struct TriageView: View {
 
     @FocusState private var isTextInputFocused: Bool
 
+    public let scopedSpecimenIDs: [UUID]?
+    public let scopeLabel: String?
+    public let onClearScope: () -> Void
     public let onOpenBagML: () -> Void
 
     public init(
         service: PhotoIngestionService,
         specimens: [Specimen],
         selectedSpecimenID: Binding<UUID?>,
+        scopedSpecimenIDs: [UUID]? = nil,
+        scopeLabel: String? = nil,
+        onClearScope: @escaping () -> Void = {},
         onOpenBagML: @escaping () -> Void = {}
     ) {
         self.service = service
         self.specimens = specimens
         self._selectedSpecimenID = selectedSpecimenID
+        self.scopedSpecimenIDs = scopedSpecimenIDs
+        self.scopeLabel = scopeLabel
+        self.onClearScope = onClearScope
         self.onOpenBagML = onOpenBagML
     }
 
     private var queue: [Specimen] {
-        specimens.filter { specimen in
+        if let scopedSpecimenIDs {
+            let byID = Dictionary(specimens.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return scopedSpecimenIDs.compactMap { byID[$0] }
+        }
+        return specimens.filter { specimen in
             switch queueFilter {
             case .live: return specimen.status != .archived
             case .inbox: return specimen.status == .inbox
@@ -98,6 +111,12 @@ public struct TriageView: View {
             alignSelectionToQueue()
         }
         .onChange(of: queueFilter) { _, _ in
+            if scopedSpecimenIDs != nil {
+                onClearScope()
+            }
+            alignSelectionToQueue()
+        }
+        .onChange(of: scopedSpecimenIDs) { _, _ in
             alignSelectionToQueue()
         }
         .onChange(of: specimens.count) { _, _ in
@@ -132,6 +151,26 @@ public struct TriageView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+
+            if let scopedSpecimenIDs {
+                HStack(spacing: 4) {
+                    Text(verbatim: "Filtered: \(scopeLabel ?? "\(scopedSpecimenIDs.count) bikes")")
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    Button {
+                        onClearScope()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Exit Filtered Queue")
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color.accentColor.opacity(0.16), in: Capsule())
+                .fixedSize()
+            }
 
             if let specimen = activeSpecimen, let idx = activeIndex {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -314,6 +353,7 @@ public struct TriageView: View {
     private func inspectorSidebar(for specimen: Specimen) -> some View {
         let hasOverride = !(specimen.neighborhoodOverride?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         let mlPrediction = service.bagMLPredictions[specimen.id]
+        let effectiveTags = service.effectiveTags(for: specimen)
 
         return VStack(spacing: 0) {
             ScrollView {
@@ -400,7 +440,7 @@ public struct TriageView: View {
                             onCommit: { service.notifyBagOriginChanged(for: specimen) }
                         )
 
-                        bagMLStrip(for: specimen, prediction: mlPrediction)
+                        bagMLStrip(for: specimen, prediction: mlPrediction, effectiveTags: effectiveTags)
 
                         VStack(alignment: .leading, spacing: 4) {
                             TaxonomyFieldView(
@@ -414,14 +454,27 @@ public struct TriageView: View {
                                     set: { specimen.bagColor = $0 }
                                 ),
                                 isFocused: $isTextInputFocused,
-                                onCommit: { service.saveAndBackup() }
+                                onCommit: {
+                                    service.saveAndBackup()
+                                    service.recomputeBagMLPredictions()
+                                }
                             )
 
-                            if isBlank(specimen.bagColor), let colorGuess = service.bagMLColorPredictions[specimen.id] {
+                            if effectiveTags.bagColorSource == .model, let colorID = effectiveTags.bagColor {
+                                let label = service.taxonomy.label(for: colorID, in: service.taxonomy.bagColor) ?? colorID
+                                Button {
+                                    service.confirmModelTags(for: [specimen], fields: .bagColor)
+                                } label: {
+                                    Text(verbatim: "Live ML: \(label) · Confirm")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.blue)
+                                .controlSize(.mini)
+                            } else if isBlank(specimen.bagColor), let colorGuess = service.bagMLColorPredictions[specimen.id] {
                                 let label = service.taxonomy.label(for: colorGuess.colorID, in: service.taxonomy.bagColor) ?? colorGuess.colorID
                                 Button {
-                                    specimen.bagColor = colorGuess.colorID
-                                    service.saveAndBackup()
+                                    service.setBagColor(colorGuess.colorID, for: [specimen])
                                 } label: {
                                     Text(verbatim: "Auto color: \(label)")
                                         .font(.caption2)
@@ -463,7 +516,18 @@ public struct TriageView: View {
                                 }
                             )
 
-                            if isBlank(specimen.bikeBrand),
+                            if effectiveTags.bikeBrandSource == .model, let brandID = effectiveTags.bikeBrand {
+                                let label = service.taxonomy.label(for: brandID, in: service.taxonomy.bikeBrand) ?? brandID
+                                Button {
+                                    service.confirmModelTags(for: [specimen], fields: .bikeBrand)
+                                } label: {
+                                    Text(verbatim: "Live ML: \(label) · Confirm")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.blue)
+                                .controlSize(.mini)
+                            } else if isBlank(specimen.bikeBrand),
                                let brandGuess = service.bagMLBikeBrandPredictions[specimen.id] ?? mlPrediction?.predictedBikeBrand {
                                 let label = service.taxonomy.label(for: brandGuess, in: service.taxonomy.bikeBrand) ?? brandGuess
                                 Button {
@@ -570,8 +634,27 @@ public struct TriageView: View {
     }
 
     @ViewBuilder
-    private func bagMLStrip(for specimen: Specimen, prediction: BagMLPrediction?) -> some View {
+    private func bagMLStrip(
+        for specimen: Specimen,
+        prediction: BagMLPrediction?,
+        effectiveTags: EffectiveSpecimenTags
+    ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
+            if effectiveTags.bagOriginSource == .model, let origin = effectiveTags.bagOrigin {
+                let originLabel = service.taxonomy.label(for: origin, in: service.taxonomy.bagOrigin) ?? origin
+                HStack(spacing: 6) {
+                    Text(verbatim: "Live on site: \(originLabel)")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.blue)
+                    Spacer()
+                    Button("Confirm") {
+                        service.confirmModelTags(for: [specimen], fields: .bagOrigin)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2.weight(.semibold))
+                }
+            }
+
             if service.isPredictingSingleBagML && prediction == nil {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
