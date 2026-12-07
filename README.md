@@ -7,7 +7,7 @@ Dry is a typological archive of Amsterdam bicycle saddles covered in plastic bag
 | Surface | Role | Path |
 |---|---|---|
 | Shared contracts | Canonical taxonomy and export bundle schema | [spec/taxonomy.json](spec/taxonomy.json), [spec/bundle.schema.json](spec/bundle.schema.json) |
-| macOS curator | Reads live Apple Photos album, clusters bursts, resolves Amsterdam neighborhoods, frames, tags, and exports | `macos/` (Phase 0 spike) |
+| macOS curator | Reads live Apple Photos album, clusters bursts, resolves Amsterdam neighborhoods, frames, tags, and exports | `macos/` (Phase 1 v0 built) |
 | Public web archive | Static Next.js archive on Cloudflare Workers with media on Cloudflare R2 | `web/` (planned) |
 | Print Pack | Color-managed TIFF or JPEG plates, InDesign merge CSV, and preflight report | Exported by `macos/` (planned) |
 
@@ -30,4 +30,4 @@ Dry is a typological archive of Amsterdam bicycle saddles covered in plastic bag
 
 ## Status
 
-Specification, ADRs, shared contracts, and the Phase 0 PhotoKit reading spike in `macos/` are complete. See [docs/06-roadmap.md](docs/06-roadmap.md).
+Phase 1 macOS Curator v0 (SwiftData store, backup service, live sync, Triage UI, Catalog grid and map, and tests) is built in `macos/` pending Phase 0 EXIF calibration. See [docs/06-roadmap.md](docs/06-roadmap.md).

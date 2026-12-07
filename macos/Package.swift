@@ -28,6 +28,11 @@ let package = Package(
             name: "DryCoreTests",
             dependencies: ["DryCore"],
             path: "Tests/DryCoreTests"
+        ),
+        .testTarget(
+            name: "DryAppUITests",
+            dependencies: ["DryCore", "DryAppUI"],
+            path: "Tests/DryAppUITests"
         )
     ]
 )

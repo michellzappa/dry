@@ -325,7 +325,7 @@ private struct ClusterRow: View {
 
     private var geoBadgeColor: Color {
         switch cluster.geo?.status {
-        case .resolved:
+        case .resolved, .manualOverride:
             return .green
         case .outsideAmsterdam:
             return .secondary

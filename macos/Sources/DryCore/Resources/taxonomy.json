@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "bagOrigin": [
+    { "id": "albert-heijn", "label": "Albert Heijn" },
+    { "id": "jumbo", "label": "Jumbo" },
+    { "id": "dirk", "label": "Dirk" },
+    { "id": "lidl", "label": "Lidl" },
+    { "id": "aldi", "label": "Aldi" },
+    { "id": "ekoplaza", "label": "Ekoplaza" },
+    { "id": "hema", "label": "HEMA" },
+    { "id": "action", "label": "Action" },
+    { "id": "kruidvat", "label": "Kruidvat" },
+    { "id": "mailer", "label": "Mailer" },
+    { "id": "produce", "label": "Produce" },
+    { "id": "unbranded", "label": "Unbranded" },
+    { "id": "tote", "label": "Tote" },
+    { "id": "other", "label": "Other" }
+  ],
+  "bagType": [
+    { "id": "grocery", "label": "Grocery" },
+    { "id": "produce", "label": "Produce" },
+    { "id": "mailer", "label": "Mailer" },
+    { "id": "tote", "label": "Tote" },
+    { "id": "garbage", "label": "Garbage" },
+    { "id": "saddle-cover", "label": "Saddle Cover" },
+    { "id": "other", "label": "Other" }
+  ],
+  "bagColor": [
+    { "id": "blue", "label": "Blue" },
+    { "id": "yellow", "label": "Yellow" },
+    { "id": "white", "label": "White" },
+    { "id": "black", "label": "Black" },
+    { "id": "clear", "label": "Clear" },
+    { "id": "red", "label": "Red" },
+    { "id": "green", "label": "Green" },
+    { "id": "orange", "label": "Orange" },
+    { "id": "grey", "label": "Grey" },
+    { "id": "multicolor", "label": "Multicolor" },
+    { "id": "other", "label": "Other" }
+  ],
+  "bikeBrand": [
+    { "id": "vanmoof", "label": "VanMoof" },
+    { "id": "cowboy", "label": "Cowboy" },
+    { "id": "veloretti", "label": "Veloretti" },
+    { "id": "gazelle", "label": "Gazelle" },
+    { "id": "batavus", "label": "Batavus" },
+    { "id": "cortina", "label": "Cortina" },
+    { "id": "swapfiets", "label": "Swapfiets" },
+    { "id": "urban-arrow", "label": "Urban Arrow" },
+    { "id": "omafiets", "label": "Omafiets" },
+    { "id": "other", "label": "Other" },
+    { "id": "unknown", "label": "Unknown" }
+  ],
+  "integrity": [
+    { "id": "intact", "label": "Intact" },
+    { "id": "torn", "label": "Torn" },
+    { "id": "waterlogged", "label": "Waterlogged" },
+    { "id": "textile", "label": "Textile" }
+  ],
+  "cameraProfile": [
+    { "id": "iphone15Pro5x", "label": "iPhone 15 Pro (5x)" },
+    { "id": "iphoneAir2x", "label": "iPhone Air (2x Digital)" },
+    { "id": "other", "label": "Other" }
+  ],
+  "aspectRatios": [
+    { "id": "4:5", "label": "4:5", "widthRatio": 4, "heightRatio": 5 },
+    { "id": "1:1", "label": "1:1", "widthRatio": 1, "heightRatio": 1 },
+    { "id": "3:4", "label": "3:4", "widthRatio": 3, "heightRatio": 4 }
+  ]
+}

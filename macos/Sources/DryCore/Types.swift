@@ -31,6 +31,109 @@ public enum GeoStatus: String, Codable, Sendable {
     case resolved
     case outsideAmsterdam
     case missingCoordinates
+    case manualOverride
+}
+
+/// Curation workflow state for one Specimen.
+public enum SpecimenStatus: String, Codable, CaseIterable, Sendable {
+    case inbox
+    case curated
+    case archived
+
+    public var displayLabel: String {
+        switch self {
+        case .inbox: return "Inbox"
+        case .curated: return "Curated"
+        case .archived: return "Archived"
+        }
+    }
+}
+
+/// Physical condition of the saddle cover.
+public enum BagIntegrity: String, Codable, CaseIterable, Sendable {
+    case intact
+    case torn
+    case waterlogged
+    case textile
+
+    public var displayLabel: String {
+        switch self {
+        case .intact: return "Intact"
+        case .torn: return "Torn"
+        case .waterlogged: return "Waterlogged"
+        case .textile: return "Textile"
+        }
+    }
+}
+
+/// Public coordinate policy applied during Web Bundle export.
+public enum GPSPolicy: String, Codable, CaseIterable, Sendable {
+    case coarsen150m
+    case buurtCentroid
+    case exact
+    case omit
+
+    public var displayLabel: String {
+        switch self {
+        case .coarsen150m: return "Coarsen 150m"
+        case .buurtCentroid: return "Buurt Centroid"
+        case .exact: return "Exact"
+        case .omit: return "Omit"
+        }
+    }
+}
+
+/// Target pipeline for an ExportPreset.
+public enum ExportTarget: String, Codable, CaseIterable, Sendable {
+    case web
+    case print
+}
+
+/// Color profile for exported plates.
+public enum ExportColorSpace: String, Codable, CaseIterable, Sendable {
+    case srgb
+    case displayP3
+}
+
+/// File format for exported plates.
+public enum ExportImageFormat: String, Codable, CaseIterable, Sendable {
+    case jpeg
+    case tiff
+}
+
+/// Unconfirmed AI proposal stored separately from human-confirmed fields.
+public struct TriageSuggestion: Codable, Equatable, Sendable {
+    public let crop: NormalizedRect?
+    public let bikeBrand: String?
+    public let bagOrigin: String?
+    public let bagType: String?
+    public let bagColor: String?
+    public let integrity: BagIntegrity?
+    public let confidenceByField: [String: Double]
+    public let modelId: String
+    public let generatedAt: Date
+
+    public init(
+        crop: NormalizedRect? = nil,
+        bikeBrand: String? = nil,
+        bagOrigin: String? = nil,
+        bagType: String? = nil,
+        bagColor: String? = nil,
+        integrity: BagIntegrity? = nil,
+        confidenceByField: [String: Double] = [:],
+        modelId: String,
+        generatedAt: Date
+    ) {
+        self.crop = crop
+        self.bikeBrand = bikeBrand
+        self.bagOrigin = bagOrigin
+        self.bagType = bagType
+        self.bagColor = bagColor
+        self.integrity = integrity
+        self.confidenceByField = confidenceByField
+        self.modelId = modelId
+        self.generatedAt = generatedAt
+    }
 }
 
 /// Resolved Gemeente Amsterdam Buurt, Wijk, and Stadsdeel metadata.
@@ -73,6 +176,8 @@ public struct GeoResolution: Codable, Equatable, Sendable {
             return "Outside Amsterdam"
         case .missingCoordinates:
             return "No GPS"
+        case .manualOverride:
+            return buurtName ?? wijkName ?? stadsdeelName ?? "Manual"
         }
     }
 }
