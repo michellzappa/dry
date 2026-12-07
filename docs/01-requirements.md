@@ -2,7 +2,7 @@
 
 ## Must (v0)
 
-1. **Live Album monitoring**: Watch the configured Apple Photos Album through `PHPhotoLibraryChangeObserver` (see [0001. PhotoKit reference over library copy](../adr/0001-photokit-reference-over-copy.md)). Ingest only unseen image `PHAsset` identifiers. Mark deleted or removed album assets with `missingFromPhotos = true` without deleting Specimen metadata.
+1. **Live Album monitoring**: Watch the configured Apple Photos Album (default title `BikeBags`) through `PHPhotoLibraryChangeObserver` (see [0001. PhotoKit reference over library copy](../adr/0001-photokit-reference-over-copy.md)). Ingest only unseen image `PHAsset` identifiers. Mark deleted or removed album assets with `missingFromPhotos = true` without deleting Specimen metadata.
 2. **EXIF and orientation extraction**: Read image headers via ImageIO (`CGImageSourceCopyPropertiesAtIndex`) without decoding full pixel buffers. Record `exifStatus` (`pending`, `extracted`, or `failed`) and automatically retry assets that are still downloading from iCloud.
 3. **Anchor-based spatiotemporal clustering**: Group incoming Captures into a Specimen when both time delta from the cluster anchor is at most 90 seconds and GPS distance from the cluster anchor is at most 15 meters. Apply a 15-second fallback threshold when GPS coordinates are absent on either Capture. Expose thresholds in Settings.
 4. **Manual split and merge**: Let the user split a Capture into a new Specimen or merge two Specimens. Set `clusterLocked = true` on manually adjusted Specimens so future syncs never alter their membership.

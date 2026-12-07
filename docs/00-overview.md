@@ -27,7 +27,7 @@ Use these terms consistently across code, documents, and UI.
 
 | Term | Meaning |
 |---|---|
-| **Album** | The target Apple Photos regular album monitored by Dry (default title: `Dry`). |
+| **Album** | The target Apple Photos regular album monitored by Dry (default title: `BikeBags`). |
 | **Capture** | One ingested image `PHAsset` stored with its EXIF metadata, oriented dimensions, and GPS coordinates. |
 | **Specimen** | One bicycle sighting made of one or more Captures grouped by time and distance. |
 | **Hero Capture** | The single Capture chosen to represent a Specimen in Framing, exports, and the Catalog grid. |

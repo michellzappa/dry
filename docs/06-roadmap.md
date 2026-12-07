@@ -21,8 +21,10 @@
 
 Resolve each item with mz before or during the phase that needs it:
 
-- [ ] **Photos Album title**: Confirm whether the watched Apple Photos Album is named `Dry` or another title (needed at Phase 1).
+- [x] **Photos Album title**: Confirmed as `BikeBags`.
 - [ ] **Web Archive domain**: Choose the custom domain name and Cloudflare zone for `web/` (needed at Phase 3).
 - [ ] **AI vision model**: Choose the preferred vision API provider and model for the optional `A` shortcut (needed at Phase 2).
 - [ ] **First zine trim spec**: Confirm trim size, bleed millimeters, and RGB output format (TIFF or JPEG) before printing (needed at Phase 2).
-- [ ] **EXIF strings**: Inspect actual `TIFF.Model`, `Exif.LensModel`, `Exif.FocalLenIn35mmFilm`, and `Exif.DigitalZoomRatio` from mz's iPhone Air and iPhone 15 Pro photos (Phase 0).
+- [ ] **EXIF strings**:
+  - `iPhone Air` 2x confirmed: `Model = "iPhone Air"`, `Lens = "iPhone Air back camera 5.96mm f/1.6"`, `FocalLenIn35mmFilm = 52`, `DigitalZoomRatio` absent, `Orientation = 6`, `PHAsset` dimensions already oriented (`3024x4032`).
+  - `iPhone 15 Pro` 5x pending verification across full `BikeBags` spike export.

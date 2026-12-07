@@ -23,7 +23,8 @@ public enum ClusterEngine {
     /// Groups Captures into deterministic clusters without single-linkage chaining.
     public static func cluster(
         _ captures: [SpikeAssetRecord],
-        config: ClusterConfig = ClusterConfig()
+        config: ClusterConfig = ClusterConfig(),
+        geoResolver: AmsterdamGeoResolver? = nil
     ) -> [SpikeClusterRecord] {
         let sorted = captures.sorted { lhs, rhs in
             if lhs.creationDate != rhs.creationDate {
@@ -42,11 +43,16 @@ public enum ClusterEngine {
             ) {
                 clusters[matchIndex].captures.append(capture)
             } else {
+                let resolvedGeo = geoResolver?.resolve(
+                    latitude: capture.latitude,
+                    longitude: capture.longitude
+                )
                 let cluster = SpikeClusterRecord(
                     id: capture.localIdentifier,
                     anchorDate: capture.creationDate,
                     anchorLatitude: capture.latitude,
                     anchorLongitude: capture.longitude,
+                    geo: resolvedGeo,
                     captures: [capture]
                 )
                 clusters.append(cluster)

@@ -120,4 +120,59 @@ final class ExifParserTests: XCTestCase {
             .other
         )
     }
+
+    func testRealIPhoneAir2xFixture() {
+        let tiffDict: [CFString: Any] = [
+            kCGImagePropertyTIFFMake: "Apple",
+            kCGImagePropertyTIFFModel: "iPhone Air",
+            kCGImagePropertyTIFFOrientation: NSNumber(value: 6)
+        ]
+        let exifDict: [CFString: Any] = [
+            kCGImagePropertyExifLensMake: "Apple",
+            kCGImagePropertyExifLensModel: "iPhone Air back camera 5.96mm f/1.6",
+            kCGImagePropertyExifFocalLength: NSNumber(value: 5.96),
+            kCGImagePropertyExifFocalLenIn35mmFilm: NSNumber(value: 52)
+        ]
+        let properties: [CFString: Any] = [
+            kCGImagePropertyPixelWidth: NSNumber(value: 4032),
+            kCGImagePropertyPixelHeight: NSNumber(value: 3024),
+            kCGImagePropertyOrientation: NSNumber(value: 6),
+            kCGImagePropertyTIFFDictionary: tiffDict,
+            kCGImagePropertyExifDictionary: exifDict
+        ]
+
+        let parsed = ExifParser.parse(
+            properties: properties,
+            fallbackPixelWidth: 3024,
+            fallbackPixelHeight: 4032
+        )
+
+        XCTAssertEqual(parsed.profile, .iphoneAir2x)
+        XCTAssertEqual(parsed.focalLength35mm, 52)
+        XCTAssertNil(parsed.digitalZoomRatio)
+        XCTAssertEqual(parsed.exifOrientation, 6)
+        XCTAssertEqual(parsed.orientedPixelWidth, 3024)
+        XCTAssertEqual(parsed.orientedPixelHeight, 4032)
+    }
+
+    func testFallbackDimensionsDoNotDoubleTranspose() {
+        let properties: [CFString: Any] = [
+            kCGImagePropertyOrientation: NSNumber(value: 6),
+            kCGImagePropertyTIFFDictionary: [
+                kCGImagePropertyTIFFModel: "iPhone Air"
+            ],
+            kCGImagePropertyExifDictionary: [
+                kCGImagePropertyExifFocalLenIn35mmFilm: NSNumber(value: 52)
+            ]
+        ]
+
+        let parsed = ExifParser.parse(
+            properties: properties,
+            fallbackPixelWidth: 3024,
+            fallbackPixelHeight: 4032
+        )
+
+        XCTAssertEqual(parsed.orientedPixelWidth, 3024)
+        XCTAssertEqual(parsed.orientedPixelHeight, 4032)
+    }
 }

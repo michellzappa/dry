@@ -26,6 +26,57 @@ public enum ExifStatus: String, Codable, Sendable {
     case failed
 }
 
+/// Resolution status for Gemeente Amsterdam administrative boundaries.
+public enum GeoStatus: String, Codable, Sendable {
+    case resolved
+    case outsideAmsterdam
+    case missingCoordinates
+}
+
+/// Resolved Gemeente Amsterdam Buurt, Wijk, and Stadsdeel metadata.
+public struct GeoResolution: Codable, Equatable, Sendable {
+    public let status: GeoStatus
+    public let buurtCode: String?
+    public let buurtName: String?
+    public let wijkCode: String?
+    public let wijkName: String?
+    public let stadsdeelCode: String?
+    public let stadsdeelName: String?
+
+    public init(
+        status: GeoStatus,
+        buurtCode: String? = nil,
+        buurtName: String? = nil,
+        wijkCode: String? = nil,
+        wijkName: String? = nil,
+        stadsdeelCode: String? = nil,
+        stadsdeelName: String? = nil
+    ) {
+        self.status = status
+        self.buurtCode = buurtCode
+        self.buurtName = buurtName
+        self.wijkCode = wijkCode
+        self.wijkName = wijkName
+        self.stadsdeelCode = stadsdeelCode
+        self.stadsdeelName = stadsdeelName
+    }
+
+    /// Compact label for lists and summary rows.
+    public var displayLabel: String {
+        switch status {
+        case .resolved:
+            if let wijkName, let buurtName, wijkName != buurtName {
+                return "\(wijkName) · \(buurtName)"
+            }
+            return buurtName ?? wijkName ?? stadsdeelName ?? "Amsterdam"
+        case .outsideAmsterdam:
+            return "Outside Amsterdam"
+        case .missingCoordinates:
+            return "No GPS"
+        }
+    }
+}
+
 /// EXIF and orientation fields extracted from image headers.
 public struct ExtractedExif: Codable, Equatable, Sendable {
     public let tiffMake: String?
@@ -134,6 +185,7 @@ public struct SpikeClusterRecord: Codable, Identifiable, Equatable, Sendable {
     public let anchorDate: Date
     public let anchorLatitude: Double?
     public let anchorLongitude: Double?
+    public var geo: GeoResolution?
     public var captures: [SpikeAssetRecord]
 
     public init(
@@ -141,12 +193,14 @@ public struct SpikeClusterRecord: Codable, Identifiable, Equatable, Sendable {
         anchorDate: Date,
         anchorLatitude: Double? = nil,
         anchorLongitude: Double? = nil,
+        geo: GeoResolution? = nil,
         captures: [SpikeAssetRecord]
     ) {
         self.id = id
         self.anchorDate = anchorDate
         self.anchorLatitude = anchorLatitude
         self.anchorLongitude = anchorLongitude
+        self.geo = geo
         self.captures = captures
     }
 

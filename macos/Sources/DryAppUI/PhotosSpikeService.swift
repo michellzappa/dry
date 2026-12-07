@@ -35,13 +35,14 @@ private struct AssetSnapshot: Sendable {
 @MainActor
 @Observable
 public final class PhotosSpikeService {
+    public static let defaultAlbumTitle = "BikeBags"
     public static let smartRecentsID = "__smart_recents__"
     private static let maxConcurrentExtractions = 4
 
     public var authorizationStatus: PHAuthorizationStatus = .notDetermined
     public var albums: [AlbumOption] = []
     public var selectedAlbumId: String?
-    public var scanLimit: Int = 50
+    public var scanLimit: Int = 0
     public var allowNetworkDownload: Bool = true
 
     public var isScanning: Bool = false
@@ -55,8 +56,16 @@ public final class PhotosSpikeService {
     public var statusMessage: String?
     public var lastExportPath: String?
 
+    private let geoResolver: AmsterdamGeoResolver?
+
     public init() {
         self.authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        do {
+            self.geoResolver = try AmsterdamGeoResolver.loadBundled()
+        } catch {
+            self.geoResolver = nil
+            self.statusMessage = "GeoJSON load warning: \(error.localizedDescription)"
+        }
     }
 
     public var isAuthorized: Bool {
@@ -151,14 +160,20 @@ public final class PhotosSpikeService {
             return
         }
 
-        if let dryAlbum = options.first(where: { $0.title.caseInsensitiveCompare("Dry") == .orderedSame }) {
-            selectedAlbumId = dryAlbum.id
+        if let preferredAlbum = options.first(where: {
+            $0.title.caseInsensitiveCompare(Self.defaultAlbumTitle) == .orderedSame
+        }) {
+            selectedAlbumId = preferredAlbum.id
+            scanLimit = 0
         } else if let firstNonEmpty = options.first(where: { !$0.isSmartRecents && $0.assetCount > 0 }) {
             selectedAlbumId = firstNonEmpty.id
+            scanLimit = 0
         } else if options.contains(where: { $0.id == Self.smartRecentsID }) {
             selectedAlbumId = Self.smartRecentsID
+            scanLimit = 50
         } else {
             selectedAlbumId = options.first?.id
+            scanLimit = 0
         }
     }
 
@@ -390,7 +405,7 @@ public final class PhotosSpikeService {
     }
 
     private func rebuildDerivedCollections() {
-        clusters = ClusterEngine.cluster(assets)
+        clusters = ClusterEngine.cluster(assets, geoResolver: geoResolver)
         signatures = ClusterEngine.summarizeSignatures(assets)
     }
 

@@ -14,7 +14,10 @@ let package = Package(
     targets: [
         .target(
             name: "DryCore",
-            path: "Sources/DryCore"
+            path: "Sources/DryCore",
+            resources: [
+                .process("Resources")
+            ]
         ),
         .target(
             name: "DryAppUI",

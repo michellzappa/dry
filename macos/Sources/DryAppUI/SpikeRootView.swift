@@ -218,18 +218,18 @@ public struct SpikeRootView: View {
 
                     ForEach(service.signatures) { signature in
                         HStack(spacing: 16) {
-                            Text(signature.cameraModel)
+                            Text(verbatim: signature.cameraModel)
                                 .frame(width: 130, alignment: .leading)
-                            Text(signature.lensModel)
+                            Text(verbatim: signature.lensModel)
                                 .frame(width: 260, alignment: .leading)
                                 .lineLimit(1)
-                            Text(signature.focalLength35mm.map { "\($0)mm" } ?? "-")
+                            Text(verbatim: signature.focalLength35mm.map { "\($0)mm" } ?? "-")
                                 .frame(width: 70, alignment: .trailing)
-                            Text(signature.digitalZoomRatio.map { String(format: "%.2fx", $0) } ?? "-")
+                            Text(verbatim: signature.digitalZoomRatio.map { String(format: "%.2fx", $0) } ?? "-")
                                 .frame(width: 60, alignment: .trailing)
-                            Text(signature.classifiedProfile.displayLabel)
+                            Text(verbatim: signature.classifiedProfile.displayLabel)
                                 .frame(width: 170, alignment: .leading)
-                            Text("\(signature.count)")
+                            Text(verbatim: "\(signature.count)")
                                 .frame(width: 55, alignment: .trailing)
                         }
                         .font(.caption.monospaced())
@@ -288,7 +288,7 @@ private struct ClusterRow: View {
                 Text(cluster.anchorDate.formatted(date: .abbreviated, time: .shortened))
                     .font(.headline)
                 Spacer()
-                Text("\(cluster.captures.count)")
+                Text(verbatim: "\(cluster.captures.count)")
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -297,7 +297,7 @@ private struct ClusterRow: View {
 
             HStack(spacing: 8) {
                 ForEach(cluster.cameraProfiles, id: \.self) { profile in
-                    Text(profile.displayLabel)
+                    Text(verbatim: profile.displayLabel)
                         .font(.caption2)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -306,12 +306,34 @@ private struct ClusterRow: View {
 
                 Spacer()
 
-                Text(cluster.anchorLatitude != nil ? "GPS" : "No GPS")
+                Text(verbatim: geoBadgeText)
                     .font(.caption2)
-                    .foregroundStyle(cluster.anchorLatitude != nil ? .green : .orange)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundStyle(geoBadgeColor)
             }
         }
         .padding(.vertical, 3)
+    }
+
+    private var geoBadgeText: String {
+        if let geo = cluster.geo {
+            return geo.displayLabel
+        }
+        return cluster.anchorLatitude != nil ? "GPS" : "No GPS"
+    }
+
+    private var geoBadgeColor: Color {
+        switch cluster.geo?.status {
+        case .resolved:
+            return .green
+        case .outsideAmsterdam:
+            return .secondary
+        case .missingCoordinates:
+            return .orange
+        case nil:
+            return cluster.anchorLatitude != nil ? .green : .orange
+        }
     }
 }
 
@@ -319,29 +341,67 @@ private struct ClusterDetailView: View {
     let cluster: SpikeClusterRecord
 
     var body: some View {
-        List {
-            Section("Cluster Anchor") {
-                LabeledContent("Anchor ID", value: cluster.id)
-                LabeledContent(
-                    "Anchor Time",
-                    value: cluster.anchorDate.formatted(date: .numeric, time: .standard)
-                )
-                LabeledContent("Time Span", value: "\(Int(cluster.timeSpanSeconds.rounded()))s")
-                if let lat = cluster.anchorLatitude, let lon = cluster.anchorLongitude {
-                    LabeledContent(
-                        "Anchor GPS",
-                        value: String(format: "%.6f, %.6f", lat, lon)
-                    )
-                } else {
-                    LabeledContent("Anchor GPS", value: "Missing")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                GroupBox("Cluster Anchor") {
+                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                        GridRow {
+                            Text("Anchor ID").foregroundStyle(.secondary)
+                            Text(verbatim: cluster.id)
+                                .textSelection(.enabled)
+                        }
+                        GridRow {
+                            Text("Anchor Time").foregroundStyle(.secondary)
+                            Text(cluster.anchorDate.formatted(date: .numeric, time: .standard))
+                        }
+                        GridRow {
+                            Text("Time Span").foregroundStyle(.secondary)
+                            Text(verbatim: "\(Int(cluster.timeSpanSeconds.rounded()))s")
+                        }
+                        GridRow {
+                            Text("Anchor GPS").foregroundStyle(.secondary)
+                            if let lat = cluster.anchorLatitude, let lon = cluster.anchorLongitude {
+                                Text(verbatim: String(format: "%.6f, %.6f", lat, lon))
+                            } else {
+                                Text("Missing")
+                            }
+                        }
+                        if let geo = cluster.geo {
+                            GridRow {
+                                Text("Neighborhood").foregroundStyle(.secondary)
+                                Text(verbatim: geo.displayLabel)
+                            }
+                            if geo.status == .resolved {
+                                GridRow {
+                                    Text("Buurt / Wijk").foregroundStyle(.secondary)
+                                    Text(verbatim: "\(geo.buurtName ?? "-") (\(geo.buurtCode ?? "-")) / \(geo.wijkName ?? "-") (\(geo.wijkCode ?? "-"))")
+                                }
+                                GridRow {
+                                    Text("Stadsdeel").foregroundStyle(.secondary)
+                                    Text(verbatim: "\(geo.stadsdeelName ?? "-") (\(geo.stadsdeelCode ?? "-"))")
+                                }
+                            }
+                        }
+                    }
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(4)
                 }
-            }
 
-            Section("Captures (\(cluster.captures.count))") {
-                ForEach(cluster.captures) { capture in
-                    CaptureCard(capture: capture)
+                GroupBox("Captures (\(cluster.captures.count))") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(Array(cluster.captures.enumerated()), id: \.element.id) { index, capture in
+                            if index > 0 {
+                                Divider()
+                            }
+                            CaptureCard(capture: capture)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(4)
                 }
             }
+            .padding(16)
         }
     }
 }
@@ -352,10 +412,10 @@ private struct CaptureCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(capture.originalFilename ?? capture.localIdentifier)
+                Text(verbatim: capture.originalFilename ?? capture.localIdentifier)
                     .font(.headline)
                 Spacer()
-                Text(capture.exifStatus.rawValue.uppercased())
+                Text(verbatim: capture.exifStatus.rawValue.uppercased())
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -371,43 +431,43 @@ private struct CaptureCard: View {
                 GridRow {
                     Text("Raw -> Oriented").foregroundStyle(.secondary)
                     if let exif = capture.exif {
-                        Text("\(capture.rawPixelWidth)x\(capture.rawPixelHeight) -> \(exif.orientedPixelWidth)x\(exif.orientedPixelHeight) (orient \(exif.exifOrientation))")
+                        Text(verbatim: "\(capture.rawPixelWidth)x\(capture.rawPixelHeight) -> \(exif.orientedPixelWidth)x\(exif.orientedPixelHeight) (orient \(exif.exifOrientation))")
                     } else {
-                        Text("\(capture.rawPixelWidth)x\(capture.rawPixelHeight)")
+                        Text(verbatim: "\(capture.rawPixelWidth)x\(capture.rawPixelHeight)")
                     }
                 }
                 if let exif = capture.exif {
                     GridRow {
                         Text("Camera / Profile").foregroundStyle(.secondary)
-                        Text("\(exif.cameraModel ?? "-") -> \(exif.profile.displayLabel)")
+                        Text(verbatim: "\(exif.cameraModel ?? "-") -> \(exif.profile.displayLabel)")
                     }
                     GridRow {
                         Text("Lens").foregroundStyle(.secondary)
-                        Text(exif.lensModel ?? "-")
+                        Text(verbatim: exif.lensModel ?? "-")
                     }
                     GridRow {
                         Text("Focal / Zoom").foregroundStyle(.secondary)
-                        Text("35mm: \(exif.focalLength35mm.map { "\($0)mm" } ?? "-"), zoom: \(exif.digitalZoomRatio.map { String(format: "%.2fx", $0) } ?? "-")")
+                        Text(verbatim: "35mm: \(exif.focalLength35mm.map { "\($0)mm" } ?? "-"), zoom: \(exif.digitalZoomRatio.map { String(format: "%.2fx", $0) } ?? "-")")
                     }
                 }
                 GridRow {
                     Text("GPS").foregroundStyle(.secondary)
                     if let lat = capture.latitude, let lon = capture.longitude {
-                        Text(String(format: "%.6f, %.6f", lat, lon))
+                        Text(verbatim: String(format: "%.6f, %.6f", lat, lon))
                     } else {
                         Text("Missing")
                     }
                 }
                 GridRow {
                     Text("Cloud ID").foregroundStyle(.secondary)
-                    Text(capture.cloudIdentifier ?? "-")
+                    Text(verbatim: capture.cloudIdentifier ?? "-")
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
                 if let error = capture.exifError {
                     GridRow {
                         Text("Error").foregroundStyle(.secondary)
-                        Text(error).foregroundStyle(.red)
+                        Text(verbatim: error).foregroundStyle(.red)
                     }
                 }
             }

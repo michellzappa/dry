@@ -88,13 +88,17 @@ public enum ExifParser {
 
         let propWidth = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         let propHeight = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-        let rawWidth = propWidth > 0 ? propWidth : fallbackPixelWidth
-        let rawHeight = propHeight > 0 ? propHeight : fallbackPixelHeight
-        let oriented = orientedDimensions(
-            rawWidth: rawWidth,
-            rawHeight: rawHeight,
-            orientation: orientation
-        )
+        let oriented: (width: Int, height: Int)
+        if propWidth > 0 && propHeight > 0 {
+            oriented = orientedDimensions(
+                rawWidth: propWidth,
+                rawHeight: propHeight,
+                orientation: orientation
+            )
+        } else {
+            // PHAsset.pixelWidth/pixelHeight are already oriented on macOS.
+            oriented = (fallbackPixelWidth, fallbackPixelHeight)
+        }
 
         let profile = classifyProfile(
             cameraModel: cameraModel,

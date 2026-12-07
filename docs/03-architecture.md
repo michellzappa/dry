@@ -12,12 +12,12 @@ dry/
 ├── spec/                  # Canonical JSON contracts shared by macos and web
 │   ├── taxonomy.json
 │   └── bundle.schema.json
-├── scripts/               # Geo fetch and repository verification scripts
+├── scripts/               # fetch-amsterdam-geo.mjs and verification scripts
 ├── macos/                 # SwiftUI macOS curator app (Phase 0 spike built)
 │   ├── Package.swift      # Local Swift 6 package (DryCore, DryAppUI, DryCoreTests)
 │   ├── project.yml        # XcodeGen source of truth
 │   ├── Sources/
-│   │   ├── DryCore/       # Pure models, ExifParser, ClusterEngine
+│   │   ├── DryCore/       # Models, ExifParser, ClusterEngine, AmsterdamGeoResolver, Resources/
 │   │   └── DryAppUI/      # PhotoKit spike service, ExifExtractor, SwiftUI views
 │   ├── Dry/               # App entry point and future app resources
 │   └── Tests/
@@ -65,10 +65,10 @@ Apple `CLGeocoder` returns `"Amsterdam"` for most city coordinates and does not 
 
 ### Fetch and coordinate transformation (`scripts/fetch-amsterdam-geo.mjs`)
 
-1. Download official Gemeente Amsterdam open data (`gebieden` / `buurten`, `wijken`, `stadsdelen`) from `api.data.amsterdam.nl` or `maps.amsterdam.nl`.
-2. **CRS requirement**: Gemeente Amsterdam spatial endpoints default to Rijksdriehoekstelsel New (`EPSG:28992`). Request explicit WGS84 (`EPSG:4326`) output or convert every ring coordinate from `EPSG:28992` to WGS84 in the fetch script, and assert that coordinates fall inside Amsterdam bounding longitudes (`4.70...5.10`) and latitudes (`52.27...52.44`).
+1. Download official Gemeente Amsterdam WGS84 layers (`INDELING_BUURT`, `INDELING_WIJK`, `INDELING_STADSDEEL`) from `maps.amsterdam.nl/open_geodata/geojson_lnglat.php`.
+2. Verify all ring coordinates are WGS84 within Amsterdam bounding longitudes (`4.70...5.15`) and latitudes (`52.25...52.46`). Note that other Amsterdam API endpoints return `EPSG:28992` (Rijksdriehoekstelsel New) by default.
 3. Join each `Buurt` polygon to its parent `Wijk` and `Stadsdeel` code and name.
-4. Validate ring closure, non-empty vertex arrays, and polygon winding/holes, then write the compact GeoJSON to `macos/Dry/Resources/amsterdam-buurten.geojson` (and copy or derive summary bounds for `web/`).
+4. Validate ring closure and non-empty vertex arrays, then write the normalized GeoJSON to `macos/Sources/DryCore/Resources/amsterdam-buurten.geojson`.
 
 ### Runtime point-in-polygon lookup
 
