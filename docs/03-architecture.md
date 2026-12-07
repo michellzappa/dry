@@ -1,0 +1,93 @@
+# Architecture
+
+## Repository layout
+
+```text
+dry/
+├── AGENTS.md
+├── CLAUDE.md
+├── README.md
+├── docs/                  # Product and technical specification
+├── adr/                   # Numbered architecture decision records
+├── spec/                  # Canonical JSON contracts shared by macos and web
+│   ├── taxonomy.json
+│   └── bundle.schema.json
+├── scripts/               # Geo fetch and repository verification scripts
+├── macos/                 # SwiftUI macOS curator app (Phase 1+)
+│   ├── project.yml        # XcodeGen source of truth
+│   ├── Dry/
+│   │   ├── App/
+│   │   ├── Model/
+│   │   ├── Resources/     # Bundled Amsterdam GeoJSON and taxonomy.json
+│   │   ├── Services/
+│   │   │   ├── Photos/
+│   │   │   ├── Geo/
+│   │   │   ├── Imaging/
+│   │   │   ├── AI/
+│   │   │   └── Export/
+│   │   └── UI/
+│   └── DryTests/
+└── web/                   # Next.js static archive and Cloudflare Worker (Phase 3+)
+    ├── app/
+    ├── data/              # Committed specimens.json metadata only
+    ├── lib/
+    ├── scripts/
+    └── wrangler.jsonc
+```
+
+## macOS curator (`macos/`)
+
+### Build configuration
+
+- **Project generation**: `macos/project.yml` via XcodeGen (`xcodegen generate`). Never edit `.xcodeproj` by hand.
+- **Deployment target**: macOS 15.0, Swift strict concurrency (`SWIFT_STRICT_CONCURRENCY: targeted`).
+- **Sandbox**: `ENABLE_APP_SANDBOX: NO` (personal tool matching house macOS apps). Set `NSPhotoLibraryUsageDescription` in generated `Info.plist` for PhotoKit permission prompts.
+- **Dependencies**: Zero third-party Swift packages. Use SwiftUI, SwiftData, Photos, ImageIO, CoreLocation, CoreGraphics, CoreImage, MapKit, and Security (Keychain).
+- **Build host**: Run heavy `xcodebuild` builds and tests on `mz-mini` via `remote-build`.
+
+### Service layers
+
+- **`Model/`**: SwiftData `@Model` definitions (`Specimen`, `Capture`, `ExportPreset`) and schema migration helpers.
+- **`Services/Photos/`**:
+  - `PhotoIngestionService`: Observes `PHPhotoLibrary` changes, diffs `PHAsset.localIdentifier` values, dispatches EXIF extraction in a `TaskGroup` capped at 4 concurrent tasks off `@MainActor`, marks missing assets, and triggers backup writes.
+  - `ExifExtractor`: Reads image headers via `CGImageSourceCopyPropertiesAtIndex` without decoding full pixels, extracts oriented dimensions and `NSNumber`-bridged EXIF fields, and classifies `CameraProfile`.
+  - `ClusterEngine`: Pure Swift actor/struct that groups Captures against Specimen anchors and handles manual split and merge transitions with `clusterLocked = true`.
+- **`Services/Geo/`**:
+  - `AmsterdamGeoResolver`: Loads the bundled GeoJSON once at launch, indexes feature bounding boxes, and resolves `(latitude, longitude)` to `Buurt`, `Wijk`, and `Stadsdeel` off `@MainActor`.
+- **`Services/Imaging/`**:
+  - `CropRenderer`: Applies straighten rotation and normalized crop rect via CoreGraphics and CoreImage, renders sRGB or Display P3 outputs, strips EXIF/GPS on web/AI outputs, and computes optical-equivalent resolution metrics.
+- **`Services/AI/`**:
+  - `SuggestionProvider`: Protocol for optional vision models. Reads API keys from the macOS Keychain, encodes a downscaled EXIF-stripped JPEG preview, and returns structured `Suggestion` proposals without touching saved Specimen fields.
+- **`Services/Export/`**:
+  - `WebBundleExporter`: Emits `specimens.json` and `master`, `1600`, and `800` JPEGs conforming to [spec/bundle.schema.json](../spec/bundle.schema.json).
+  - `PrintPackExporter`: Expands crop regions to bleed margins, writes full-resolution TIFF or JPEG plates, generates `indesign-merge.csv`, and writes `print-report.txt`.
+  - `LibraryBackupService`: Writes and imports `dry-library-backup.json` using atomic file replacement.
+- **`UI/`**: Triage mode, Catalog mode (grid + MapKit), export sheet, and settings sheet.
+
+## Amsterdam GeoJSON pipeline
+
+Apple `CLGeocoder` returns `"Amsterdam"` for most city coordinates and does not return consistent neighborhood names. Dry bundles official Gemeente Amsterdam administrative polygons instead.
+
+### Fetch and coordinate transformation (`scripts/fetch-amsterdam-geo.mjs`)
+
+1. Download official Gemeente Amsterdam open data (`gebieden` / `buurten`, `wijken`, `stadsdelen`) from `api.data.amsterdam.nl` or `maps.amsterdam.nl`.
+2. **CRS requirement**: Gemeente Amsterdam spatial endpoints default to Rijksdriehoekstelsel New (`EPSG:28992`). Request explicit WGS84 (`EPSG:4326`) output or convert every ring coordinate from `EPSG:28992` to WGS84 in the fetch script, and assert that coordinates fall inside Amsterdam bounding longitudes (`4.70...5.10`) and latitudes (`52.27...52.44`).
+3. Join each `Buurt` polygon to its parent `Wijk` and `Stadsdeel` code and name.
+4. Validate ring closure, non-empty vertex arrays, and polygon winding/holes, then write the compact GeoJSON to `macos/Dry/Resources/amsterdam-buurten.geojson` (and copy or derive summary bounds for `web/`).
+
+### Runtime point-in-polygon lookup
+
+1. On startup, `AmsterdamGeoResolver` decodes each `Polygon` or `MultiPolygon` feature and stores its `[minLon, minLat, maxLon, maxLat]` bounding box.
+2. For each query `(lat, lon)`, filter candidate features by bounding box containment.
+3. Run ray-casting point-in-polygon against each exterior ring and verify the point lies outside every interior hole ring.
+4. Return `resolved` with `buurtCode`, `buurtName`, `wijkCode`, `wijkName`, `stadsdeelCode`, and `stadsdeelName`, or `outsideAmsterdam` when no polygon matches (for example water on the IJ or locations outside municipal limits).
+
+## Unit test strategy (`DryTests`)
+
+All core logic runs in unit tests with zero live Apple Photos dependency:
+
+- **Clustering**: Normal 2-to-5 shot burst within 90s and 15m, anti-chaining walk along a street (must split rather than chain across anchors), missing-GPS 15s fallback, split/merge pinning with `clusterLocked = true`.
+- **EXIF classification**: Saved property dictionaries from real iPhone 15 Pro (5x), iPhone Air (2x), non-zoom wide shots, and EXIF orientation `5...8` portrait shots.
+- **Geo resolution**: Known Amsterdam coordinates in De Pijp, Jordaan, Oud-Zuid, IJ water (`outsideAmsterdam`), and polygons containing interior holes.
+- **Framing math**: Rotation scale margin, normalized crop bounds clamping, and optical-equivalent long-edge pixel calculation with `digitalZoomRatio`.
+- **Contracts and backup**: Output JSON validation against [spec/bundle.schema.json](../spec/bundle.schema.json), GPS coarsening determinism, InDesign CSV escaping, and `dry-library-backup.json` round-trip serialization.

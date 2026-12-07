@@ -1,0 +1,21 @@
+.DS_Store
+.env
+.env.*
+
+# macOS / Xcode
+macos/*.xcodeproj/
+macos/DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Web / Cloudflare
+web/node_modules/
+web/.next/
+web/out/
+web/.wrangler/
+.pnpm-store/
+
+# Exports and local backups
+exports/
+bundle/
+dry-library-backup.json

@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dry.archive/spec/bundle.schema.json",
+  "title": "Dry Web Archive Bundle",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "exportedAt",
+    "taxonomyVersion",
+    "gpsPolicy",
+    "specimens"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "taxonomyVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "gpsPolicy": {
+      "type": "string",
+      "enum": ["coarsen150m", "buurtCentroid", "exact", "omit"]
+    },
+    "specimens": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/specimen"
+      }
+    }
+  },
+  "$defs": {
+    "specimen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "slug",
+        "capturedAt",
+        "curatedAt",
+        "location",
+        "taxonomy",
+        "camera",
+        "framing",
+        "images",
+        "captureCount"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "curatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "location": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "buurtCode",
+            "buurtName",
+            "wijkName",
+            "stadsdeelName",
+            "outsideAmsterdam"
+          ],
+          "properties": {
+            "buurtCode": { "type": ["string", "null"] },
+            "buurtName": { "type": ["string", "null"] },
+            "wijkName": { "type": ["string", "null"] },
+            "stadsdeelName": { "type": ["string", "null"] },
+            "outsideAmsterdam": { "type": "boolean" },
+            "latitude": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+            "longitude": { "type": ["number", "null"], "minimum": -180, "maximum": 180 }
+          }
+        },
+        "taxonomy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bikeBrand",
+            "bagOrigin",
+            "bagType",
+            "bagColor",
+            "integrity"
+          ],
+          "properties": {
+            "bikeBrand": { "type": ["string", "null"] },
+            "bagOrigin": { "type": ["string", "null"] },
+            "bagType": { "type": ["string", "null"] },
+            "bagColor": { "type": ["string", "null"] },
+            "integrity": { "type": ["string", "null"] }
+          }
+        },
+        "camera": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "profile",
+            "cameraModel",
+            "lensModel",
+            "focalLength35mm",
+            "digitalZoomRatio"
+          ],
+          "properties": {
+            "profile": {
+              "type": "string",
+              "enum": ["iphone15Pro5x", "iphoneAir2x", "other"]
+            },
+            "cameraModel": { "type": ["string", "null"] },
+            "lensModel": { "type": ["string", "null"] },
+            "focalLength35mm": { "type": ["integer", "null"], "minimum": 1 },
+            "digitalZoomRatio": { "type": ["number", "null"], "minimum": 0 }
+          }
+        },
+        "framing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aspectRatio",
+            "rotationDegrees",
+            "effectiveLongEdgePx",
+            "belowResolutionFloor"
+          ],
+          "properties": {
+            "aspectRatio": {
+              "type": "string",
+              "enum": ["4:5", "1:1", "3:4"]
+            },
+            "rotationDegrees": {
+              "type": "number",
+              "minimum": -15,
+              "maximum": 15
+            },
+            "effectiveLongEdgePx": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "belowResolutionFloor": {
+              "type": "boolean"
+            }
+          }
+        },
+        "images": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["master", "w1600", "w800", "width", "height"],
+          "properties": {
+            "master": { "type": "string", "minLength": 1 },
+            "w1600": { "type": "string", "minLength": 1 },
+            "w800": { "type": "string", "minLength": 1 },
+            "width": { "type": "integer", "minimum": 1 },
+            "height": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "captureCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "notes": {
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}
