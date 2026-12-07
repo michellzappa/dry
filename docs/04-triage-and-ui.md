@@ -82,3 +82,13 @@ Check the print resolution floor (`1600px` long edge by default) against effecti
 - **Filters**: `status`, `stadsdeel` / `wijk` / `buurt`, `bikeBrand`, `bagOrigin`, `bagType`, `bagColor`, `integrity`, `cameraProfile`, `missingFromPhotos`, and `belowResolutionFloor`.
 - **Sort**: `capturedAt` newest or oldest first, `slug`, or `neighborhood`.
 - **Navigation**: Double-clicking a tile or pressing `↩` on a selected Catalog item opens that Specimen in Triage (`⌘1`).
+
+## Bag ML auto-accept
+
+The Bag ML sheet can set Bag Origin on many untagged bikes at once, so mz only triages the uncertain ones.
+
+- Pick a level (80, 85, 90 or 95%). A guess qualifies when its confidence reaches the level and it leads the next brand by at least 15 points.
+- Next to the level, the sheet shows how often guesses at that level were right on bikes mz tagged by hand (leave-one-out). Trust the level only when that number is high.
+- Accept sets the top guess on every qualifying bike in one step. Undo restores all of them.
+- Auto-accepted labels stay out of training until mz confirms or changes them, so the model never learns from its own guesses. The Auto-Accepted filter lists them, lowest confidence first. Confirm, Teach Brand, or a change in Triage marks a label as checked.
+- Auto-accepted labels publish to the live archive like any other label.

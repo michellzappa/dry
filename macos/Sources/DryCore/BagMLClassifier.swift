@@ -76,6 +76,36 @@ public struct BagMLPrediction: Codable, Equatable, Sendable {
     }
 }
 
+/// One Leave-One-Out result: the top confidence the classifier gave a labeled bike, and whether its top label was right.
+public struct BagMLOutcome: Codable, Equatable, Sendable {
+    public let confidence: Double
+    public let correct: Bool
+
+    public init(confidence: Double, correct: Bool) {
+        self.confidence = confidence
+        self.correct = correct
+    }
+}
+
+/// Measured precision of top guesses at or above a confidence threshold.
+public struct BagMLCalibration: Equatable, Sendable {
+    /// Labeled bikes whose Leave-One-Out top guess reached the threshold.
+    public let sampleCount: Int
+    /// Of those, how many had the right label.
+    public let correctCount: Int
+
+    public var precision: Double? {
+        sampleCount > 0 ? Double(correctCount) / Double(sampleCount) : nil
+    }
+}
+
+/// One untagged Specimen whose top guess is safe enough to accept without review.
+public struct BagMLAutoAcceptCandidate: Equatable, Sendable {
+    public let specimenID: UUID
+    public let label: String
+    public let confidence: Double
+}
+
 /// Summary of labeled training examples and Leave-One-Out validation accuracy.
 public struct BagMLEvaluationSummary: Codable, Equatable, Sendable {
     public static let empty = BagMLEvaluationSummary(
@@ -86,6 +116,9 @@ public struct BagMLEvaluationSummary: Codable, Equatable, Sendable {
         leaveOneOutCorrectCount: 0,
         leaveOneOutAccuracy: nil
     )
+
+    /// Every Leave-One-Out result, used to measure precision at a threshold.
+    public let leaveOneOutOutcomes: [BagMLOutcome]
 
     public let labeledCount: Int
     public let distinctBrands: Int
@@ -100,14 +133,22 @@ public struct BagMLEvaluationSummary: Codable, Equatable, Sendable {
         countsByBrand: [String: Int],
         leaveOneOutEvaluatedCount: Int,
         leaveOneOutCorrectCount: Int,
-        leaveOneOutAccuracy: Double?
+        leaveOneOutAccuracy: Double?,
+        leaveOneOutOutcomes: [BagMLOutcome] = []
     ) {
+        self.leaveOneOutOutcomes = leaveOneOutOutcomes
         self.labeledCount = labeledCount
         self.distinctBrands = distinctBrands
         self.countsByBrand = countsByBrand
         self.leaveOneOutEvaluatedCount = leaveOneOutEvaluatedCount
         self.leaveOneOutCorrectCount = leaveOneOutCorrectCount
         self.leaveOneOutAccuracy = leaveOneOutAccuracy
+    }
+
+    /// Precision of Leave-One-Out top guesses whose confidence is at least `threshold`.
+    public func calibration(atThreshold threshold: Double) -> BagMLCalibration {
+        let above = leaveOneOutOutcomes.filter { $0.confidence >= threshold }
+        return BagMLCalibration(sampleCount: above.count, correctCount: above.filter(\.correct).count)
     }
 }
 
@@ -387,6 +428,7 @@ public enum BagMLClassifier {
 
         var evaluatedCount = 0
         var correctCount = 0
+        var outcomes: [BagMLOutcome] = []
         for item in valid where (countsByBrand[item.label] ?? 0) >= 2 {
             let prediction = predict(
                 target: item.record,
@@ -396,9 +438,11 @@ public enum BagMLClassifier {
                 excludeSpecimenID: item.record.specimenID
             )
             evaluatedCount += 1
-            if prediction.topCandidates.first?.label == item.label {
+            let correct = prediction.topCandidates.first?.label == item.label
+            if correct {
                 correctCount += 1
             }
+            outcomes.append(BagMLOutcome(confidence: prediction.topCandidates.first?.confidence ?? 0, correct: correct))
         }
 
         let accuracy: Double? = evaluatedCount > 0 ? Double(correctCount) / Double(evaluatedCount) : nil
@@ -408,8 +452,30 @@ public enum BagMLClassifier {
             countsByBrand: countsByBrand,
             leaveOneOutEvaluatedCount: evaluatedCount,
             leaveOneOutCorrectCount: correctCount,
-            leaveOneOutAccuracy: accuracy
+            leaveOneOutAccuracy: accuracy,
+            leaveOneOutOutcomes: outcomes
         )
+    }
+
+    /// Untagged Specimens whose top guess may be accepted without review.
+    ///
+    /// A guess qualifies when its confidence is at least `threshold` and it leads the
+    /// runner-up by at least `minimumMargin`, so two close brands never auto-accept.
+    public static func autoAcceptPlan(
+        predictions: [UUID: BagMLPrediction],
+        untaggedSpecimenIDs: Set<UUID>,
+        threshold: Double,
+        minimumMargin: Double = 0.15
+    ) -> [BagMLAutoAcceptCandidate] {
+        predictions.compactMap { id, prediction -> BagMLAutoAcceptCandidate? in
+            guard untaggedSpecimenIDs.contains(id),
+                  let top = prediction.topCandidates.first,
+                  top.confidence >= threshold else { return nil }
+            let runnerUp = prediction.topCandidates.dropFirst().first?.confidence ?? 0
+            guard top.confidence - runnerUp >= minimumMargin else { return nil }
+            return BagMLAutoAcceptCandidate(specimenID: id, label: top.label, confidence: top.confidence)
+        }
+        .sorted { $0.confidence == $1.confidence ? $0.specimenID.uuidString < $1.specimenID.uuidString : $0.confidence > $1.confidence }
     }
 
     private static func visualSimilarity(_ a: BagMLFeatureRecord, _ b: BagMLFeatureRecord) -> Double {

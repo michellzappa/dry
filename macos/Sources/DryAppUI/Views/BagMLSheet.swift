@@ -7,12 +7,14 @@ private enum BagMLReviewFilter: String, CaseIterable, Sendable {
     case topGuesses
     case needsLabel
     case ocrHits
+    case autoAccepted
 
     var displayLabel: String {
         switch self {
         case .topGuesses: return "Top Guesses"
         case .needsLabel: return "Needs Label"
         case .ocrHits: return "OCR Hits"
+        case .autoAccepted: return "Auto-Accepted"
         }
     }
 }
@@ -45,6 +47,7 @@ public struct BagMLSheet: View {
     @State private var zoomedSelection: BagMLZoomSelection?
     @State private var isExportingDataset: Bool = false
     @State private var exportMessage: String?
+    @State private var isConfirmingAutoAccept: Bool = false
 
     public init(
         service: PhotoIngestionService,
@@ -93,7 +96,31 @@ public struct BagMLSheet: View {
             return untaggedSpecimens
                 .filter { !(service.bagMLPredictions[$0.id]?.matchedOCRTokens.isEmpty ?? true) }
                 .sorted { $0.capturedAt > $1.capturedAt }
+        case .autoAccepted:
+            // Lowest confidence first: the ones most worth a look.
+            return nonMissingSpecimens
+                .filter { service.autoAcceptedBagOriginIDs.contains($0.id) }
+                .sorted { lhs, rhs in
+                    let lc = service.bagMLPredictions[lhs.id]?.topCandidates.first?.confidence ?? 0
+                    let rc = service.bagMLPredictions[rhs.id]?.topCandidates.first?.confidence ?? 0
+                    return lc == rc ? lhs.capturedAt > rhs.capturedAt : lc < rc
+                }
         }
+    }
+
+    private var autoAcceptPlan: [BagMLAutoAcceptCandidate] {
+        service.bagMLAutoAcceptPlan()
+    }
+
+    private var autoAcceptBreakdown: String {
+        var counts: [String: Int] = [:]
+        for candidate in autoAcceptPlan {
+            counts[candidate.label, default: 0] += 1
+        }
+        return counts
+            .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+            .map { "\(service.taxonomy.label(for: $0.key, in: service.taxonomy.bagOrigin) ?? $0.key): \($0.value)" }
+            .joined(separator: ", ")
     }
 
     public var body: some View {
@@ -179,6 +206,7 @@ public struct BagMLSheet: View {
         case .topGuesses: return "No ML Guesses Yet"
         case .needsLabel: return "All Sightings Labeled"
         case .ocrHits: return "No OCR Matches Yet"
+        case .autoAccepted: return "Nothing Auto-Accepted"
         }
     }
 
@@ -190,6 +218,8 @@ public struct BagMLSheet: View {
             return "Every non-missing Specimen already has a Bag Origin label."
         case .ocrHits:
             return "Run Scan All to extract Dutch retail logos and text from cropped plates."
+        case .autoAccepted:
+            return "Labels accepted in bulk show here until you confirm or change them."
         }
     }
 
@@ -301,18 +331,69 @@ public struct BagMLSheet: View {
 
             Spacer()
 
-            Text("Progress auto-saved")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize()
+            autoAcceptControls
 
-            Text(verbatim: "\(filteredRows.count) untagged shown")
+            Text(verbatim: "\(filteredRows.count) shown")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    private var autoAcceptControls: some View {
+        let threshold = service.bagMLAutoAcceptThreshold
+        let calibration = service.bagMLEvaluation.calibration(atThreshold: threshold)
+        let planCount = autoAcceptPlan.count
+        return HStack(spacing: 8) {
+            Picker("Accept at", selection: $service.bagMLAutoAcceptThreshold) {
+                ForEach([0.80, 0.85, 0.90, 0.95], id: \.self) { value in
+                    Text(verbatim: "\(Int((value * 100).rounded()))%").tag(value)
+                }
+            }
+            .fixedSize()
+
+            if let precision = calibration.precision {
+                Text(verbatim: "Right \(Int((precision * 100).rounded()))% of the time (\(calibration.correctCount)/\(calibration.sampleCount) tagged)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(precision >= 0.95 ? .green : .orange)
+                    .fixedSize()
+                    .help("Leave-one-out check on bikes you tagged: how often a guess at or above this confidence was right.")
+            } else {
+                Text("Not enough tagged bikes to check this level")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+
+            Button("Accept \(planCount)") {
+                isConfirmingAutoAccept = true
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(planCount == 0 || service.isScanningBagML)
+            .fixedSize()
+            .help("Set the top guess on every untagged bike at or above this confidence, when it clearly leads the next brand.")
+            .confirmationDialog(
+                "Accept \(planCount) guesses?",
+                isPresented: $isConfirmingAutoAccept
+            ) {
+                Button("Accept \(planCount)") {
+                    service.autoAcceptBagMLOrigins()
+                    reviewFilter = .autoAccepted
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(verbatim: "\(autoAcceptBreakdown). They stay out of training until you confirm them, and Undo puts all of them back.")
+            }
+
+            if !service.lastAutoAcceptBatch.isEmpty {
+                Button("Undo \(service.lastAutoAcceptBatch.count)") {
+                    service.undoLastAutoAccept()
+                }
+                .fixedSize()
+            }
+        }
     }
 
     private func exportCreateMLFolder() {

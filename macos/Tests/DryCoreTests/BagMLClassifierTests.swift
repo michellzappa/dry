@@ -119,4 +119,54 @@ final class BagMLClassifierTests: XCTestCase {
         XCTAssertEqual(eval.leaveOneOutEvaluatedCount, 7)
         XCTAssertEqual(eval.leaveOneOutAccuracy ?? 0, 1.0, accuracy: 0.001)
     }
+
+    // MARK: - Auto-accept
+
+    private func prediction(_ id: UUID, _ pairs: [(String, Double)]) -> BagMLPrediction {
+        BagMLPrediction(
+            specimenID: id,
+            topCandidates: pairs.map { BagMLCandidate(label: $0.0, confidence: $0.1, source: .visual) },
+            matchedOCRTokens: [],
+            predictedBikeBrand: nil
+        )
+    }
+
+    func testAutoAcceptPlanTakesOnlyConfidentClearUntaggedGuesses() {
+        let sure = UUID(), close = UUID(), low = UUID(), tagged = UUID()
+        let predictions = [
+            sure: prediction(sure, [("albert-heijn", 0.94), ("jumbo", 0.04)]),
+            close: prediction(close, [("albert-heijn", 0.91), ("jumbo", 0.85)]),
+            low: prediction(low, [("albert-heijn", 0.70)]),
+            tagged: prediction(tagged, [("jumbo", 0.99)]),
+        ]
+        let plan = BagMLClassifier.autoAcceptPlan(
+            predictions: predictions,
+            untaggedSpecimenIDs: [sure, close, low],
+            threshold: 0.90
+        )
+        XCTAssertEqual(plan.map(\.specimenID), [sure])
+        XCTAssertEqual(plan.first?.label, "albert-heijn")
+    }
+
+    func testCalibrationMeasuresPrecisionAboveThreshold() {
+        let summary = BagMLEvaluationSummary(
+            labeledCount: 4,
+            distinctBrands: 2,
+            countsByBrand: ["albert-heijn": 2, "jumbo": 2],
+            leaveOneOutEvaluatedCount: 4,
+            leaveOneOutCorrectCount: 3,
+            leaveOneOutAccuracy: 0.75,
+            leaveOneOutOutcomes: [
+                BagMLOutcome(confidence: 0.95, correct: true),
+                BagMLOutcome(confidence: 0.92, correct: true),
+                BagMLOutcome(confidence: 0.91, correct: false),
+                BagMLOutcome(confidence: 0.60, correct: true),
+            ]
+        )
+        let at90 = summary.calibration(atThreshold: 0.90)
+        XCTAssertEqual(at90.sampleCount, 3)
+        XCTAssertEqual(at90.correctCount, 2)
+        XCTAssertEqual(at90.precision ?? 0, 2.0 / 3.0, accuracy: 0.0001)
+        XCTAssertNil(summary.calibration(atThreshold: 0.99).precision)
+    }
 }

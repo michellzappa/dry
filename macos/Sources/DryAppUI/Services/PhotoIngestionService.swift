@@ -68,6 +68,8 @@ public final class PhotoIngestionService {
         static let livePublishEnabled = "dry.livePublishEnabled"
         static let livePublishEndpoint = "dry.livePublishEndpoint"
         static let livePublishGPSPolicy = "dry.livePublishGPSPolicy"
+        static let bagMLAutoAcceptThreshold = "dry.bagMLAutoAcceptThreshold"
+        static let bagMLAutoAcceptedIDs = "dry.bagMLAutoAcceptedIDs"
     }
 
     public static let defaultLiveEndpoint = "https://dry.michellzappa.com"
@@ -157,6 +159,20 @@ public final class PhotoIngestionService {
     public var bagMLProgressTotal: Int = 0
     public var bagMLError: String?
 
+    /// Top-guess confidence at or above which Bag ML labels are accepted without review.
+    public var bagMLAutoAcceptThreshold: Double = 0.90 {
+        didSet { defaults.set(bagMLAutoAcceptThreshold, forKey: DefaultsKey.bagMLAutoAcceptThreshold) }
+    }
+    /// Specimens whose Bag Origin came from an auto-accept and that mz has not confirmed yet.
+    /// They stay out of the training set, so the model never trains on its own guesses.
+    public private(set) var autoAcceptedBagOriginIDs: Set<UUID> = [] {
+        didSet {
+            defaults.set(autoAcceptedBagOriginIDs.map(\.uuidString).sorted(), forKey: DefaultsKey.bagMLAutoAcceptedIDs)
+        }
+    }
+    /// The previous Bag Origin of every Specimen in the last auto-accept, for one-step undo.
+    public private(set) var lastAutoAcceptBatch: [UUID: String?] = [:]
+
     private var undoStack: [UndoSnapshot] = []
     private var redoStack: [UndoSnapshot] = []
     private var observerBridge: PhotoLibraryChangeBridge?
@@ -209,6 +225,11 @@ public final class PhotoIngestionService {
         self.livePublishEndpoint = (savedEndpoint?.isEmpty == false) ? savedEndpoint! : Self.defaultLiveEndpoint
         let savedGPSPolicy = defaults.string(forKey: DefaultsKey.livePublishGPSPolicy).flatMap(GPSPolicy.init(rawValue:)) ?? .coarsen150m
         self.livePublishGPSPolicy = savedGPSPolicy
+        let savedThreshold = defaults.double(forKey: DefaultsKey.bagMLAutoAcceptThreshold)
+        self.bagMLAutoAcceptThreshold = savedThreshold > 0 ? savedThreshold : 0.90
+        self.autoAcceptedBagOriginIDs = Set(
+            (defaults.stringArray(forKey: DefaultsKey.bagMLAutoAcceptedIDs) ?? []).compactMap(UUID.init(uuidString:))
+        )
 
         self.geoResolver = try? AmsterdamGeoResolver.loadBundled()
         self.taxonomy = (try? TaxonomyCatalog.loadBundled()) ?? TaxonomyCatalog(
@@ -1193,6 +1214,7 @@ public final class PhotoIngestionService {
                 continue
             }
             customLabelsSet.insert(raw)
+            if autoAcceptedBagOriginIDs.contains(specimen.id) { continue }
             if let record = cached[specimen.id] {
                 labeled.append((raw, record))
             }
@@ -1261,6 +1283,10 @@ public final class PhotoIngestionService {
     }
 
     public func notifyBagOriginChanged(for specimen: Specimen) {
+        // A label mz set or confirmed by hand is trusted training data.
+        if autoAcceptedBagOriginIDs.contains(specimen.id) {
+            autoAcceptedBagOriginIDs.remove(specimen.id)
+        }
         persistAndBackup()
         syncGeneration += 1
         guard enableBagML else { return }
@@ -1275,6 +1301,62 @@ public final class PhotoIngestionService {
         recordUndo("Accept ML Bag Origin", for: specimen)
         specimen.bagOrigin = label
         notifyBagOriginChanged(for: specimen)
+    }
+
+    /// Untagged, non-missing Specimens whose top guess passes the auto-accept threshold.
+    public func bagMLAutoAcceptPlan() -> [BagMLAutoAcceptCandidate] {
+        let untagged = Set(
+            fetchAllSpecimens()
+                .filter { !($0.heroCapture?.missingFromPhotos ?? true) && isBlank($0.bagOrigin) }
+                .map(\.id)
+        )
+        return BagMLClassifier.autoAcceptPlan(
+            predictions: bagMLPredictions,
+            untaggedSpecimenIDs: untagged,
+            threshold: bagMLAutoAcceptThreshold
+        )
+    }
+
+    /// Sets Bag Origin on every Specimen in the plan in one step. Returns how many changed.
+    @discardableResult
+    public func autoAcceptBagMLOrigins() -> Int {
+        let plan = bagMLAutoAcceptPlan()
+        guard !plan.isEmpty else { return 0 }
+        var batch: [UUID: String?] = [:]
+        var accepted: Set<UUID> = []
+        for candidate in plan {
+            guard let specimen = fetchSpecimen(id: candidate.specimenID) else { continue }
+            batch[specimen.id] = specimen.bagOrigin
+            specimen.bagOrigin = candidate.label
+            accepted.insert(specimen.id)
+        }
+        lastAutoAcceptBatch = batch
+        autoAcceptedBagOriginIDs.formUnion(accepted)
+        persistAndBackup()
+        syncGeneration += 1
+        recomputeBagMLPredictions()
+        return accepted.count
+    }
+
+    /// Restores every Specimen of the last auto-accept to its previous Bag Origin.
+    public func undoLastAutoAccept() {
+        guard !lastAutoAcceptBatch.isEmpty else { return }
+        for (id, previous) in lastAutoAcceptBatch {
+            guard let specimen = fetchSpecimen(id: id) else { continue }
+            specimen.bagOrigin = previous
+            autoAcceptedBagOriginIDs.remove(id)
+        }
+        lastAutoAcceptBatch = [:]
+        persistAndBackup()
+        syncGeneration += 1
+        recomputeBagMLPredictions()
+    }
+
+    /// Marks an auto-accepted label as checked by mz, so it becomes training data.
+    public func confirmAutoAcceptedOrigin(for specimen: Specimen) {
+        guard autoAcceptedBagOriginIDs.contains(specimen.id) else { return }
+        autoAcceptedBagOriginIDs.remove(specimen.id)
+        recomputeBagMLPredictions()
     }
 
     public func acceptBagMLBikeBrand(_ label: String, for specimen: Specimen) {
