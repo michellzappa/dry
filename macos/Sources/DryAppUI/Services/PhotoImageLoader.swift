@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 import os
 import Photos
 
@@ -49,6 +50,16 @@ public final class PhotoImageLoader {
 
         store(cgImage, forKey: key, isThumbnail: isThumbnail)
         return cgImage
+    }
+
+    public func loadFullResolutionCGImage(
+        localIdentifier: String,
+        allowNetworkAccess: Bool = true
+    ) async -> CGImage? {
+        await Self.fetchFullResolutionCGImage(
+            localIdentifier: localIdentifier,
+            allowNetworkAccess: allowNetworkAccess
+        )
     }
 
     public func clearCache() {
@@ -119,5 +130,56 @@ public final class PhotoImageLoader {
                 continuation.resume(returning: cgImage)
             }
         }
+    }
+
+    private static func fetchFullResolutionCGImage(
+        localIdentifier: String,
+        allowNetworkAccess: Bool
+    ) async -> CGImage? {
+        let fetchResult = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil)
+        guard let asset = fetchResult.firstObject else { return nil }
+
+        let fallbackMax = max(asset.pixelWidth, asset.pixelHeight)
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = allowNetworkAccess
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+
+        let resumed = OSAllocatedUnfairLock(initialState: false)
+        let imageData = await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+            PHImageManager.default().requestImageDataAndOrientation(
+                for: asset,
+                options: options
+            ) { data, _, _, _ in
+                let shouldResume = resumed.withLock { alreadyResumed -> Bool in
+                    if alreadyResumed { return false }
+                    alreadyResumed = true
+                    return true
+                }
+                guard shouldResume else { return }
+                continuation.resume(returning: data)
+            }
+        }
+
+        guard let data = imageData,
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let rawW = (props?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let rawH = (props?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let maxEdge = max(max(rawW, rawH), max(fallbackMax, 1))
+
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        if let oriented = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) {
+            return oriented
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 }

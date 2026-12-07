@@ -13,12 +13,12 @@ dry/
 │   ├── taxonomy.json
 │   └── bundle.schema.json
 ├── scripts/               # fetch-amsterdam-geo.mjs, sync-spec.mjs, and verification scripts
-├── macos/                 # SwiftUI macOS curator app (Phase 1 v0 built)
+├── macos/                 # SwiftUI macOS curator app (Phase 1 & 2 built)
 │   ├── Package.swift      # Local Swift 6 package (DryCore, DryAppUI, DryCoreTests, DryAppUITests)
 │   ├── project.yml        # XcodeGen source of truth
 │   ├── Sources/
-│   │   ├── DryCore/       # Models, ExifParser, ClusterEngine, FramingMath, AmsterdamGeoResolver, Resources/
-│   │   └── DryAppUI/      # SwiftData models, PhotoKit sync, Triage/Catalog/Settings views
+│   │   ├── DryCore/       # Models, ExifParser, ClusterEngine, FramingMath, CropRenderer, BundleSchema, PrintPackFormatter, AmsterdamGeoResolver, Resources/
+│   │   └── DryAppUI/      # SwiftData models, PhotoKit sync, Web/Print exporters, Keychain AI assist, Triage/Catalog/Export/Settings views
 │   ├── Dry/               # App entry point and future app resources
 │   └── Tests/
 │       ├── DryCoreTests/  # Pure unit tests with zero live Photos dependency

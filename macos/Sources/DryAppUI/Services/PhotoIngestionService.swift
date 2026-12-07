@@ -44,6 +44,12 @@ private struct UndoSnapshot {
     let cropHeight: Double
     let rotationDegrees: Double
     let aspectRatioRaw: String
+    let bikeBrand: String?
+    let bagOrigin: String?
+    let bagType: String?
+    let bagColor: String?
+    let integrityRaw: String?
+    let pendingSuggestionJSON: Data?
 }
 
 /// Coordinates PhotoKit sync, clustering, GeoJSON lookup, Triage mutations, and backups.
@@ -57,6 +63,8 @@ public final class PhotoIngestionService {
         static let missingGPSTimeDelta = "dry.missingGPSTimeDelta"
         static let resolutionFloorPx = "dry.resolutionFloorPx"
         static let allowNetworkDownload = "dry.allowNetworkDownload"
+        static let aiProvider = "dry.aiProvider"
+        static let aiModelId = "dry.aiModelId"
     }
 
     private static let maxConcurrentExif = 4
@@ -66,6 +74,7 @@ public final class PhotoIngestionService {
     public let taxonomy: TaxonomyCatalog
     public let backupService: LibraryBackupService
     public let imageLoader: PhotoImageLoader
+    public let visionService: VisionSuggestionService
 
     public var albumTitle: String {
         didSet { UserDefaults.standard.set(albumTitle, forKey: DefaultsKey.albumTitle) }
@@ -85,14 +94,22 @@ public final class PhotoIngestionService {
     public var allowNetworkDownload: Bool {
         didSet { UserDefaults.standard.set(allowNetworkDownload, forKey: DefaultsKey.allowNetworkDownload) }
     }
+    public var aiProvider: AIProviderKind {
+        didSet { UserDefaults.standard.set(aiProvider.rawValue, forKey: DefaultsKey.aiProvider) }
+    }
+    public var aiModelId: String {
+        didSet { UserDefaults.standard.set(aiModelId, forKey: DefaultsKey.aiModelId) }
+    }
 
     public var authorizationStatus: PHAuthorizationStatus = .notDetermined
     public var availableAlbums: [AlbumOption] = []
     public var isSyncing: Bool = false
+    public var isRequestingSuggestion: Bool = false
     public var progressCompleted: Int = 0
     public var progressTotal: Int = 0
     public var lastSyncSummary: String?
     public var errorMessage: String?
+    public var suggestionError: String?
     public var lastBackupPath: String?
     public var syncGeneration: Int = 0
 
@@ -104,11 +121,13 @@ public final class PhotoIngestionService {
         modelContext: ModelContext,
         backupService: LibraryBackupService = LibraryBackupService(),
         imageLoader: PhotoImageLoader = PhotoImageLoader(),
+        visionService: VisionSuggestionService = VisionSuggestionService(),
         observeLibraryChanges: Bool = true
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
         self.imageLoader = imageLoader
+        self.visionService = visionService
 
         let defaults = UserDefaults.standard
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
@@ -118,6 +137,11 @@ public final class PhotoIngestionService {
         let savedFloor = defaults.integer(forKey: DefaultsKey.resolutionFloorPx)
         self.resolutionFloorPx = savedFloor > 0 ? savedFloor : 1600
         self.allowNetworkDownload = defaults.object(forKey: DefaultsKey.allowNetworkDownload) as? Bool ?? true
+
+        let savedProvider = defaults.string(forKey: DefaultsKey.aiProvider).flatMap(AIProviderKind.init(rawValue:)) ?? .anthropic
+        self.aiProvider = savedProvider
+        let savedModel = defaults.string(forKey: DefaultsKey.aiModelId)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.aiModelId = (savedModel?.isEmpty == false) ? savedModel! : savedProvider.defaultModel
 
         self.geoResolver = try? AmsterdamGeoResolver.loadBundled()
         self.taxonomy = (try? TaxonomyCatalog.loadBundled()) ?? TaxonomyCatalog(
@@ -597,6 +621,145 @@ public final class PhotoIngestionService {
         syncGeneration += 1
     }
 
+    // MARK: - Optional On-Demand AI Suggestions
+
+    public func pendingSuggestion(for specimen: Specimen) -> TriageSuggestion? {
+        guard let data = specimen.pendingSuggestionJSON else { return nil }
+        return try? JSONDecoder().decode(TriageSuggestion.self, from: data)
+    }
+
+    public func requestSuggestion(for specimen: Specimen) async {
+        guard !isRequestingSuggestion else { return }
+        suggestionError = nil
+
+        guard let apiKey = KeychainStore.loadAPIKey(for: aiProvider) else {
+            suggestionError = VisionSuggestionError.missingAPIKey(aiProvider).localizedDescription
+            return
+        }
+        guard let heroID = specimen.heroCapture?.localIdentifier else {
+            suggestionError = VisionSuggestionError.missingHeroImage.localizedDescription
+            return
+        }
+
+        isRequestingSuggestion = true
+        defer { isRequestingSuggestion = false }
+
+        guard let image = await imageLoader.loadImage(
+            localIdentifier: heroID,
+            targetLongEdge: 1024,
+            allowNetworkAccess: allowNetworkDownload
+        ) else {
+            suggestionError = VisionSuggestionError.missingHeroImage.localizedDescription
+            return
+        }
+
+        do {
+            let suggestion = try await visionService.suggest(
+                sourceImage: image,
+                taxonomy: taxonomy,
+                provider: aiProvider,
+                modelId: aiModelId,
+                apiKey: apiKey
+            )
+            specimen.pendingSuggestionJSON = try JSONEncoder().encode(suggestion)
+            persistAndBackup()
+            syncGeneration += 1
+        } catch {
+            suggestionError = error.localizedDescription
+        }
+    }
+
+    public func acceptAllSuggestions(for specimen: Specimen) {
+        guard let suggestion = pendingSuggestion(for: specimen) else { return }
+        recordUndo("Accept AI Suggestions", for: specimen)
+
+        if let crop = suggestion.crop {
+            specimen.framing = FramingState(
+                crop: crop,
+                rotationDegrees: specimen.rotationDegrees,
+                aspectRatio: specimen.aspectRatio
+            )
+        }
+        if isBlank(specimen.bikeBrand), let value = suggestion.bikeBrand {
+            specimen.bikeBrand = value
+        }
+        if isBlank(specimen.bagOrigin), let value = suggestion.bagOrigin {
+            specimen.bagOrigin = value
+        }
+        if isBlank(specimen.bagType), let value = suggestion.bagType {
+            specimen.bagType = value
+        }
+        if isBlank(specimen.bagColor), let value = suggestion.bagColor {
+            specimen.bagColor = value
+        }
+        if specimen.integrity == nil, let value = suggestion.integrity {
+            specimen.integrity = value
+        }
+
+        specimen.pendingSuggestionJSON = nil
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    public func acceptSuggestedCrop(for specimen: Specimen) {
+        guard let suggestion = pendingSuggestion(for: specimen), let crop = suggestion.crop else { return }
+        recordUndo("Accept AI Crop", for: specimen)
+        specimen.framing = FramingState(
+            crop: crop,
+            rotationDegrees: specimen.rotationDegrees,
+            aspectRatio: specimen.aspectRatio
+        )
+        let updated = TriageSuggestion(
+            crop: nil,
+            bikeBrand: suggestion.bikeBrand,
+            bagOrigin: suggestion.bagOrigin,
+            bagType: suggestion.bagType,
+            bagColor: suggestion.bagColor,
+            integrity: suggestion.integrity,
+            confidenceByField: suggestion.confidenceByField,
+            modelId: suggestion.modelId,
+            generatedAt: suggestion.generatedAt
+        )
+        specimen.pendingSuggestionJSON = try? JSONEncoder().encode(updated)
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    public func acceptSuggestedTag(_ field: String, for specimen: Specimen) {
+        guard let suggestion = pendingSuggestion(for: specimen) else { return }
+        recordUndo("Accept AI Tag", for: specimen)
+
+        switch field {
+        case "bikeBrand":
+            if isBlank(specimen.bikeBrand) { specimen.bikeBrand = suggestion.bikeBrand }
+        case "bagOrigin":
+            if isBlank(specimen.bagOrigin) { specimen.bagOrigin = suggestion.bagOrigin }
+        case "bagType":
+            if isBlank(specimen.bagType) { specimen.bagType = suggestion.bagType }
+        case "bagColor":
+            if isBlank(specimen.bagColor) { specimen.bagColor = suggestion.bagColor }
+        case "integrity":
+            if specimen.integrity == nil { specimen.integrity = suggestion.integrity }
+        default:
+            break
+        }
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    public func dismissSuggestion(for specimen: Specimen) {
+        guard specimen.pendingSuggestionJSON != nil else { return }
+        recordUndo("Dismiss AI Suggestion", for: specimen)
+        specimen.pendingSuggestionJSON = nil
+        suggestionError = nil
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    private func isBlank(_ value: String?) -> Bool {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+    }
+
     // MARK: - Helpers
 
     private func extractBatch(
@@ -747,7 +910,13 @@ public final class PhotoIngestionService {
             cropWidth: specimen.cropWidth,
             cropHeight: specimen.cropHeight,
             rotationDegrees: specimen.rotationDegrees,
-            aspectRatioRaw: specimen.aspectRatioRaw
+            aspectRatioRaw: specimen.aspectRatioRaw,
+            bikeBrand: specimen.bikeBrand,
+            bagOrigin: specimen.bagOrigin,
+            bagType: specimen.bagType,
+            bagColor: specimen.bagColor,
+            integrityRaw: specimen.integrityRaw,
+            pendingSuggestionJSON: specimen.pendingSuggestionJSON
         )
     }
 
@@ -762,6 +931,12 @@ public final class PhotoIngestionService {
         specimen.cropHeight = snapshot.cropHeight
         specimen.rotationDegrees = snapshot.rotationDegrees
         specimen.aspectRatioRaw = snapshot.aspectRatioRaw
+        specimen.bikeBrand = snapshot.bikeBrand
+        specimen.bagOrigin = snapshot.bagOrigin
+        specimen.bagType = snapshot.bagType
+        specimen.bagColor = snapshot.bagColor
+        specimen.integrityRaw = snapshot.integrityRaw
+        specimen.pendingSuggestionJSON = snapshot.pendingSuggestionJSON
     }
 
     private func persistAndBackup() {

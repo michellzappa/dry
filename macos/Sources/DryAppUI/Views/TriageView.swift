@@ -207,6 +207,7 @@ public struct TriageView: View {
                     isCropEditing: isCropEditing,
                     guide: guide,
                     isMissingFromPhotos: specimen.hasMissingHero,
+                    suggestedCrop: service.pendingSuggestion(for: specimen)?.crop,
                     onCommitFraming: { updated in
                         service.updateFraming(updated, for: specimen)
                     },
@@ -440,6 +441,10 @@ public struct TriageView: View {
 
                 Divider()
 
+                aiSuggestionSection(for: specimen)
+
+                Divider()
+
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Button("Split (⌥S)") {
@@ -513,6 +518,13 @@ public struct TriageView: View {
                 }
             }
             .keyboardShortcut("m", modifiers: .command)
+
+            Button("") {
+                if let specimen = activeSpecimen {
+                    service.acceptAllSuggestions(for: specimen)
+                }
+            }
+            .keyboardShortcut("a", modifiers: [.command, .shift])
         }
         .opacity(0)
         .frame(width: 0, height: 0)
@@ -562,6 +574,11 @@ public struct TriageView: View {
                 return .handled
             case "r":
                 service.resetFraming(for: specimen)
+                return .handled
+            case "a":
+                Task {
+                    await service.requestSuggestion(for: specimen)
+                }
                 return .handled
             case "j":
                 moveSelection(delta: 1)
@@ -646,6 +663,121 @@ public struct TriageView: View {
             return
         }
         selectedSpecimenID = queue.first?.id
+    }
+
+    @ViewBuilder
+    private func aiSuggestionSection(for specimen: Specimen) -> some View {
+        let suggestion = service.pendingSuggestion(for: specimen)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("AI Assist")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                if service.isRequestingSuggestion {
+                    ProgressView().controlSize(.small)
+                }
+                Button("Suggest (A)") {
+                    Task {
+                        await service.requestSuggestion(for: specimen)
+                    }
+                }
+                .controlSize(.small)
+                .disabled(service.isRequestingSuggestion)
+            }
+
+            if let error = service.suggestionError {
+                Text(verbatim: error)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+            }
+
+            if let suggestion {
+                VStack(alignment: .leading, spacing: 6) {
+                    if suggestion.crop != nil {
+                        Button("Apply AI Crop") {
+                            service.acceptSuggestedCrop(for: specimen)
+                        }
+                        .controlSize(.small)
+                    }
+
+                    suggestionChipRow(
+                        label: "Brand",
+                        proposed: suggestion.bikeBrand,
+                        currentIsEmpty: (specimen.bikeBrand ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    ) {
+                        service.acceptSuggestedTag("bikeBrand", for: specimen)
+                    }
+
+                    suggestionChipRow(
+                        label: "Origin",
+                        proposed: suggestion.bagOrigin,
+                        currentIsEmpty: (specimen.bagOrigin ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    ) {
+                        service.acceptSuggestedTag("bagOrigin", for: specimen)
+                    }
+
+                    suggestionChipRow(
+                        label: "Type",
+                        proposed: suggestion.bagType,
+                        currentIsEmpty: (specimen.bagType ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    ) {
+                        service.acceptSuggestedTag("bagType", for: specimen)
+                    }
+
+                    suggestionChipRow(
+                        label: "Color",
+                        proposed: suggestion.bagColor,
+                        currentIsEmpty: (specimen.bagColor ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                    ) {
+                        service.acceptSuggestedTag("bagColor", for: specimen)
+                    }
+
+                    suggestionChipRow(
+                        label: "Integrity",
+                        proposed: suggestion.integrity?.displayLabel,
+                        currentIsEmpty: specimen.integrity == nil
+                    ) {
+                        service.acceptSuggestedTag("integrity", for: specimen)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Accept All (⌘⇧A)") {
+                            service.acceptAllSuggestions(for: specimen)
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+
+                        Button("Dismiss") {
+                            service.dismissSuggestion(for: specimen)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .padding(8)
+                .background(Color.cyan.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func suggestionChipRow(
+        label: String,
+        proposed: String?,
+        currentIsEmpty: Bool,
+        onAccept: @escaping () -> Void
+    ) -> some View {
+        if let proposed, currentIsEmpty {
+            HStack {
+                Text(verbatim: "\(label): \(proposed)")
+                    .font(.caption2)
+                Spacer()
+                Button("Use") {
+                    onAccept()
+                }
+                .controlSize(.mini)
+            }
+        }
     }
 }
 

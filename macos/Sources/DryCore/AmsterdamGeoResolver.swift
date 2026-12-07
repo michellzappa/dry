@@ -53,6 +53,7 @@ public final class AmsterdamGeoResolver: Sendable {
     private struct IndexedFeature: Sendable {
         let bbox: BoundingBox
         let polygons: [IndexedPolygon]
+        let centroid: GPSCoarsener.Coordinates
         let buurtCode: String?
         let buurtName: String?
         let wijkCode: String?
@@ -159,10 +160,13 @@ public final class AmsterdamGeoResolver: Sendable {
                 continue
             }
 
+            let centroid = Self.computeCentroid(polygons: polygons, fallbackBox: featureBox)
+
             indexed.append(
                 IndexedFeature(
                     bbox: featureBox,
                     polygons: polygons,
+                    centroid: centroid,
                     buurtCode: feature.properties.buurtCode,
                     buurtName: feature.properties.buurtName,
                     wijkCode: feature.properties.wijkCode,
@@ -178,6 +182,14 @@ public final class AmsterdamGeoResolver: Sendable {
 
     public var featureCount: Int {
         features.count
+    }
+
+    /// Returns a deterministic representative coordinate for the specified Buurt code.
+    public func centroid(forBuurtCode code: String?) -> GPSCoarsener.Coordinates? {
+        guard let code = code?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty else {
+            return nil
+        }
+        return features.first { $0.buurtCode == code }?.centroid
     }
 
     /// Resolves WGS84 coordinates to a Buurt, Wijk, and Stadsdeel.
@@ -238,6 +250,35 @@ public final class AmsterdamGeoResolver: Sendable {
         }
 
         return BoundingBox(minLon: minLon, minLat: minLat, maxLon: maxLon, maxLat: maxLat)
+    }
+
+    private static func computeCentroid(
+        polygons: [IndexedPolygon],
+        fallbackBox: BoundingBox
+    ) -> GPSCoarsener.Coordinates {
+        if let firstPoly = polygons.first, !firstPoly.exterior.isEmpty {
+            var sumLon = 0.0
+            var sumLat = 0.0
+            for point in firstPoly.exterior {
+                sumLon += point.lon
+                sumLat += point.lat
+            }
+            let avgLon = sumLon / Double(firstPoly.exterior.count)
+            let avgLat = sumLat / Double(firstPoly.exterior.count)
+            if firstPoly.contains(lon: avgLon, lat: avgLat) {
+                return GPSCoarsener.Coordinates(
+                    latitude: (avgLat * 1_000_000).rounded() / 1_000_000,
+                    longitude: (avgLon * 1_000_000).rounded() / 1_000_000
+                )
+            }
+        }
+
+        let centerLat = (fallbackBox.minLat + fallbackBox.maxLat) / 2.0
+        let centerLon = (fallbackBox.minLon + fallbackBox.maxLon) / 2.0
+        return GPSCoarsener.Coordinates(
+            latitude: (centerLat * 1_000_000).rounded() / 1_000_000,
+            longitude: (centerLon * 1_000_000).rounded() / 1_000_000
+        )
     }
 
     private static func pointInRing(lon: Double, lat: Double, ring: [Point]) -> Bool {

@@ -89,6 +89,7 @@ public struct FramingCanvasView: View {
     public let isCropEditing: Bool
     public let guide: FramingGuide
     public let isMissingFromPhotos: Bool
+    public let suggestedCrop: NormalizedRect?
 
     public let onCommitFraming: (FramingState) -> Void
     public let onToggleCropEditing: () -> Void
@@ -105,6 +106,7 @@ public struct FramingCanvasView: View {
         isCropEditing: Bool,
         guide: FramingGuide,
         isMissingFromPhotos: Bool,
+        suggestedCrop: NormalizedRect? = nil,
         onCommitFraming: @escaping (FramingState) -> Void,
         onToggleCropEditing: @escaping () -> Void,
         onCycleGuide: @escaping () -> Void,
@@ -116,6 +118,7 @@ public struct FramingCanvasView: View {
         self.isCropEditing = isCropEditing
         self.guide = guide
         self.isMissingFromPhotos = isMissingFromPhotos
+        self.suggestedCrop = suggestedCrop
         self.onCommitFraming = onCommitFraming
         self.onToggleCropEditing = onToggleCropEditing
         self.onCycleGuide = onCycleGuide
@@ -192,6 +195,32 @@ public struct FramingCanvasView: View {
         // Guide overlay inside cropBox.
         guideOverlay(in: cropBox)
             .allowsHitTesting(false)
+
+        if let suggestedCrop {
+            let ghostBox = CGRect(
+                x: imageRect.minX + suggestedCrop.x * imageRect.width,
+                y: imageRect.minY + suggestedCrop.y * imageRect.height,
+                width: suggestedCrop.width * imageRect.width,
+                height: suggestedCrop.height * imageRect.height
+            )
+            ZStack(alignment: .topLeading) {
+                Rectangle()
+                    .strokeBorder(
+                        Color.cyan.opacity(0.9),
+                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
+                    )
+                Text("AI")
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color.cyan.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
+                    .foregroundStyle(.black)
+                    .padding(4)
+            }
+            .frame(width: ghostBox.width, height: ghostBox.height)
+            .position(x: ghostBox.midX, y: ghostBox.midY)
+            .allowsHitTesting(false)
+        }
 
         // Crop frame border + pan drag area.
         Rectangle()

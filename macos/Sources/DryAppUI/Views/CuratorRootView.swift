@@ -27,6 +27,7 @@ public struct CuratorRootView: View {
     @State private var workspaceMode: WorkspaceMode = .triage
     @State private var selectedSpecimenID: UUID?
     @State private var showSettings: Bool = false
+    @State private var showExportSheet: Bool = false
 
     public init() {}
 
@@ -147,10 +148,21 @@ public struct CuratorRootView: View {
                 }
                 .help("Settings (⌘,)")
                 .keyboardShortcut(",", modifiers: .command)
+
+                Button {
+                    showExportSheet = true
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
+                .help("Export Web Bundle or Print Pack (⌘E)")
+                .keyboardShortcut("e", modifiers: .command)
             }
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(service: service)
+        }
+        .sheet(isPresented: $showExportSheet) {
+            ExportSheet(service: service, specimens: allSpecimens)
         }
         .background {
             Group {

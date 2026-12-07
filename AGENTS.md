@@ -6,7 +6,7 @@ Operational guide for every coding agent in this repository. `CLAUDE.md` imports
 
 Dry is a personal macOS curation app and a public static web archive for Amsterdam bicycle saddles covered in plastic bags.
 
-Current status: Phase 1 macOS Curator v0 and unit tests are built in `macos/`, alongside the Phase 0 PhotoKit spike. See [docs/06-roadmap.md](docs/06-roadmap.md).
+Current status: Phase 1 Curator v0 and Phase 2 Exporters with optional AI Assist are built in `macos/`. See [docs/06-roadmap.md](docs/06-roadmap.md).
 
 ## Running checks
 

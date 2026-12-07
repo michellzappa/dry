@@ -76,4 +76,14 @@ final class AmsterdamGeoResolverTests: XCTestCase {
         let insideHole = resolver.resolve(latitude: 52.35, longitude: 4.85)
         XCTAssertEqual(insideHole.status, .outsideAmsterdam)
     }
+
+    func testBuurtCentroidLookup() throws {
+        let resolver = try AmsterdamGeoResolver.loadBundled()
+        let centroid = try XCTUnwrap(resolver.centroid(forBuurtCode: "KE01"))
+        let resolved = resolver.resolve(latitude: centroid.latitude, longitude: centroid.longitude)
+        XCTAssertEqual(resolved.status, .resolved)
+        XCTAssertEqual(resolved.buurtCode, "KE01")
+        XCTAssertEqual(resolved.buurtName, "Frans Halsbuurt")
+        XCTAssertNil(resolver.centroid(forBuurtCode: "UNKNOWN"))
+    }
 }
