@@ -1,6 +1,6 @@
 # Dry
 
-Dry is an open-source exhibition archive and native macOS curator by Michell Zappa documenting expensive electric bikes in Amsterdam with disposable plastic bags pulled over their saddles.
+Dry is an open-source exhibition archive and native macOS curator by Michell Zappa documenting electric bikes in Amsterdam with disposable plastic bags pulled over their saddles.
 
 Live archive: [dry.michellzappa.com](https://dry.michellzappa.com)
 Source repository: [github.com/michellzappa/dry](https://github.com/michellzappa/dry)

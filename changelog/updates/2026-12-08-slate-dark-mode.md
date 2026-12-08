@@ -6,4 +6,4 @@ platforms: [web]
 refs: []
 ---
 
-**dry.michellzappa.com now supports native cool-slate dark mode via OS appearance preferences.** Shared CSS tokens switch from warm paper in light mode to cool slate tones (`#0f172a` background and `#172235` surfaces), `color-scheme: light dark` and `theme-color` meta tags apply across both Next.js pages and Worker-rendered specimen pages, and map controls plus About charts adapt cleanly without browser-inverted brown hues.
+**dry.michellzappa.com now supports native cool-slate dark mode and reflects current Amsterdam e-bike pricing.** Shared CSS tokens switch from warm paper in light mode to cool slate tones (`#0f172a` background and `#172235` surfaces), `color-scheme: light dark` and `theme-color` meta tags apply across Next.js and Worker-rendered specimen pages, map controls and About charts adapt cleanly without brown inversion, and archive plus About copy describes €3,000 to €4,000 electric bikes without calling the city rich.
