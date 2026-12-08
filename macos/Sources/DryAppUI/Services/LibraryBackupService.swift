@@ -5,7 +5,11 @@ import SwiftData
 /// Automatically mirrors SwiftData Specimens, Captures, and ExportPresets to JSON.
 @MainActor
 public final class LibraryBackupService {
-    public init() {}
+    public let customBackupURL: URL?
+
+    public init(backupURL: URL? = nil) {
+        self.customBackupURL = backupURL
+    }
 
     public static func defaultBackupURL() -> URL {
         DryModelContainer.appSupportDirectory()
@@ -121,7 +125,7 @@ public final class LibraryBackupService {
         albumTitle: String,
         to url: URL? = nil
     ) throws -> URL {
-        let targetURL = url ?? Self.defaultBackupURL()
+        let targetURL = url ?? customBackupURL ?? Self.defaultBackupURL()
         try FileManager.default.createDirectory(
             at: targetURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
