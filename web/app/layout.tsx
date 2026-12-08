@@ -3,41 +3,39 @@ import { LiveArchiveProvider } from "@/components/LiveArchiveProvider";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { loadBundle } from "@/lib/archive";
+import siteCopy from "@/lib/site-copy.json";
 import "./globals.css";
 
-const SITE_URL = "https://dry.michellzappa.com";
-const DEFAULT_TITLE = "Dry | Covered electric bike saddles in Amsterdam";
-const DEFAULT_DESCRIPTION =
-  "Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: DEFAULT_TITLE,
-  description: DEFAULT_DESCRIPTION,
+  metadataBase: new URL(siteCopy.siteUrl),
+  title: siteCopy.home.title,
+  description: siteCopy.home.description,
+  authors: [{ name: siteCopy.authorName, url: siteCopy.authorUrl }],
+  creator: siteCopy.authorName,
   icons: {
     icon: "/icon.png",
     apple: "/apple-icon.png",
   },
   openGraph: {
     type: "website",
-    siteName: "Dry",
+    siteName: siteCopy.siteName,
     locale: "en_US",
-    title: DEFAULT_TITLE,
-    description: DEFAULT_DESCRIPTION,
+    title: siteCopy.home.title,
+    description: siteCopy.home.description,
     url: "/",
     images: [
       {
         url: "/og/index.jpg",
         width: 1200,
         height: 630,
-        alt: "Dry: Electric bikes in Amsterdam with plastic bags over their saddles",
+        alt: siteCopy.home.ogAlt,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: DEFAULT_TITLE,
-    description: DEFAULT_DESCRIPTION,
+    title: siteCopy.home.title,
+    description: siteCopy.home.description,
     images: ["/og/index.jpg"],
   },
 };
@@ -51,6 +49,14 @@ export default function RootLayout({
 
   return (
     <html lang="en">
+      <head>
+        <script
+          defer
+          data-domain={siteCopy.plausibleDomain}
+          data-api="/api/event"
+          src="/api/script.js"
+        />
+      </head>
       <body className="flex min-h-screen flex-col antialiased">
         <LiveArchiveProvider initialBundle={bundle}>
           <SiteHeader />

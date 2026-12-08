@@ -14,7 +14,7 @@ const fontDir = path.join(
 const OG_WIDTH = 1200;
 const OG_HEIGHT = 630;
 const MAX_CARD_BYTES = 300_000;
-const JPEG_QUALITY = 82;
+const JPEG_QUALITIES = [82, 76, 70, 62];
 
 const fonts = [
   { weight: 400, file: "inter-latin-400-normal.woff" },
@@ -40,58 +40,78 @@ const h = (type, props, ...children) => ({
   },
 });
 
-function decodeEntities(text) {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+function loadDataUri(filePath, mimeType) {
+  if (!fs.existsSync(filePath)) return null;
+  const b64 = fs.readFileSync(filePath).toString("base64");
+  return `data:${mimeType};base64,${b64}`;
 }
 
-function readPageMeta(htmlPath) {
-  const html = fs.readFileSync(htmlPath, "utf8");
-  const ogTitle =
-    html.match(/<meta\s+(?:[^>]*?\s+)?property=["']og:title["'][^>]*?content=["']([^"']*)["']/i)?.[1] ||
-    html.match(/<meta\s+(?:[^>]*?\s+)?content=["']([^"']*)["'][^>]*?property=["']og:title["']/i)?.[1] ||
-    html.match(/<title>([^<]*)<\/title>/i)?.[1] ||
-    "Dry";
-  const ogDesc =
-    html.match(/<meta\s+(?:[^>]*?\s+)?property=["']og:description["'][^>]*?content=["']([^"']*)["']/i)?.[1] ||
-    html.match(/<meta\s+(?:[^>]*?\s+)?content=["']([^"']*)["'][^>]*?property=["']og:description["']/i)?.[1] ||
-    html.match(/<meta\s+(?:[^>]*?\s+)?name=["']description["'][^>]*?content=["']([^"']*)["']/i)?.[1] ||
-    "";
-
-  return {
-    title: decodeEntities(ogTitle.trim()),
-    description: decodeEntities(ogDesc.trim()),
-  };
+function pickHeadlineFontSize(headline) {
+  if (headline.length <= 28) return 48;
+  if (headline.length <= 48) return 40;
+  if (headline.length <= 68) return 34;
+  if (headline.length <= 92) return 28;
+  throw new Error(`og-cards: headline is too long to fit cleanly (${headline.length} chars): "${headline}"`);
 }
 
-function pickTitleFontSize(title) {
-  if (title.length <= 24) return 68;
-  if (title.length <= 42) return 56;
-  if (title.length <= 68) return 46;
-  if (title.length <= 96) return 38;
-  throw new Error(`og-cards: title is too long to fit cleanly (${title.length} chars): "${title}"`);
-}
-
-function fitDescription(description, titleFontSize) {
+function fitDescription(description, headlineSize) {
   const clean = description.replace(/\s+/g, " ").trim();
   if (!clean) return "";
-  const limit = titleFontSize >= 56 ? 118 : 96;
+  const limit = headlineSize >= 34 ? 195 : 155;
   if (clean.length <= limit) return clean;
   const sentences = clean.split(/(?<=[.!?])\s+/).filter(Boolean);
   for (let i = sentences.length - 1; i >= 1; i--) {
     const candidate = sentences.slice(0, i).join(" ");
     if (candidate.length <= limit) return candidate;
   }
-  return "";
+  return `${clean.slice(0, limit - 3).trimEnd()}...`;
 }
 
-function cardElement({ title, description, routePath, sectionLabel, iconDataUri, siteHost }) {
-  const titleSize = pickTitleFontSize(title);
-  const shownDescription = fitDescription(description, titleSize);
+function mattedPlate({ dataUri, width, height, pad = 6 }) {
+  return h(
+    "div",
+    {
+      style: {
+        display: "flex",
+        padding: pad,
+        backgroundColor: "#ffffff",
+        border: "1px solid #dad7ce",
+        borderRadius: 4,
+      },
+    },
+    dataUri
+      ? h("img", {
+          src: dataUri,
+          width,
+          height,
+          style: {
+            objectFit: "cover",
+            borderRadius: 2,
+          },
+        })
+      : h("div", {
+          style: {
+            width,
+            height,
+            backgroundColor: "#e6e4dc",
+          },
+        })
+  );
+}
+
+function cardElement({
+  eyebrow,
+  headline,
+  description,
+  routePath,
+  sectionLabel,
+  footerTagline,
+  iconDataUri,
+  plates,
+  siteHost,
+}) {
+  const headlineSize = pickHeadlineFontSize(headline);
+  const shownDescription = fitDescription(description, headlineSize);
 
   return h(
     "div",
@@ -101,9 +121,11 @@ function cardElement({ title, description, routePath, sectionLabel, iconDataUri,
         height: OG_HEIGHT,
         boxSizing: "border-box",
         display: "flex",
-        flexDirection: "column",
+        flexDirection: "row",
+        alignItems: "stretch",
         justifyContent: "space-between",
-        padding: "64px 72px",
+        gap: 44,
+        padding: "48px 56px",
         backgroundColor: "#f6f5f1",
         color: "#181816",
         fontFamily: "Inter",
@@ -114,8 +136,9 @@ function cardElement({ title, description, routePath, sectionLabel, iconDataUri,
       "div",
       {
         style: {
+          width: 522,
           display: "flex",
-          alignItems: "center",
+          flexDirection: "column",
           justifyContent: "space-between",
         },
       },
@@ -125,30 +148,56 @@ function cardElement({ title, description, routePath, sectionLabel, iconDataUri,
           style: {
             display: "flex",
             alignItems: "center",
-            gap: 18,
+            justifyContent: "space-between",
           },
         },
-        iconDataUri
-          ? h("img", {
-              src: iconDataUri,
-              width: 56,
-              height: 56,
-              style: {
-                borderRadius: 12,
-                border: "1px solid #e3e1d9",
-              },
-            })
-          : null,
         h(
           "div",
           {
             style: {
-              fontSize: 32,
-              fontWeight: 700,
-              letterSpacing: "-0.02em",
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
             },
           },
-          "Dry"
+          iconDataUri
+            ? h("img", {
+                src: iconDataUri,
+                width: 44,
+                height: 44,
+                style: {
+                  borderRadius: 10,
+                  border: "1px solid #e3e1d9",
+                },
+              })
+            : null,
+          h(
+            "div",
+            {
+              style: {
+                fontSize: 28,
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
+              },
+            },
+            "Dry"
+          )
+        ),
+        h(
+          "div",
+          {
+            style: {
+              display: "flex",
+              alignItems: "center",
+              padding: "6px 14px",
+              borderRadius: 999,
+              backgroundColor: "#1c4e80",
+              color: "#ffffff",
+              fontSize: 15,
+              fontWeight: 600,
+            },
+          },
+          sectionLabel
         )
       ),
       h(
@@ -156,121 +205,183 @@ function cardElement({ title, description, routePath, sectionLabel, iconDataUri,
         {
           style: {
             display: "flex",
-            alignItems: "center",
-            padding: "8px 16px",
-            borderRadius: 999,
-            backgroundColor: "#1c4e80",
-            color: "#ffffff",
-            fontSize: 18,
-            fontWeight: 600,
+            flexDirection: "column",
+            gap: 14,
           },
         },
-        sectionLabel
+        h(
+          "div",
+          {
+            style: {
+              fontSize: 13,
+              fontWeight: 600,
+              letterSpacing: "0.14em",
+              color: "#63625c",
+            },
+          },
+          eyebrow
+        ),
+        h(
+          "div",
+          {
+            style: {
+              fontSize: headlineSize,
+              fontWeight: 700,
+              lineHeight: 1.08,
+              letterSpacing: "-0.03em",
+              color: "#181816",
+            },
+          },
+          headline
+        ),
+        shownDescription
+          ? h(
+              "div",
+              {
+                style: {
+                  fontSize: 20,
+                  fontWeight: 400,
+                  lineHeight: 1.42,
+                  color: "#63625c",
+                },
+              },
+              shownDescription
+            )
+          : null
+      ),
+      h(
+        "div",
+        {
+          style: {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            borderTop: "1px solid #e3e1d9",
+            paddingTop: 18,
+            fontSize: 16,
+            fontWeight: 600,
+            color: "#63625c",
+          },
+        },
+        h("div", {}, `${siteHost}${routePath === "/" ? "" : routePath}`),
+        h("div", { style: { color: "#1c4e80" } }, footerTagline)
       )
     ),
     h(
       "div",
       {
         style: {
+          width: 522,
           display: "flex",
-          flexDirection: "column",
-          gap: 18,
-          maxWidth: 960,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 14,
         },
       },
       h(
         "div",
         {
           style: {
-            fontSize: titleSize,
-            fontWeight: 700,
-            lineHeight: 1.12,
-            letterSpacing: "-0.03em",
-            color: "#181816",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-start",
+            gap: 10,
           },
         },
-        title
-      ),
-      shownDescription
-        ? h(
-            "div",
-            {
-              style: {
-                fontSize: 28,
-                fontWeight: 400,
-                lineHeight: 1.38,
-                color: "#63625c",
-              },
+        mattedPlate({ dataUri: plates[0], width: 288, height: 360, pad: 8 }),
+        h(
+          "div",
+          {
+            style: {
+              fontSize: 12,
+              fontWeight: 600,
+              letterSpacing: "0.1em",
+              color: "#63625c",
             },
-            shownDescription
-          )
-        : null
-    ),
-    h(
-      "div",
-      {
-        style: {
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          borderTop: "1px solid #e3e1d9",
-          paddingTop: 22,
-          fontSize: 20,
-          fontWeight: 600,
-          color: "#63625c",
+          },
+          "CANAL SIGHTINGS · AMSTERDAM"
+        )
+      ),
+      h(
+        "div",
+        {
+          style: {
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "center",
+            gap: 14,
+          },
         },
-      },
-      h("div", {}, `${siteHost}${routePath === "/" ? "" : routePath}`),
-      h("div", { style: { color: "#1c4e80" } }, "Plastic bags on Amsterdam saddles")
+        mattedPlate({ dataUri: plates[1], width: 192, height: 240, pad: 6 }),
+        mattedPlate({ dataUri: plates[2], width: 192, height: 240, pad: 6 })
+      )
     )
   );
 }
 
-const ROUTE_CONFIGS = [
-  {
-    route: "/",
-    outName: "index.jpg",
-    htmlRel: "index.html",
-    sectionLabel: "Archive grid",
-  },
-  {
-    route: "/map",
-    outName: "map.jpg",
-    htmlRel: "map.html",
-    sectionLabel: "Amsterdam map",
-  },
-  {
-    route: "/about",
-    outName: "about.jpg",
-    htmlRel: "about.html",
-    sectionLabel: "On-device Vision",
-  },
-];
-
-export async function generateShareCards({ webRoot, outDir, siteOrigin }) {
+export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy }) {
   const ogDir = path.join(outDir, "og");
   fs.mkdirSync(ogDir, { recursive: true });
 
-  const iconPath = path.join(webRoot, "public", "icon.png");
-  const iconDataUri = fs.existsSync(iconPath)
-    ? `data:image/png;base64,${fs.readFileSync(iconPath).toString("base64")}`
-    : null;
+  const iconDataUri = loadDataUri(path.join(webRoot, "public", "icon.png"), "image/png");
+  const plates = [
+    loadDataUri(path.join(webRoot, "public", "og-plates", "plate-1.jpg"), "image/jpeg"),
+    loadDataUri(path.join(webRoot, "public", "og-plates", "plate-2.jpg"), "image/jpeg"),
+    loadDataUri(path.join(webRoot, "public", "og-plates", "plate-3.jpg"), "image/jpeg"),
+  ];
   const siteHost = new URL(siteOrigin).host;
 
+  const routeConfigs = [
+    {
+      route: "/",
+      outName: "index.jpg",
+      htmlRel: "index.html",
+      eyebrow: siteCopy.home.eyebrow,
+      headline: siteCopy.home.ogHeadline,
+      description: siteCopy.home.description,
+      sectionLabel: siteCopy.home.ogSectionLabel,
+      footerTagline: siteCopy.home.ogFooterTagline,
+    },
+    {
+      route: "/map",
+      outName: "map.jpg",
+      htmlRel: "map.html",
+      eyebrow: siteCopy.home.eyebrow,
+      headline: siteCopy.map.ogHeadline,
+      description: siteCopy.map.description,
+      sectionLabel: siteCopy.map.ogSectionLabel,
+      footerTagline: siteCopy.map.ogFooterTagline,
+    },
+    {
+      route: "/about",
+      outName: "about.jpg",
+      htmlRel: "about.html",
+      eyebrow: siteCopy.home.eyebrow,
+      headline: siteCopy.about.ogHeadline,
+      description: siteCopy.about.description,
+      sectionLabel: siteCopy.about.ogSectionLabel,
+      footerTagline: siteCopy.about.ogFooterTagline,
+    },
+  ];
+
   const generated = [];
-  for (const config of ROUTE_CONFIGS) {
+  for (const config of routeConfigs) {
     const htmlPath = path.join(outDir, config.htmlRel);
     if (!fs.existsSync(htmlPath)) {
       throw new Error(`og-cards: missing exported HTML ${htmlPath}`);
     }
-    const meta = readPageMeta(htmlPath);
+
     const svg = await satori(
       cardElement({
-        title: meta.title,
-        description: meta.description,
+        eyebrow: config.eyebrow,
+        headline: config.headline,
+        description: config.description,
         routePath: config.route,
         sectionLabel: config.sectionLabel,
+        footerTagline: config.footerTagline,
         iconDataUri,
+        plates,
         siteHost,
       }),
       {
@@ -285,18 +396,25 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin }) {
       background: "#f6f5f1",
     }).render();
 
-    const jpegData = jpeg.encode(
-      {
-        data: rendered.pixels,
-        width: rendered.width,
-        height: rendered.height,
-      },
-      JPEG_QUALITY
-    ).data;
+    let jpegData = null;
+    for (const quality of JPEG_QUALITIES) {
+      const candidate = jpeg.encode(
+        {
+          data: rendered.pixels,
+          width: rendered.width,
+          height: rendered.height,
+        },
+        quality
+      ).data;
+      jpegData = candidate;
+      if (candidate.byteLength <= MAX_CARD_BYTES) {
+        break;
+      }
+    }
 
-    if (jpegData.byteLength > MAX_CARD_BYTES) {
+    if (!jpegData || jpegData.byteLength > MAX_CARD_BYTES) {
       throw new Error(
-        `og-cards: ${config.outName} is ${jpegData.byteLength} bytes, above the ${MAX_CARD_BYTES} byte limit`
+        `og-cards: ${config.outName} is ${jpegData?.byteLength || 0} bytes, above the ${MAX_CARD_BYTES} byte limit`
       );
     }
 

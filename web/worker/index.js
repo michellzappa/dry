@@ -1,3 +1,9 @@
+import siteCopy from "../lib/site-copy.json" with { type: "json" };
+
+const PLAUSIBLE_DOMAIN = siteCopy.plausibleDomain;
+const PLAUSIBLE_SCRIPT_URL = "https://plausible.io/js/script.js";
+const PLAUSIBLE_EVENT_URL = "https://plausible.io/api/event";
+
 const SECURITY_HEADERS = [
   ["X-Content-Type-Options", "nosniff"],
   ["Referrer-Policy", "strict-origin-when-cross-origin"],
@@ -680,6 +686,143 @@ function findSpecimenIndexByKey(specimens, rawKey) {
   );
 }
 
+function plausiblePageUrl(raw) {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return null;
+  }
+  if (
+    url.hostname !== PLAUSIBLE_DOMAIN &&
+    url.hostname !== `www.${PLAUSIBLE_DOMAIN}` &&
+    url.hostname !== "localhost"
+  ) {
+    return null;
+  }
+  const keep = new URLSearchParams();
+  for (const [k, v] of url.searchParams) {
+    if ((k === "ref" || k.startsWith("utm_")) && v.length <= 100) {
+      keep.append(k, v);
+    }
+  }
+  const query = keep.toString();
+  return `https://${PLAUSIBLE_DOMAIN}${url.pathname}${query ? `?${query}` : ""}`;
+}
+
+function plausibleReferrer(raw) {
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function parsePlausiblePayload(body) {
+  if (!body || typeof body !== "object") return null;
+  const name = body.n ?? body.name;
+  const url = plausiblePageUrl(body.u ?? body.url);
+  if (!url || typeof name !== "string" || name.length === 0 || name.length > 64) {
+    return null;
+  }
+  let props = body.p ?? body.props ?? {};
+  if (typeof props === "string") {
+    try {
+      props = JSON.parse(props);
+    } catch {
+      return null;
+    }
+  }
+  if (!props || typeof props !== "object" || Array.isArray(props)) return null;
+  const entries = Object.entries(props);
+  if (entries.length > 5) return null;
+  const cleanProps = {};
+  for (const [key, value] of entries) {
+    if (typeof value !== "string" || key.length > 40 || value.length > 100) return null;
+    cleanProps[key] = value;
+  }
+  const referrer =
+    typeof (body.r ?? body.referrer) === "string"
+      ? plausibleReferrer(body.r ?? body.referrer)
+      : undefined;
+  return {
+    name,
+    url,
+    domain: PLAUSIBLE_DOMAIN,
+    ...(referrer ? { referrer } : {}),
+    ...(entries.length > 0 ? { props: cleanProps } : {}),
+  };
+}
+
+async function handlePlausibleScript(request) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+  }
+  const upstream = await fetch(PLAUSIBLE_SCRIPT_URL, {
+    cf: { cacheTtl: 86400, cacheEverything: true },
+  }).catch(() => null);
+  if (!upstream || !upstream.ok) {
+    return new Response(null, { status: 502 });
+  }
+  return withSecurityHeaders(
+    new Response(request.method === "HEAD" ? null : upstream.body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Cache-Control": "public, max-age=86400",
+      },
+    })
+  );
+}
+
+async function handlePlausibleEvent(request, ctx) {
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { allow: "POST" } });
+  }
+  if (request.headers.get("dnt") === "1" || request.headers.get("sec-gpc") === "1") {
+    return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
+  }
+  const length = Number(request.headers.get("content-length") ?? 0);
+  if (length > 4096) {
+    return new Response(null, { status: 413 });
+  }
+  let body;
+  try {
+    const raw = await request.text();
+    if (raw.length > 4096) return new Response(null, { status: 413 });
+    body = JSON.parse(raw);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  const event = parsePlausiblePayload(body);
+  if (!event) {
+    return new Response(null, { status: 400 });
+  }
+  const userAgent = request.headers.get("user-agent") ?? "";
+  const headers = {
+    "content-type": "application/json",
+    "user-agent": userAgent,
+  };
+  const ip = request.headers.get("cf-connecting-ip");
+  if (ip) {
+    headers["x-forwarded-for"] = ip;
+  }
+  const send = fetch(PLAUSIBLE_EVENT_URL, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(event),
+  }).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(send);
+  } else {
+    await send;
+  }
+  return new Response(null, {
+    status: 202,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 function redirectPermanent(locationUrl) {
   return withSecurityHeaders(
     new Response(null, {
@@ -698,7 +841,7 @@ function buildIndexMarkdown(bundle, taxonomy, origin) {
   return [
     "# Dry",
     "",
-    "Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
+    siteCopy.home.intro,
     "",
     `Total plates: ${specimens.length}`,
     "",
@@ -716,9 +859,9 @@ function buildIndexMarkdown(bundle, taxonomy, origin) {
 function buildMapMarkdown(bundle) {
   const specimens = bundle.specimens || [];
   return [
-    "# Dry: Amsterdam Map",
+    `# Dry: ${siteCopy.map.heading}`,
     "",
-    "Mostly central Amsterdam, mapped from wherever I walk.",
+    siteCopy.map.intro,
     "",
     `Plates: ${specimens.length}`,
     "",
@@ -738,11 +881,11 @@ function buildAboutMarkdown(bundle) {
   const specimens = bundle.specimens || [];
   const summary = bundle.mlSummary;
   const lines = [
-    "# About Dry",
+    `# ${siteCopy.about.heading}`,
     "",
-    "Electric bikes in Amsterdam cost a small fortune and still end up wearing ten-cent supermarket bags to stay dry. Dry collects every sighting I photograph across the city.",
+    siteCopy.about.lead,
     "",
-    "Tagging hundreds of saddles by hand made no sense, so I trained a small vision model on my Mac instead. I label a small set of bags myself. From those examples, the model compares each new saddle visually, reads printed store text with OCR, and measures the bag color. Every time I correct a guess, it retrains locally and updates the site.",
+    siteCopy.about.system,
     "",
     `Plates: ${specimens.length}`,
   ];
@@ -817,13 +960,13 @@ function buildLlmsTxt(bundle, origin) {
   return [
     "# Dry",
     "",
-    "> Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
+    `> ${siteCopy.home.description}`,
     "",
     "## Pages",
     "",
     `- [Archive grid](${origin}/index.md): ${specimens.length} plates`,
-    `- [Amsterdam map](${origin}/map.md): Central Amsterdam sightings`,
-    `- [About](${origin}/about.md): Overview and counts`,
+    `- [Amsterdam map](${origin}/map.md): ${siteCopy.map.description}`,
+    `- [About](${origin}/about.md): ${siteCopy.about.description}`,
     "",
   ].join("\n");
 }
@@ -1082,6 +1225,7 @@ function renderSpecimenHtml({
     <link rel="icon" type="image/png" href="/icon.png">
     <link rel="apple-touch-icon" href="/apple-icon.png">
     <script type="application/ld+json">${richJsonLd}</script>
+    <script defer data-domain="${escapeHtml(siteCopy.plausibleDomain)}" data-api="/api/event" src="/api/script.js"></script>
     ${stylesheetLinks}
   </head>
   <body class="flex min-h-screen flex-col antialiased">
@@ -1134,9 +1278,11 @@ function renderSpecimenHtml({
     </main>
     <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>Plastic bags pulled over electric bike saddles in Amsterdam.</p>
+        <p>${escapeHtml(siteCopy.footerLine)}</p>
         <div class="mono-meta flex items-center gap-4">
           <span>Updated ${escapeHtml(exportedDay)}</span>
+          <a href="${escapeHtml(siteCopy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.authorName)}</a>
+          <a href="${escapeHtml(siteCopy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
           <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
         </div>
@@ -1295,7 +1441,7 @@ async function handlePublishApi(request, env, pathname) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pathname = url.pathname;
     const cleaned = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
@@ -1304,6 +1450,14 @@ export default {
     // Block internal build metadata from public requests.
     if (cleaned === "/_shell-assets.json" || cleaned === "/_taxonomy.json") {
       return handleNotFound(request, env, url.origin, { cacheControl: "no-store" });
+    }
+
+    // First-party Plausible analytics proxy (script + event beacon).
+    if (cleaned === "/api/script.js") {
+      return handlePlausibleScript(request);
+    }
+    if (cleaned === "/api/event") {
+      return handlePlausibleEvent(request, ctx);
     }
 
     // Authenticated publish API endpoints.

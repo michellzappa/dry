@@ -1,36 +1,33 @@
 import type { Metadata } from "next";
 import { AboutStatsClient } from "@/components/AboutStatsClient";
 import { loadTaxonomy } from "@/lib/archive";
-
-const TITLE = "About | Dry";
-const DESCRIPTION =
-  "Electric bikes in Amsterdam with plastic bags over their saddles.";
+import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
+  title: siteCopy.about.title,
+  description: siteCopy.about.description,
   alternates: {
     canonical: "/about",
   },
   openGraph: {
     type: "website",
-    siteName: "Dry",
-    title: TITLE,
-    description: DESCRIPTION,
+    siteName: siteCopy.siteName,
+    title: siteCopy.about.title,
+    description: siteCopy.about.description,
     url: "/about",
     images: [
       {
         url: "/og/about.jpg",
         width: 1200,
         height: 630,
-        alt: "About Dry and the on-device Vision bag classifier",
+        alt: siteCopy.about.ogAlt,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
+    title: siteCopy.about.title,
+    description: siteCopy.about.description,
     images: ["/og/about.jpg"],
   },
 };
@@ -42,20 +39,32 @@ export default function AboutPage() {
   return (
     <div className="space-y-6">
       <section className="max-w-2xl space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight">About Dry</h1>
+        <p className="mono-meta text-[11px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          {siteCopy.home.eyebrow}
+        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {siteCopy.about.heading}
+        </h1>
         <p className="text-sm leading-relaxed text-[var(--ink-primary)]">
-          Electric bikes in Amsterdam cost a small fortune and still end up
-          wearing ten-cent supermarket bags to stay dry. Dry collects every
-          sighting I photograph across the city.
+          {siteCopy.about.lead}
         </p>
         <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
-          Tagging hundreds of saddles by hand made no sense, so I trained a
-          small vision model on my Mac instead. I label a small set of bags
-          myself. From those examples, the model compares each new saddle
-          visually, reads printed store text with OCR, and measures the bag
-          color. Every time I correct a guess, it retrains locally and updates
-          the site.
+          {siteCopy.about.system}
         </p>
+        <div className="mono-meta flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--ink-muted)]">
+          <a
+            href={siteCopy.authorUrl}
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            {siteCopy.authorName}
+          </a>
+          <a
+            href={siteCopy.repoUrl}
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            Source on GitHub
+          </a>
+        </div>
       </section>
 
       <AboutStatsClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />

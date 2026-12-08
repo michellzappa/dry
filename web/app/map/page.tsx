@@ -1,35 +1,33 @@
 import type { Metadata } from "next";
 import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
 import { loadTaxonomy } from "@/lib/archive";
-
-const TITLE = "Map | Dry";
-const DESCRIPTION = "Mostly central Amsterdam, mapped from wherever I walk.";
+import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
+  title: siteCopy.map.title,
+  description: siteCopy.map.description,
   alternates: {
     canonical: "/map",
   },
   openGraph: {
     type: "website",
-    siteName: "Dry",
-    title: TITLE,
-    description: DESCRIPTION,
+    siteName: siteCopy.siteName,
+    title: siteCopy.map.title,
+    description: siteCopy.map.description,
     url: "/map",
     images: [
       {
         url: "/og/map.jpg",
         width: 1200,
         height: 630,
-        alt: "Amsterdam map of electric bike saddle sightings in Dry",
+        alt: siteCopy.map.ogAlt,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
+    title: siteCopy.map.title,
+    description: siteCopy.map.description,
     images: ["/og/map.jpg"],
   },
 };
@@ -41,11 +39,14 @@ export default function MapPage() {
   return (
     <div className="space-y-6">
       <section className="space-y-2">
+        <p className="mono-meta text-[11px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          {siteCopy.home.eyebrow}
+        </p>
         <h1 className="text-2xl font-semibold tracking-tight">
-          Amsterdam map
+          {siteCopy.map.heading}
         </h1>
         <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Mostly central Amsterdam, mapped from wherever I walk.
+          {siteCopy.map.intro}
         </p>
       </section>
 

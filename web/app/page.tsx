@@ -1,36 +1,33 @@
 import type { Metadata } from "next";
 import { ArchiveGridClient } from "@/components/ArchiveGridClient";
 import { loadTaxonomy } from "@/lib/archive";
-
-const TITLE = "Dry | Covered electric bike saddles in Amsterdam";
-const DESCRIPTION =
-  "Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.";
+import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
-  title: TITLE,
-  description: DESCRIPTION,
+  title: siteCopy.home.title,
+  description: siteCopy.home.description,
   alternates: {
     canonical: "/",
   },
   openGraph: {
     type: "website",
-    siteName: "Dry",
-    title: TITLE,
-    description: DESCRIPTION,
+    siteName: siteCopy.siteName,
+    title: siteCopy.home.title,
+    description: siteCopy.home.description,
     url: "/",
     images: [
       {
         url: "/og/index.jpg",
         width: 1200,
         height: 630,
-        alt: "Dry: Electric bikes in Amsterdam with plastic bags over their saddles",
+        alt: siteCopy.home.ogAlt,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
+    title: siteCopy.home.title,
+    description: siteCopy.home.description,
     images: ["/og/index.jpg"],
   },
 };
@@ -41,13 +38,15 @@ export default function ArchivePage() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Covered electric bike saddles
+      <section className="space-y-2 border-b border-[var(--line-hairline)] pb-5">
+        <p className="mono-meta text-[11px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+          {siteCopy.home.eyebrow}
+        </p>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          {siteCopy.home.heading}
         </h1>
-        <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          Electric bikes parked around Amsterdam with plastic supermarket bags
-          pulled over their saddles.
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
+          {siteCopy.home.intro}
         </p>
       </section>
 
