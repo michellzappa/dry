@@ -894,7 +894,7 @@ public struct SpecimenDetailSheet: View {
                 title: "Bag Type",
                 options: service.taxonomy.mergedOptions(
                     base: service.taxonomy.bagType,
-                    customValues: service.customValues(for: \.bagType)
+                    customValues: specimens.compactMap(\.bagType)
                 ),
                 value: Binding(
                     get: { specimen.bagType },

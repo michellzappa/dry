@@ -43,7 +43,6 @@ public struct CuratorRootView: View {
 
     @ViewBuilder
     private func configuredBody(service: PhotoIngestionService) -> some View {
-        let authDenied = service.authorizationStatus == .denied || service.authorizationStatus == .restricted
         VStack(spacing: 0) {
             CatalogView(
                 service: service,
@@ -51,10 +50,7 @@ public struct CuratorRootView: View {
                 requestedOriginFilter: $requestedOriginFilter
             )
 
-            if authDenied || service.isSyncing || service.lastSyncSummary != nil || service.errorMessage != nil {
-                Divider()
-                footerStatusBar(service: service)
-            }
+            CuratorFooterBar(service: service)
         }
         .toolbar {
             ToolbarItemGroup(placement: .automatic) {
@@ -65,22 +61,15 @@ public struct CuratorRootView: View {
                     .background(.quaternary, in: Capsule())
                     .fixedSize()
 
-                liveStatusMenu(service: service)
+                CuratorLiveStatusMenu(
+                    service: service,
+                    showSettings: $showSettings
+                )
 
-                if service.isScanningBagML {
-                    Button {
-                        showBagMLSheet = true
-                    } label: {
-                        Text(verbatim: "ML \(service.bagMLProgressCompleted)/\(max(service.bagMLProgressTotal, 1))")
-                            .font(.caption.monospacedDigit())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .fixedSize()
-                    .help("Scanning photos with Apple Vision on-device")
-                }
+                CuratorBagMLProgressButton(
+                    service: service,
+                    showBagMLSheet: $showBagMLSheet
+                )
 
                 Button {
                     showBagMLSheet = true
@@ -91,57 +80,11 @@ public struct CuratorRootView: View {
                 .keyboardShortcut("l", modifiers: .command)
                 .fixedSize()
 
-                Button {
-                    service.undo()
-                } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                }
-                .help("Undo (⌘Z)")
-                .disabled(!service.canUndo)
-                .keyboardShortcut("z", modifiers: .command)
-
-                Button {
-                    service.redo()
-                } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                }
-                .help("Redo (⇧⌘Z)")
-                .disabled(!service.canRedo)
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-
-                Button {
-                    service.saveAndBackup()
-                } label: {
-                    Image(systemName: "externaldrive.badge.checkmark")
-                }
-                .help("Save & Backup (⌘S)")
-                .keyboardShortcut("s", modifiers: .command)
-
-                Button {
-                    Task {
-                        await service.syncAlbum(retryPendingExif: true)
-                    }
-                } label: {
-                    Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .disabled(service.isSyncing)
-                .keyboardShortcut("r", modifiers: [.command, .shift])
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .help("Settings (⌘,)")
-                .keyboardShortcut(",", modifiers: .command)
-
-                Button {
-                    showExportSheet = true
-                } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
-                }
-                .help("Export Web Bundle or Print Pack (⌘E)")
-                .keyboardShortcut("e", modifiers: .command)
+                CuratorActionToolbarButtons(
+                    service: service,
+                    showSettings: $showSettings,
+                    showExportSheet: $showExportSheet
+                )
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -171,49 +114,144 @@ public struct CuratorRootView: View {
             .allowsHitTesting(false)
         }
     }
+}
 
-    private func footerStatusBar(service: PhotoIngestionService) -> some View {
-        HStack(spacing: 12) {
-            if service.authorizationStatus == .denied || service.authorizationStatus == .restricted {
-                Text("Apple Photos access is turned off in System Settings.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            } else if service.isSyncing {
-                ProgressView(
-                    value: Double(service.progressCompleted),
-                    total: Double(max(service.progressTotal, 1))
-                )
-                .frame(width: 120)
-                Text(verbatim: "Syncing \(service.progressCompleted)/\(service.progressTotal)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            } else if let error = service.errorMessage {
-                Text(verbatim: error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            } else if let summary = service.lastSyncSummary {
-                Text(verbatim: summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+private struct CuratorFooterBar: View {
+    let service: PhotoIngestionService
+
+    var body: some View {
+        let authDenied = service.authorizationStatus == .denied || service.authorizationStatus == .restricted
+        if authDenied || service.isSyncing || service.lastSyncSummary != nil || service.errorMessage != nil {
+            Divider()
+            HStack(spacing: 12) {
+                if authDenied {
+                    Text("Apple Photos access is turned off in System Settings.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                } else if service.isSyncing {
+                    ProgressView(
+                        value: Double(service.progressCompleted),
+                        total: Double(max(service.progressTotal, 1))
+                    )
+                    .frame(width: 120)
+                    Text(verbatim: "Syncing \(service.progressCompleted)/\(service.progressTotal)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else if let error = service.errorMessage {
+                    Text(verbatim: error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                } else if let summary = service.lastSyncSummary {
+                    Text(verbatim: summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if let backupPath = service.lastBackupPath {
+                    Text(verbatim: "Backup: \(backupPath)")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
-
-            Spacer()
-
-            if let backupPath = service.lastBackupPath {
-                Text(verbatim: "Backup: \(backupPath)")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
     }
+}
 
-    private func liveStatusMenu(service: PhotoIngestionService) -> some View {
+private struct CuratorBagMLProgressButton: View {
+    let service: PhotoIngestionService
+    @Binding var showBagMLSheet: Bool
+
+    var body: some View {
+        if service.isScanningBagML {
+            Button {
+                showBagMLSheet = true
+            } label: {
+                Text(verbatim: "ML \(service.bagMLProgressCompleted)/\(max(service.bagMLProgressTotal, 1))")
+                    .font(.caption.monospacedDigit())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.quaternary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("Scanning photos with Apple Vision on-device")
+        }
+    }
+}
+
+private struct CuratorActionToolbarButtons: View {
+    let service: PhotoIngestionService
+    @Binding var showSettings: Bool
+    @Binding var showExportSheet: Bool
+
+    var body: some View {
+        Button {
+            service.undo()
+        } label: {
+            Image(systemName: "arrow.uturn.backward")
+        }
+        .help("Undo (⌘Z)")
+        .disabled(!service.canUndo)
+        .keyboardShortcut("z", modifiers: .command)
+
+        Button {
+            service.redo()
+        } label: {
+            Image(systemName: "arrow.uturn.forward")
+        }
+        .help("Redo (⇧⌘Z)")
+        .disabled(!service.canRedo)
+        .keyboardShortcut("z", modifiers: [.command, .shift])
+
+        Button {
+            service.saveAndBackup()
+        } label: {
+            Image(systemName: "externaldrive.badge.checkmark")
+        }
+        .help("Save & Backup (⌘S)")
+        .keyboardShortcut("s", modifiers: .command)
+
+        Button {
+            Task {
+                await service.syncAlbum(retryPendingExif: true)
+            }
+        } label: {
+            Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+        }
+        .disabled(service.isSyncing)
+        .keyboardShortcut("r", modifiers: [.command, .shift])
+
+        Button {
+            showSettings = true
+        } label: {
+            Image(systemName: "gearshape")
+        }
+        .help("Settings (⌘,)")
+        .keyboardShortcut(",", modifiers: .command)
+
+        Button {
+            showExportSheet = true
+        } label: {
+            Label("Export", systemImage: "square.and.arrow.up")
+        }
+        .help("Export Web Bundle or Print Pack (⌘E)")
+        .keyboardShortcut("e", modifiers: .command)
+    }
+}
+
+private struct CuratorLiveStatusMenu: View {
+    let service: PhotoIngestionService
+    @Binding var showSettings: Bool
+
+    var body: some View {
         let presentation = liveStatusPresentation(for: service)
-        return Menu {
+        Menu {
             Text(verbatim: presentation.detail)
             Divider()
             Button("Sync Now (⌘⇧P)") {

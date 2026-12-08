@@ -184,7 +184,9 @@ public final class LivePublishService: Sendable {
             throw LivePublishError.missingToken
         }
 
-        let previousState = loadState()
+        let previousState = await Task.detached(priority: .utility) {
+            self.loadState()
+        }.value
         let priorRecords = previousState?.uploadedBySlug ?? [:]
 
         let built = WebPlateBuilder.buildJobs(
@@ -197,33 +199,39 @@ public final class LivePublishService: Sendable {
         )
         onBeforeUpload?()
 
-        let fullMLSummary = mlContext.map { WebPlateBuilder.buildMLSummary(jobs: built.jobs, mlContext: $0) }
+        let jobsSnapshot = built.jobs
+        let taxonomyVersion = taxonomy.version
+        let planBundle = try await Task.detached(priority: .utility) {
+            let fullMLSummary = mlContext.map { WebPlateBuilder.buildMLSummary(jobs: jobsSnapshot, mlContext: $0) }
 
-        var syncInputs: [LiveSpecimenSyncInput] = []
-        syncInputs.reserveCapacity(built.jobs.count)
-        for job in built.jobs {
-            let cachedRecord = priorRecords[job.slug]
-            let width = cachedRecord?.width ?? 1
-            let height = cachedRecord?.height ?? 1
-            let payload = WebPlateBuilder.makeBundleSpecimen(job: job, width: width, height: height)
-            syncInputs.append(
-                LiveSpecimenSyncInput(
-                    slug: job.slug,
-                    imageFingerprint: job.imageFingerprint,
-                    specimenPayload: payload
+            var syncInputs: [LiveSpecimenSyncInput] = []
+            syncInputs.reserveCapacity(jobsSnapshot.count)
+            for job in jobsSnapshot {
+                let cachedRecord = priorRecords[job.slug]
+                let width = cachedRecord?.width ?? 1
+                let height = cachedRecord?.height ?? 1
+                let payload = WebPlateBuilder.makeBundleSpecimen(job: job, width: width, height: height)
+                syncInputs.append(
+                    LiveSpecimenSyncInput(
+                        slug: job.slug,
+                        imageFingerprint: job.imageFingerprint,
+                        specimenPayload: payload
+                    )
                 )
-            )
-        }
+            }
 
-        let plan = try LiveSyncEngine.plan(
-            endpointURL: normalizedEndpoint,
-            taxonomyVersion: taxonomy.version,
-            gpsPolicy: gpsPolicy,
-            inputs: syncInputs,
-            previousState: previousState,
-            forceFullUpload: forceFullUpload,
-            mlSummary: fullMLSummary
-        )
+            let plan = try LiveSyncEngine.plan(
+                endpointURL: normalizedEndpoint,
+                taxonomyVersion: taxonomyVersion,
+                gpsPolicy: gpsPolicy,
+                inputs: syncInputs,
+                previousState: previousState,
+                forceFullUpload: forceFullUpload,
+                mlSummary: fullMLSummary
+            )
+            return plan
+        }.value
+        let plan = planBundle
 
         if plan.isEmpty {
             return LivePublishResult(
@@ -327,69 +335,89 @@ public final class LivePublishService: Sendable {
             let isFinalCheckpoint = checkpointEnd >= totalToUpload
             if !isFinalCheckpoint && !uploadedSlugs.isEmpty {
                 lastPublishedAt = Date()
-                let checkpointJobs = built.jobs.filter {
-                    updatedRecords[$0.slug] != nil && !skippedMediaSlugs.contains($0.slug)
-                }
-                let checkpointBundleSpecimens = checkpointJobs.map { job in
-                    let dims = finalDimensionsBySlug[job.slug] ?? (1, 1)
-                    return WebPlateBuilder.makeBundleSpecimen(job: job, width: dims.width, height: dims.height)
-                }
-                let checkpointSummary = mlContext.map {
-                    WebPlateBuilder.buildMLSummary(jobs: checkpointJobs, mlContext: $0)
-                }
-                onStatus?("Checkpoint manifest (\(checkpointBundleSpecimens.count) plates)")
-                let checkpointDoc = WebBundleDocument(
-                    schemaVersion: 1,
-                    exportedAt: lastPublishedAt,
-                    taxonomyVersion: taxonomy.version,
-                    gpsPolicy: gpsPolicy,
-                    specimens: checkpointBundleSpecimens,
-                    mlSummary: checkpointSummary
-                )
-                let manifestData = try WebBundleCodec.encode(checkpointDoc)
-                try await uploadManifest(manifestData, baseURL: baseURL, token: trimmedToken)
-                try saveState(
-                    LiveSyncState(
-                        endpointURL: normalizedEndpoint,
-                        uploadedBySlug: updatedRecords,
-                        lastManifestHash: nil,
-                        lastPublishedAt: lastPublishedAt
+                let checkpointRecords = updatedRecords
+                let checkpointDims = finalDimensionsBySlug
+                let checkpointSkipped = skippedMediaSlugs
+                let checkpointPublishDate = lastPublishedAt
+                let (checkpointCount, manifestData, checkpointState) = try await Task.detached(priority: .utility) {
+                    let checkpointJobs = jobsSnapshot.filter {
+                        checkpointRecords[$0.slug] != nil && !checkpointSkipped.contains($0.slug)
+                    }
+                    let checkpointBundleSpecimens = checkpointJobs.map { job in
+                        let dims = checkpointDims[job.slug] ?? (1, 1)
+                        return WebPlateBuilder.makeBundleSpecimen(job: job, width: dims.width, height: dims.height)
+                    }
+                    let checkpointSummary = mlContext.map {
+                        WebPlateBuilder.buildMLSummary(jobs: checkpointJobs, mlContext: $0)
+                    }
+                    let checkpointDoc = WebBundleDocument(
+                        schemaVersion: 1,
+                        exportedAt: checkpointPublishDate,
+                        taxonomyVersion: taxonomyVersion,
+                        gpsPolicy: gpsPolicy,
+                        specimens: checkpointBundleSpecimens,
+                        mlSummary: checkpointSummary
                     )
-                )
+                    let data = try WebBundleCodec.encode(checkpointDoc)
+                    let state = LiveSyncState(
+                        endpointURL: normalizedEndpoint,
+                        uploadedBySlug: checkpointRecords,
+                        lastManifestHash: nil,
+                        lastPublishedAt: checkpointPublishDate
+                    )
+                    return (checkpointBundleSpecimens.count, data, state)
+                }.value
+                onStatus?("Checkpoint manifest (\(checkpointCount) plates)")
+                try await uploadManifest(manifestData, baseURL: baseURL, token: trimmedToken)
+                try await Task.detached(priority: .utility) {
+                    try self.saveState(checkpointState)
+                }.value
             }
 
             checkpointStart = checkpointEnd
         }
 
-        let publishableJobs = built.jobs.filter {
+        let publishableJobsSnapshot = jobsSnapshot.filter {
             !skippedMediaSlugs.contains($0.slug) && (updatedRecords[$0.slug] != nil || forceFullUpload)
         }
-        let finalBundleSpecimens: [BundleSpecimen] = publishableJobs.map { job in
-            let dims = finalDimensionsBySlug[job.slug] ?? (1, 1)
-            return WebPlateBuilder.makeBundleSpecimen(job: job, width: dims.width, height: dims.height)
-        }
-        let finalMLSummary = mlContext.map {
-            WebPlateBuilder.buildMLSummary(jobs: publishableJobs, mlContext: $0)
-        }
-        let finalManifestHash = try LiveSyncEngine.manifestHash(
-            taxonomyVersion: taxonomy.version,
-            gpsPolicy: gpsPolicy,
-            specimens: finalBundleSpecimens,
-            mlSummary: finalMLSummary
-        )
-
         let publishedAt = Date()
-        if plan.needsManifestUpload || !uploadedSlugs.isEmpty {
-            onStatus?("Publishing manifest (\(finalBundleSpecimens.count) plates)")
-            let doc = WebBundleDocument(
-                schemaVersion: 1,
-                exportedAt: publishedAt,
-                taxonomyVersion: taxonomy.version,
+        let finalDimsSnapshot = finalDimensionsBySlug
+        let needsUploadManifest = plan.needsManifestUpload || !uploadedSlugs.isEmpty
+        let finalSkippedSnapshot = skippedMediaSlugs
+
+        let finalBundle = try await Task.detached(priority: .utility) {
+            let finalBundleSpecimens: [BundleSpecimen] = publishableJobsSnapshot.map { job in
+                let dims = finalDimsSnapshot[job.slug] ?? (1, 1)
+                return WebPlateBuilder.makeBundleSpecimen(job: job, width: dims.width, height: dims.height)
+            }
+            let finalMLSummary = mlContext.map {
+                WebPlateBuilder.buildMLSummary(jobs: publishableJobsSnapshot, mlContext: $0)
+            }
+            let finalManifestHash = try LiveSyncEngine.manifestHash(
+                taxonomyVersion: taxonomyVersion,
                 gpsPolicy: gpsPolicy,
                 specimens: finalBundleSpecimens,
                 mlSummary: finalMLSummary
             )
-            let manifestData = try WebBundleCodec.encode(doc)
+            let manifestData: Data?
+            if needsUploadManifest {
+                let doc = WebBundleDocument(
+                    schemaVersion: 1,
+                    exportedAt: publishedAt,
+                    taxonomyVersion: taxonomyVersion,
+                    gpsPolicy: gpsPolicy,
+                    specimens: finalBundleSpecimens,
+                    mlSummary: finalMLSummary
+                )
+                manifestData = try WebBundleCodec.encode(doc)
+            } else {
+                manifestData = nil
+            }
+            return (finalBundleSpecimens.count, finalManifestHash, manifestData)
+        }.value
+
+        if let manifestData = finalBundle.2 {
+            onStatus?("Publishing manifest (\(finalBundle.0) plates)")
             try await uploadManifest(manifestData, baseURL: baseURL, token: trimmedToken)
         }
 
@@ -402,22 +430,24 @@ public final class LivePublishService: Sendable {
 
         // Clear any stale entries on endpoint change.
         if previousState?.endpointURL != normalizedEndpoint {
-            let activeSet = Set(publishableJobs.map(\.slug))
+            let activeSet = Set(publishableJobsSnapshot.map(\.slug))
             updatedRecords = updatedRecords.filter { activeSet.contains($0.key) }
         }
 
         let nextState = LiveSyncState(
             endpointURL: normalizedEndpoint,
             uploadedBySlug: updatedRecords,
-            lastManifestHash: skippedMediaSlugs.isEmpty ? finalManifestHash : nil,
+            lastManifestHash: finalSkippedSnapshot.isEmpty ? finalBundle.1 : nil,
             lastPublishedAt: publishedAt
         )
-        try saveState(nextState)
+        try await Task.detached(priority: .utility) {
+            try self.saveState(nextState)
+        }.value
 
         return LivePublishResult(
             uploadedMediaSlugs: uploadedSlugs,
             deletedMediaSlugs: plan.slugsNeedingMediaDelete,
-            publishedCount: finalBundleSpecimens.count,
+            publishedCount: finalBundle.0,
             skippedNoChanges: false,
             publishedAt: publishedAt
         )
