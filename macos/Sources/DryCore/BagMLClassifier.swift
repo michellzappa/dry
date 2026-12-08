@@ -435,26 +435,31 @@ public enum BagMLClassifier {
             ? min(max((maxVisualSim - 0.15) / 0.65, 0.20), 0.90)
             : 1.0
 
-        let candidates: [BagMLCandidate] = fusedRawScores
-            .map { label, score -> BagMLCandidate in
-                let conf = min(max((score / totalFused) * singleClassVisualScale, 0.0), 1.0)
-                let hasOCR = ocrLabels.contains(label)
-                let visualScore = visualScoresByClass[label] ?? 0.0
-                let source: BagMLPredictionSource
-                if hasOCR && visualScore >= 0.05 {
-                    source = .combined
-                } else if hasOCR {
-                    source = .ocr
-                } else {
-                    source = .visual
-                }
-                return BagMLCandidate(label: label, confidence: conf, source: source)
+        var unsortedCandidates: [BagMLCandidate] = []
+        unsortedCandidates.reserveCapacity(fusedRawScores.count)
+        for (label, score) in fusedRawScores {
+            let scaled = (score / totalFused) * singleClassVisualScale
+            let conf = min(max(scaled, 0.0), 1.0)
+            let hasOCR = ocrLabels.contains(label)
+            let visualScore = visualScoresByClass[label] ?? 0.0
+            let source: BagMLPredictionSource
+            if hasOCR && visualScore >= 0.05 {
+                source = .combined
+            } else if hasOCR {
+                source = .ocr
+            } else {
+                source = .visual
             }
-            .sorted { lhs, rhs in
-                lhs.confidence == rhs.confidence ? lhs.label < rhs.label : lhs.confidence > rhs.confidence
+            unsortedCandidates.append(BagMLCandidate(label: label, confidence: conf, source: source))
+        }
+
+        unsortedCandidates.sort { lhs, rhs in
+            if lhs.confidence == rhs.confidence {
+                return lhs.label < rhs.label
             }
-            .prefix(3)
-            .map { $0 }
+            return lhs.confidence > rhs.confidence
+        }
+        let candidates = Array(unsortedCandidates.prefix(3))
 
         return BagMLPrediction(
             specimenID: target.specimenID,
