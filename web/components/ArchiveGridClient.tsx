@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import {
   BIKE_STATE_FALLBACK_OPTIONS,
@@ -14,11 +14,34 @@ import {
   publicSpecimenKey,
   timeOfDayFor,
 } from "@/lib/format";
-import type { TaxonomyCatalog } from "@/lib/schema";
+import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 
 const PAGE_SIZE = 24;
 
 type SortMode = "newest" | "oldest" | "neighborhood";
+
+type FilterAxis =
+  | "neighborhood"
+  | "origin"
+  | "type"
+  | "color"
+  | "brand"
+  | "integrity"
+  | "state"
+  | "facing"
+  | "time"
+  | "camera";
+
+interface FacetOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+interface FacetGroup {
+  total: number;
+  options: FacetOption[];
+}
 
 function ProgressivePlateImage({
   src,
@@ -158,18 +181,122 @@ export function ArchiveGridClient({
     sortMode,
   ]);
 
-  const filterOptions = useMemo(() => {
-    const collectCounted = (
-      values: Array<string | null | undefined>,
+  const matchesSpecimen = useCallback(
+    (s: BundleSpecimen, excluding?: FilterAxis): boolean => {
+      if (
+        excluding !== "neighborhood" &&
+        neighborhoodFilter &&
+        formatNeighborhood(s) !== neighborhoodFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "origin" &&
+        bagOriginFilter &&
+        s.taxonomy.bagOrigin?.trim() !== bagOriginFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "type" &&
+        bagTypeFilter &&
+        s.taxonomy.bagType?.trim() !== bagTypeFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "color" &&
+        bagColorFilter &&
+        s.taxonomy.bagColor?.trim() !== bagColorFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "brand" &&
+        bikeBrandFilter &&
+        s.taxonomy.bikeBrand?.trim() !== bikeBrandFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "integrity" &&
+        integrityFilter &&
+        s.taxonomy.integrity?.trim() !== integrityFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "state" &&
+        bikeStateFilter &&
+        s.taxonomy.bikeState?.trim() !== bikeStateFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "facing" &&
+        saddleFacingFilter &&
+        s.taxonomy.saddleFacing?.trim() !== saddleFacingFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "time" &&
+        timeFilter &&
+        timeOfDayFor(s.capturedAt) !== timeFilter
+      ) {
+        return false;
+      }
+      if (
+        excluding !== "camera" &&
+        cameraFilter &&
+        s.camera.profile?.trim() !== cameraFilter
+      ) {
+        return false;
+      }
+      return true;
+    },
+    [
+      neighborhoodFilter,
+      bagOriginFilter,
+      bagTypeFilter,
+      bagColorFilter,
+      bikeBrandFilter,
+      integrityFilter,
+      bikeStateFilter,
+      saddleFacingFilter,
+      timeFilter,
+      cameraFilter,
+    ]
+  );
+
+  const hasAny = useMemo(
+    () => ({
+      bagTypes: specimens.some((s) => Boolean(s.taxonomy.bagType?.trim())),
+      integrities: specimens.some((s) => Boolean(s.taxonomy.integrity?.trim())),
+      bikeStates: specimens.some((s) => Boolean(s.taxonomy.bikeState?.trim())),
+      saddleFacings: specimens.some((s) => Boolean(s.taxonomy.saddleFacing?.trim())),
+    }),
+    [specimens]
+  );
+
+  const filterFacets = useMemo(() => {
+    const buildFacet = (
+      axis: FilterAxis,
+      extractValue: (s: BundleSpecimen) => string | null | undefined,
+      currentValue: string,
       labelLookup?: (id: string) => string
-    ) => {
+    ): FacetGroup => {
+      const pool = specimens.filter((s) => matchesSpecimen(s, axis));
       const counts = new Map<string, number>();
-      for (const raw of values) {
-        const val = raw?.trim();
+      for (const s of pool) {
+        const val = extractValue(s)?.trim();
         if (!val) continue;
         counts.set(val, (counts.get(val) || 0) + 1);
       }
-      return Array.from(counts.entries())
+      if (currentValue && !counts.has(currentValue)) {
+        counts.set(currentValue, 0);
+      }
+      const options = Array.from(counts.entries())
         .map(([value, count]) => ({
           value,
           label: labelLookup ? labelLookup(value) : value,
@@ -178,6 +305,7 @@ export function ArchiveGridClient({
         .sort((a, b) =>
           b.count !== a.count ? b.count - a.count : a.label.localeCompare(b.label)
         );
+      return { total: pool.length, options };
     };
 
     const bikeStateOptions =
@@ -190,80 +318,84 @@ export function ArchiveGridClient({
         : SADDLE_FACING_FALLBACK_OPTIONS;
 
     return {
-      neighborhoods: collectCounted(specimens.map((s) => formatNeighborhood(s))),
-      bagOrigins: collectCounted(
-        specimens.map((s) => s.taxonomy.bagOrigin),
+      neighborhoods: buildFacet(
+        "neighborhood",
+        (s) => formatNeighborhood(s),
+        neighborhoodFilter
+      ),
+      bagOrigins: buildFacet(
+        "origin",
+        (s) => s.taxonomy.bagOrigin,
+        bagOriginFilter,
         (id) => labelFor(id, taxonomy.bagOrigin)
       ),
-      bagTypes: collectCounted(
-        specimens.map((s) => s.taxonomy.bagType),
+      bagTypes: buildFacet(
+        "type",
+        (s) => s.taxonomy.bagType,
+        bagTypeFilter,
         (id) => labelFor(id, taxonomy.bagType)
       ),
-      bagColors: collectCounted(
-        specimens.map((s) => s.taxonomy.bagColor),
+      bagColors: buildFacet(
+        "color",
+        (s) => s.taxonomy.bagColor,
+        bagColorFilter,
         (id) => labelFor(id, taxonomy.bagColor)
       ),
-      bikeBrands: collectCounted(
-        specimens.map((s) => s.taxonomy.bikeBrand),
+      bikeBrands: buildFacet(
+        "brand",
+        (s) => s.taxonomy.bikeBrand,
+        bikeBrandFilter,
         (id) => labelFor(id, taxonomy.bikeBrand)
       ),
-      integrities: collectCounted(
-        specimens.map((s) => s.taxonomy.integrity),
+      integrities: buildFacet(
+        "integrity",
+        (s) => s.taxonomy.integrity,
+        integrityFilter,
         (id) => labelFor(id, taxonomy.integrity)
       ),
-      bikeStates: collectCounted(
-        specimens.map((s) => s.taxonomy.bikeState),
+      bikeStates: buildFacet(
+        "state",
+        (s) => s.taxonomy.bikeState,
+        bikeStateFilter,
         (id) => labelFor(id, bikeStateOptions)
       ),
-      saddleFacings: collectCounted(
-        specimens.map((s) => s.taxonomy.saddleFacing),
+      saddleFacings: buildFacet(
+        "facing",
+        (s) => s.taxonomy.saddleFacing,
+        saddleFacingFilter,
         (id) => labelFor(id, saddleFacingOptions)
       ),
-      timeOfDay: collectCounted(
-        specimens.map((s) => timeOfDayFor(s.capturedAt)),
+      timeOfDay: buildFacet(
+        "time",
+        (s) => timeOfDayFor(s.capturedAt),
+        timeFilter,
         (id) => labelFor(id, TIME_OF_DAY_OPTIONS)
       ),
-      cameras: collectCounted(
-        specimens.map((s) => s.camera.profile),
+      cameras: buildFacet(
+        "camera",
+        (s) => s.camera.profile,
+        cameraFilter,
         (id) => labelFor(id, taxonomy.cameraProfile)
       ),
     };
-  }, [specimens, taxonomy]);
+  }, [
+    specimens,
+    taxonomy,
+    matchesSpecimen,
+    neighborhoodFilter,
+    bagOriginFilter,
+    bagTypeFilter,
+    bagColorFilter,
+    bikeBrandFilter,
+    integrityFilter,
+    bikeStateFilter,
+    saddleFacingFilter,
+    timeFilter,
+    cameraFilter,
+  ]);
 
   const filtered = useMemo(() => {
-    const matching = specimens.filter((s) => {
-      if (neighborhoodFilter && formatNeighborhood(s) !== neighborhoodFilter) {
-        return false;
-      }
-      if (bagOriginFilter && s.taxonomy.bagOrigin !== bagOriginFilter) {
-        return false;
-      }
-      if (bagTypeFilter && s.taxonomy.bagType !== bagTypeFilter) {
-        return false;
-      }
-      if (bagColorFilter && s.taxonomy.bagColor !== bagColorFilter) {
-        return false;
-      }
-      if (bikeBrandFilter && s.taxonomy.bikeBrand !== bikeBrandFilter) {
-        return false;
-      }
-      if (integrityFilter && s.taxonomy.integrity !== integrityFilter) {
-        return false;
-      }
-      if (bikeStateFilter && s.taxonomy.bikeState !== bikeStateFilter) {
-        return false;
-      }
-      if (saddleFacingFilter && s.taxonomy.saddleFacing !== saddleFacingFilter) {
-        return false;
-      }
-      if (timeFilter && timeOfDayFor(s.capturedAt) !== timeFilter) {
-        return false;
-      }
-      if (cameraFilter && s.camera.profile !== cameraFilter) {
-        return false;
-      }
-      return true;
-    });
+    const matching = specimens.filter((s) => matchesSpecimen(s));
 
     return [...matching].sort((a, b) => {
       if (sortMode === "oldest") {
@@ -279,20 +411,7 @@ export function ArchiveGridClient({
       const byDateDesc = b.capturedAt.localeCompare(a.capturedAt);
       return byDateDesc !== 0 ? byDateDesc : a.id.localeCompare(b.id);
     });
-  }, [
-    specimens,
-    neighborhoodFilter,
-    bagOriginFilter,
-    bagTypeFilter,
-    bagColorFilter,
-    bikeBrandFilter,
-    integrityFilter,
-    bikeStateFilter,
-    saddleFacingFilter,
-    timeFilter,
-    cameraFilter,
-    sortMode,
-  ]);
+  }, [specimens, matchesSpecimen, sortMode]);
 
   const hasActiveFilters = Boolean(
     neighborhoodFilter ||
@@ -364,8 +483,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All neighborhoods ({specimens.length})</option>
-          {filterOptions.neighborhoods.map((item) => (
+          <option value="">
+            All neighborhoods ({filterFacets.neighborhoods.total})
+          </option>
+          {filterFacets.neighborhoods.options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label} ({item.count})
             </option>
@@ -381,30 +502,36 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All bag origins ({specimens.length})</option>
-          {filterOptions.bagOrigins.map((item) => (
+          <option value="">
+            All bag origins ({filterFacets.bagOrigins.total})
+          </option>
+          {filterFacets.bagOrigins.options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label} ({item.count})
             </option>
           ))}
         </select>
 
-        <select
-          aria-label="Filter by bag type"
-          value={bagTypeFilter}
-          onChange={(e) => {
-            setBagTypeFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">All bag types ({specimens.length})</option>
-          {filterOptions.bagTypes.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
+        {(hasAny.bagTypes || Boolean(bagTypeFilter)) && (
+          <select
+            aria-label="Filter by bag type"
+            value={bagTypeFilter}
+            onChange={(e) => {
+              setBagTypeFilter(e.target.value);
+              setVisibleCount(PAGE_SIZE);
+            }}
+            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+          >
+            <option value="">
+              All bag types ({filterFacets.bagTypes.total})
             </option>
-          ))}
-        </select>
+            {filterFacets.bagTypes.options.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} ({item.count})
+              </option>
+            ))}
+          </select>
+        )}
 
         <select
           aria-label="Filter by bag color"
@@ -415,8 +542,8 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All colors ({specimens.length})</option>
-          {filterOptions.bagColors.map((item) => (
+          <option value="">All colors ({filterFacets.bagColors.total})</option>
+          {filterFacets.bagColors.options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label} ({item.count})
             </option>
@@ -432,30 +559,36 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All brands ({specimens.length})</option>
-          {filterOptions.bikeBrands.map((item) => (
+          <option value="">
+            All brands ({filterFacets.bikeBrands.total})
+          </option>
+          {filterFacets.bikeBrands.options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label} ({item.count})
             </option>
           ))}
         </select>
 
-        <select
-          aria-label="Filter by integrity"
-          value={integrityFilter}
-          onChange={(e) => {
-            setIntegrityFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">All conditions ({specimens.length})</option>
-          {filterOptions.integrities.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
+        {(hasAny.integrities || Boolean(integrityFilter)) && (
+          <select
+            aria-label="Filter by integrity"
+            value={integrityFilter}
+            onChange={(e) => {
+              setIntegrityFilter(e.target.value);
+              setVisibleCount(PAGE_SIZE);
+            }}
+            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+          >
+            <option value="">
+              All conditions ({filterFacets.integrities.total})
             </option>
-          ))}
-        </select>
+            {filterFacets.integrities.options.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} ({item.count})
+              </option>
+            ))}
+          </select>
+        )}
 
         <select
           aria-label="Filter by time of day"
@@ -466,15 +599,15 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All times ({specimens.length})</option>
-          {filterOptions.timeOfDay.map((item) => (
+          <option value="">All times ({filterFacets.timeOfDay.total})</option>
+          {filterFacets.timeOfDay.options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label} ({item.count})
             </option>
           ))}
         </select>
 
-        {filterOptions.bikeStates.length > 0 && (
+        {(hasAny.bikeStates || Boolean(bikeStateFilter)) && (
           <select
             aria-label="Filter by bike state"
             value={bikeStateFilter}
@@ -484,8 +617,10 @@ export function ArchiveGridClient({
             }}
             className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
           >
-            <option value="">All states ({specimens.length})</option>
-            {filterOptions.bikeStates.map((item) => (
+            <option value="">
+              All states ({filterFacets.bikeStates.total})
+            </option>
+            {filterFacets.bikeStates.options.map((item) => (
               <option key={item.value} value={item.value}>
                 {item.label} ({item.count})
               </option>
@@ -493,7 +628,7 @@ export function ArchiveGridClient({
           </select>
         )}
 
-        {filterOptions.saddleFacings.length > 0 && (
+        {(hasAny.saddleFacings || Boolean(saddleFacingFilter)) && (
           <select
             aria-label="Filter by saddle facing"
             value={saddleFacingFilter}
@@ -503,8 +638,10 @@ export function ArchiveGridClient({
             }}
             className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
           >
-            <option value="">All facings ({specimens.length})</option>
-            {filterOptions.saddleFacings.map((item) => (
+            <option value="">
+              All facings ({filterFacets.saddleFacings.total})
+            </option>
+            {filterFacets.saddleFacings.options.map((item) => (
               <option key={item.value} value={item.value}>
                 {item.label} ({item.count})
               </option>
@@ -521,8 +658,8 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All cameras ({specimens.length})</option>
-          {filterOptions.cameras.map((item) => (
+          <option value="">All cameras ({filterFacets.cameras.total})</option>
+          {filterFacets.cameras.options.map((item) => (
             <option key={item.value} value={item.value}>
               {item.label} ({item.count})
             </option>

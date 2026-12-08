@@ -270,6 +270,19 @@ public struct CatalogView: View {
         return map
     }
 
+    private enum FilterAxis {
+        case focus
+        case neighborhood
+        case bagOrigin
+        case bagColor
+        case bikeBrand
+        case integrity
+        case bikeState
+        case saddleFacing
+        case timeOfDay
+        case cameraProfile
+    }
+
     private struct CountedFilterOption: Identifiable, Hashable {
         let id: String
         let label: String
@@ -278,11 +291,17 @@ public struct CatalogView: View {
 
     private func countedOptions<S: Sequence>(
         from rawValues: S,
+        selectedID: String = "",
         labelForID: (String) -> String
     ) -> [CountedFilterOption] where S.Element == String {
         var counts: [String: Int] = [:]
         for value in rawValues where !value.isEmpty {
             counts[value, default: 0] += 1
+        }
+        if !selectedID.isEmpty,
+           selectedID != Self.unassignedToken,
+           counts[selectedID] == nil {
+            counts[selectedID] = 0
         }
         return counts.map { id, count in
             CountedFilterOption(id: id, label: labelForID(id), count: count)
@@ -294,74 +313,13 @@ public struct CatalogView: View {
         }
     }
 
-    private func liveSpecimensList() -> [Specimen] {
-        specimens.filter { $0.status != .archived }
-    }
-
-    private func focusCount(
-        for focus: CatalogFocusFilter,
-        tagsByID: [UUID: EffectiveSpecimenTags]
-    ) -> Int {
-        specimens.reduce(into: 0) { count, specimen in
-            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
-            let matches: Bool
-            switch focus {
-            case .live:
-                matches = specimen.status != .archived
-            case .needsOrigin:
-                let missingHumanOrigin = (specimen.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let unconfirmedAuto = service.autoAcceptedBagOriginIDs.contains(specimen.id)
-                matches = specimen.status != .archived && (missingHumanOrigin || unconfirmedAuto)
-            case .modelGuesses:
-                matches = specimen.status != .archived && (tags.bagOriginSource == .model || tags.bikeBrandSource == .model)
-            case .verified:
-                matches = specimen.status != .archived && (tags.bagOriginSource == .human || tags.bikeBrandSource == .human)
-            case .excluded:
-                matches = specimen.status == .archived
-            }
-            if matches { count += 1 }
-        }
-    }
-
-    private func availableOrigins(
-        live: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags]
-    ) -> [CountedFilterOption] {
-        countedOptions(from: live.compactMap { tagsByID[$0.id]?.bagOrigin }) { id in
-            service.taxonomy.label(for: id, in: service.taxonomy.bagOrigin) ?? id
-        }
-    }
-
-    private func availableColors(
-        live: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags]
-    ) -> [CountedFilterOption] {
-        countedOptions(from: live.compactMap { tagsByID[$0.id]?.bagColor }) { id in
-            service.taxonomy.label(for: id, in: service.taxonomy.bagColor) ?? id
-        }
-    }
-
-    private func availableBrands(
-        live: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags]
-    ) -> [CountedFilterOption] {
-        countedOptions(from: live.compactMap { tagsByID[$0.id]?.bikeBrand }) { id in
-            service.taxonomy.label(for: id, in: service.taxonomy.bikeBrand) ?? id
-        }
-    }
-
-    private func availableNeighborhoodOptions(live: [Specimen]) -> [CountedFilterOption] {
-        countedOptions(from: live.map(\.displayNeighborhood)) { $0 }
-    }
-
-    private func filterAndSortSpecimens(
-        tagsByID: [UUID: EffectiveSpecimenTags]
-    ) -> [Specimen] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        let filtered = specimens.filter { specimen in
-            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
-
+    private func matchesSpecimen(
+        _ specimen: Specimen,
+        tags: EffectiveSpecimenTags,
+        query: String,
+        excluding: FilterAxis? = nil
+    ) -> Bool {
+        if excluding != .focus {
             switch focusFilter {
             case .live:
                 guard specimen.status != .archived else { return false }
@@ -383,82 +341,179 @@ public struct CatalogView: View {
             case .excluded:
                 guard specimen.status == .archived else { return false }
             }
+        }
 
-            if !selectedNeighborhood.isEmpty && specimen.displayNeighborhood != selectedNeighborhood {
-                return false
-            }
+        if excluding != .neighborhood && !selectedNeighborhood.isEmpty && specimen.displayNeighborhood != selectedNeighborhood {
+            return false
+        }
 
+        if excluding != .bikeBrand {
             if selectedBikeBrand == Self.unassignedToken {
                 if tags.bikeBrand != nil { return false }
             } else if !selectedBikeBrand.isEmpty && tags.bikeBrand != selectedBikeBrand {
                 return false
             }
+        }
 
+        if excluding != .bagOrigin {
             if selectedBagOrigin == Self.unassignedToken {
                 if tags.bagOrigin != nil { return false }
             } else if !selectedBagOrigin.isEmpty && tags.bagOrigin != selectedBagOrigin {
                 return false
             }
+        }
 
+        if excluding != .bagColor {
             if selectedBagColor == Self.unassignedToken {
                 if tags.bagColor != nil { return false }
             } else if !selectedBagColor.isEmpty && tags.bagColor != selectedBagColor {
                 return false
             }
+        }
 
-            if let selectedIntegrity, specimen.integrity != selectedIntegrity {
-                return false
-            }
-            if let selectedBikeState, specimen.bikeState != selectedBikeState {
-                return false
-            }
-            if let selectedSaddleFacing, specimen.saddleFacing != selectedSaddleFacing {
-                return false
-            }
-            if let selectedTimeOfDay, specimen.timeOfDayBucket != selectedTimeOfDay {
-                return false
-            }
-            if let selectedCameraProfile, specimen.heroCapture?.cameraProfile != selectedCameraProfile {
-                return false
-            }
-            if onlyLowResolution {
-                let low = specimen.resolutionAssessment(floorPx: service.resolutionFloorPx)?.belowResolutionFloor ?? false
-                if !low { return false }
-            }
-            if onlyMissingFromPhotos && !specimen.hasMissingHero {
-                return false
-            }
-            if onlyHasOCR && tags.ocrTokens.isEmpty {
-                return false
-            }
+        if excluding != .integrity, let selectedIntegrity, specimen.integrity != selectedIntegrity {
+            return false
+        }
+        if excluding != .bikeState, let selectedBikeState, specimen.bikeState != selectedBikeState {
+            return false
+        }
+        if excluding != .saddleFacing, let selectedSaddleFacing, specimen.saddleFacing != selectedSaddleFacing {
+            return false
+        }
+        if excluding != .timeOfDay, let selectedTimeOfDay, specimen.timeOfDayBucket != selectedTimeOfDay {
+            return false
+        }
+        if excluding != .cameraProfile, let selectedCameraProfile, specimen.heroCapture?.cameraProfile != selectedCameraProfile {
+            return false
+        }
+        if onlyLowResolution {
+            let low = specimen.resolutionAssessment(floorPx: service.resolutionFloorPx)?.belowResolutionFloor ?? false
+            if !low { return false }
+        }
+        if onlyMissingFromPhotos && !specimen.hasMissingHero {
+            return false
+        }
+        if onlyHasOCR && tags.ocrTokens.isEmpty {
+            return false
+        }
 
-            if !query.isEmpty {
-                let originLabel = service.taxonomy.label(for: tags.bagOrigin, in: service.taxonomy.bagOrigin)
-                let colorLabel = service.taxonomy.label(for: tags.bagColor, in: service.taxonomy.bagColor)
-                let brandLabel = service.taxonomy.label(for: tags.bikeBrand, in: service.taxonomy.bikeBrand)
-                let parts: [String?] = [
-                    specimen.slug,
-                    specimen.displayNeighborhood,
-                    tags.bikeBrand,
-                    brandLabel,
-                    tags.bagOrigin,
-                    originLabel,
-                    specimen.bagType,
-                    tags.bagColor,
-                    colorLabel,
-                    specimen.notes
-                ] + tags.ocrTokens.map(Optional.some)
+        if !query.isEmpty {
+            let originLabel = service.taxonomy.label(for: tags.bagOrigin, in: service.taxonomy.bagOrigin)
+            let colorLabel = service.taxonomy.label(for: tags.bagColor, in: service.taxonomy.bagColor)
+            let brandLabel = service.taxonomy.label(for: tags.bikeBrand, in: service.taxonomy.bikeBrand)
+            let parts: [String?] = [
+                specimen.slug,
+                specimen.displayNeighborhood,
+                tags.bikeBrand,
+                brandLabel,
+                tags.bagOrigin,
+                originLabel,
+                specimen.bagType,
+                tags.bagColor,
+                colorLabel,
+                specimen.notes
+            ] + tags.ocrTokens.map(Optional.some)
 
-                let haystack = parts
-                    .compactMap { $0?.lowercased() }
-                    .joined(separator: " ")
+            let haystack = parts
+                .compactMap { $0?.lowercased() }
+                .joined(separator: " ")
 
-                if !haystack.contains(query) {
-                    return false
-                }
+            if !haystack.contains(query) {
+                return false
             }
+        }
 
-            return true
+        return true
+    }
+
+    private func facetPool(
+        excluding axis: FilterAxis,
+        tagsByID: [UUID: EffectiveSpecimenTags],
+        query: String
+    ) -> [Specimen] {
+        specimens.filter { specimen in
+            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
+            return matchesSpecimen(specimen, tags: tags, query: query, excluding: axis)
+        }
+    }
+
+    private func focusCount(
+        for focus: CatalogFocusFilter,
+        in pool: [Specimen],
+        tagsByID: [UUID: EffectiveSpecimenTags]
+    ) -> Int {
+        pool.reduce(into: 0) { count, specimen in
+            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
+            let matches: Bool
+            switch focus {
+            case .live:
+                matches = specimen.status != .archived
+            case .needsOrigin:
+                let missingHumanOrigin = (specimen.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let unconfirmedAuto = service.autoAcceptedBagOriginIDs.contains(specimen.id)
+                matches = specimen.status != .archived && (missingHumanOrigin || unconfirmedAuto)
+            case .modelGuesses:
+                matches = specimen.status != .archived && (tags.bagOriginSource == .model || tags.bikeBrandSource == .model)
+            case .verified:
+                matches = specimen.status != .archived && (tags.bagOriginSource == .human || tags.bikeBrandSource == .human)
+            case .excluded:
+                matches = specimen.status == .archived
+            }
+            if matches { count += 1 }
+        }
+    }
+
+    private func availableOrigins(
+        in pool: [Specimen],
+        tagsByID: [UUID: EffectiveSpecimenTags]
+    ) -> [CountedFilterOption] {
+        countedOptions(
+            from: pool.compactMap { tagsByID[$0.id]?.bagOrigin },
+            selectedID: selectedBagOrigin
+        ) { id in
+            service.taxonomy.label(for: id, in: service.taxonomy.bagOrigin) ?? id
+        }
+    }
+
+    private func availableColors(
+        in pool: [Specimen],
+        tagsByID: [UUID: EffectiveSpecimenTags]
+    ) -> [CountedFilterOption] {
+        countedOptions(
+            from: pool.compactMap { tagsByID[$0.id]?.bagColor },
+            selectedID: selectedBagColor
+        ) { id in
+            service.taxonomy.label(for: id, in: service.taxonomy.bagColor) ?? id
+        }
+    }
+
+    private func availableBrands(
+        in pool: [Specimen],
+        tagsByID: [UUID: EffectiveSpecimenTags]
+    ) -> [CountedFilterOption] {
+        countedOptions(
+            from: pool.compactMap { tagsByID[$0.id]?.bikeBrand },
+            selectedID: selectedBikeBrand
+        ) { id in
+            service.taxonomy.label(for: id, in: service.taxonomy.bikeBrand) ?? id
+        }
+    }
+
+    private func availableNeighborhoodOptions(in pool: [Specimen]) -> [CountedFilterOption] {
+        countedOptions(
+            from: pool.map(\.displayNeighborhood),
+            selectedID: selectedNeighborhood
+        ) { $0 }
+    }
+
+    private func filterAndSortSpecimens(
+        tagsByID: [UUID: EffectiveSpecimenTags]
+    ) -> [Specimen] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let filtered = specimens.filter { specimen in
+            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
+            return matchesSpecimen(specimen, tags: tags, query: query, excluding: nil)
         }
 
         return filtered.sorted { lhs, rhs in
@@ -491,18 +546,19 @@ public struct CatalogView: View {
         tagsByID: [UUID: EffectiveSpecimenTags],
         confirmableVisibleCount: Int
     ) -> some View {
-        let live = liveSpecimensList()
-        let origins = availableOrigins(live: live, tagsByID: tagsByID)
-        let colors = availableColors(live: live, tagsByID: tagsByID)
-        let brands = availableBrands(live: live, tagsByID: tagsByID)
-        let neighborhoods = availableNeighborhoodOptions(live: live)
-        let unassignedOriginCount = live.filter { tagsByID[$0.id]?.bagOrigin == nil }.count
-        let unassignedColorCount = live.filter { tagsByID[$0.id]?.bagColor == nil }.count
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let focusPool = facetPool(excluding: .focus, tagsByID: tagsByID, query: query)
+        let originPool = facetPool(excluding: .bagOrigin, tagsByID: tagsByID, query: query)
+        let colorPool = facetPool(excluding: .bagColor, tagsByID: tagsByID, query: query)
+        let origins = availableOrigins(in: originPool, tagsByID: tagsByID)
+        let colors = availableColors(in: colorPool, tagsByID: tagsByID)
+        let unassignedOriginCount = originPool.filter { tagsByID[$0.id]?.bagOrigin == nil }.count
+        let unassignedColorCount = colorPool.filter { tagsByID[$0.id]?.bagColor == nil }.count
         let explicitSubsetActive = focusFilter == .modelGuesses
             || !selectedBagOrigin.isEmpty
             || !selectedBagColor.isEmpty
             || !selectedBikeBrand.isEmpty
-            || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !query.isEmpty
 
         return HStack(spacing: 8) {
             Picker(selection: $displayMode) {
@@ -518,7 +574,7 @@ public struct CatalogView: View {
 
             Picker(selection: $focusFilter) {
                 ForEach(CatalogFocusFilter.allCases, id: \.self) { focus in
-                    Text(verbatim: "\(focus.displayLabel) (\(focusCount(for: focus, tagsByID: tagsByID)))").tag(focus)
+                    Text(verbatim: "\(focus.displayLabel) (\(focusCount(for: focus, in: focusPool, tagsByID: tagsByID)))").tag(focus)
                 }
             } label: {
                 EmptyView()
@@ -527,7 +583,7 @@ public struct CatalogView: View {
             .fixedSize()
 
             Picker(selection: $selectedBagOrigin) {
-                Text(verbatim: "All Origins (\(live.count))").tag("")
+                Text(verbatim: "All Origins (\(originPool.count))").tag("")
                 Text(verbatim: "Unassigned Origin (\(unassignedOriginCount))").tag(Self.unassignedToken)
                 Divider()
                 ForEach(origins) { option in
@@ -540,7 +596,7 @@ public struct CatalogView: View {
             .fixedSize()
 
             Picker(selection: $selectedBagColor) {
-                Text(verbatim: "All Colors (\(live.count))").tag("")
+                Text(verbatim: "All Colors (\(colorPool.count))").tag("")
                 Text(verbatim: "Unassigned Color (\(unassignedColorCount))").tag(Self.unassignedToken)
                 Divider()
                 ForEach(colors) { option in
@@ -578,12 +634,7 @@ public struct CatalogView: View {
             .controlSize(.small)
             .fixedSize()
             .popover(isPresented: $showFiltersPopover) {
-                secondaryFiltersPopover(
-                    live: live,
-                    tagsByID: tagsByID,
-                    neighborhoods: neighborhoods,
-                    brands: brands
-                )
+                secondaryFiltersPopover(tagsByID: tagsByID, query: query)
             }
 
             Button("Review 1-by-1") {
@@ -626,22 +677,30 @@ public struct CatalogView: View {
     }
 
     private func secondaryFiltersPopover(
-        live: [Specimen],
         tagsByID: [UUID: EffectiveSpecimenTags],
-        neighborhoods: [CountedFilterOption],
-        brands: [CountedFilterOption]
+        query: String
     ) -> some View {
-        let unassignedBrandCount = live.filter { tagsByID[$0.id]?.bikeBrand == nil }.count
+        let neighborhoodPool = facetPool(excluding: .neighborhood, tagsByID: tagsByID, query: query)
+        let brandPool = facetPool(excluding: .bikeBrand, tagsByID: tagsByID, query: query)
+        let timePool = facetPool(excluding: .timeOfDay, tagsByID: tagsByID, query: query)
+        let statePool = facetPool(excluding: .bikeState, tagsByID: tagsByID, query: query)
+        let facingPool = facetPool(excluding: .saddleFacing, tagsByID: tagsByID, query: query)
+        let integrityPool = facetPool(excluding: .integrity, tagsByID: tagsByID, query: query)
+        let cameraPool = facetPool(excluding: .cameraProfile, tagsByID: tagsByID, query: query)
+        let neighborhoods = availableNeighborhoodOptions(in: neighborhoodPool)
+        let brands = availableBrands(in: brandPool, tagsByID: tagsByID)
+        let unassignedBrandCount = brandPool.filter { tagsByID[$0.id]?.bikeBrand == nil }.count
+
         return VStack(alignment: .leading, spacing: 10) {
             Picker("Neighborhood", selection: $selectedNeighborhood) {
-                Text(verbatim: "All Neighborhoods (\(live.count))").tag("")
+                Text(verbatim: "All Neighborhoods (\(neighborhoodPool.count))").tag("")
                 ForEach(neighborhoods) { option in
                     Text(verbatim: "\(option.label) (\(option.count))").tag(option.id)
                 }
             }
 
             Picker("Bike Brand", selection: $selectedBikeBrand) {
-                Text(verbatim: "All Brands (\(live.count))").tag("")
+                Text(verbatim: "All Brands (\(brandPool.count))").tag("")
                 Text(verbatim: "Unassigned Brand (\(unassignedBrandCount))").tag(Self.unassignedToken)
                 Divider()
                 ForEach(brands) { option in
@@ -650,41 +709,41 @@ public struct CatalogView: View {
             }
 
             Picker("Time of Day", selection: $selectedTimeOfDay) {
-                Text(verbatim: "All Times (\(live.count))").tag(Optional<TimeOfDayBucket>.none)
+                Text(verbatim: "All Times (\(timePool.count))").tag(Optional<TimeOfDayBucket>.none)
                 ForEach(TimeOfDayBucket.allCases, id: \.self) { bucket in
-                    let count = live.filter { $0.timeOfDayBucket == bucket }.count
+                    let count = timePool.filter { $0.timeOfDayBucket == bucket }.count
                     Text(verbatim: "\(bucket.displayLabel) (\(count))").tag(Optional(bucket))
                 }
             }
 
             Picker("Bike State", selection: $selectedBikeState) {
-                Text(verbatim: "All States (\(live.count))").tag(Optional<BikeState>.none)
+                Text(verbatim: "All States (\(statePool.count))").tag(Optional<BikeState>.none)
                 ForEach(BikeState.allCases, id: \.self) { state in
-                    let count = live.filter { $0.bikeState == state }.count
+                    let count = statePool.filter { $0.bikeState == state }.count
                     Text(verbatim: "\(state.displayLabel) (\(count))").tag(Optional(state))
                 }
             }
 
             Picker("Facing (Book)", selection: $selectedSaddleFacing) {
-                Text(verbatim: "All Facing (\(live.count))").tag(Optional<SaddleFacing>.none)
+                Text(verbatim: "All Facing (\(facingPool.count))").tag(Optional<SaddleFacing>.none)
                 ForEach(SaddleFacing.allCases, id: \.self) { facing in
-                    let count = live.filter { $0.saddleFacing == facing }.count
+                    let count = facingPool.filter { $0.saddleFacing == facing }.count
                     Text(verbatim: "\(facing.displayLabel) (\(count))").tag(Optional(facing))
                 }
             }
 
             Picker("Integrity", selection: $selectedIntegrity) {
-                Text(verbatim: "All Integrity (\(live.count))").tag(Optional<BagIntegrity>.none)
+                Text(verbatim: "All Integrity (\(integrityPool.count))").tag(Optional<BagIntegrity>.none)
                 ForEach(BagIntegrity.allCases, id: \.self) { item in
-                    let count = live.filter { $0.integrity == item }.count
+                    let count = integrityPool.filter { $0.integrity == item }.count
                     Text(verbatim: "\(item.displayLabel) (\(count))").tag(Optional(item))
                 }
             }
 
             Picker("Camera", selection: $selectedCameraProfile) {
-                Text(verbatim: "All Cameras (\(live.count))").tag(Optional<CameraProfile>.none)
+                Text(verbatim: "All Cameras (\(cameraPool.count))").tag(Optional<CameraProfile>.none)
                 ForEach(CameraProfile.allCases, id: \.self) { profile in
-                    let count = live.filter { $0.heroCapture?.cameraProfile == profile }.count
+                    let count = cameraPool.filter { $0.heroCapture?.cameraProfile == profile }.count
                     Text(verbatim: "\(profile.displayLabel) (\(count))").tag(Optional(profile))
                 }
             }
