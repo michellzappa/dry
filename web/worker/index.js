@@ -19,6 +19,14 @@ const FALLBACK_TAXONOMY = {
   bagColor: [],
   bikeBrand: [],
   integrity: [],
+  bikeState: [
+    { id: "parked", label: "Parked" },
+    { id: "mounted", label: "Mounted" },
+  ],
+  saddleFacing: [
+    { id: "left", label: "Left" },
+    { id: "right", label: "Right" },
+  ],
   cameraProfile: [],
   aspectRatios: [],
 };
@@ -347,16 +355,25 @@ function validateManifest(data) {
 
     // Taxonomy
     if (!isPlainObject(s.taxonomy)) return `${p}.taxonomy must be an object.`;
-    const taxErr = hasExactAllowedKeys(s.taxonomy, [
+    const taxErr = hasExactAllowedKeys(
+      s.taxonomy,
+      ["bikeBrand", "bagOrigin", "bagType", "bagColor", "integrity"],
+      ["bikeState", "saddleFacing"]
+    );
+    if (taxErr) return `${p}.taxonomy ${taxErr}.`;
+    for (const key of [
       "bikeBrand",
       "bagOrigin",
       "bagType",
       "bagColor",
       "integrity",
-    ]);
-    if (taxErr) return `${p}.taxonomy ${taxErr}.`;
-    for (const key of ["bikeBrand", "bagOrigin", "bagType", "bagColor", "integrity"]) {
-      if (!isNullableString(s.taxonomy[key])) {
+      "bikeState",
+      "saddleFacing",
+    ]) {
+      if (
+        Object.prototype.hasOwnProperty.call(s.taxonomy, key) &&
+        !isNullableString(s.taxonomy[key])
+      ) {
         return `${p}.taxonomy.${key} must be string or null.`;
       }
     }
@@ -571,20 +588,40 @@ function labelFor(value, list) {
   return match ? match.label : value;
 }
 
+const TIME_OF_DAY_LABELS = {
+  morning: "Morning",
+  afternoon: "Afternoon",
+  evening: "Evening",
+  night: "Night",
+};
+
+const amsterdamHourFormatter = new Intl.DateTimeFormat("en-GB", {
+  hour: "numeric",
+  hour12: false,
+  timeZone: "Europe/Amsterdam",
+});
+
+function timeOfDayFor(capturedAt) {
+  const date = new Date(capturedAt);
+  if (Number.isNaN(date.getTime())) return null;
+  const hour = Number(amsterdamHourFormatter.format(date)) % 24;
+  if (Number.isNaN(hour)) return null;
+  if (hour >= 6 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 18) return "afternoon";
+  if (hour >= 18 && hour < 22) return "evening";
+  return "night";
+}
+
 function formatNeighborhood(specimen) {
   if (specimen.location?.outsideAmsterdam) {
-    return specimen.location.buurtName || "Outside Amsterdam";
+    return specimen.location.buurtName?.trim() || "Outside Amsterdam";
   }
-  const parts = [specimen.location?.wijkName, specimen.location?.buurtName].filter(
-    (part) => typeof part === "string" && part.trim().length > 0
+  return (
+    specimen.location?.wijkName?.trim() ||
+    specimen.location?.buurtName?.trim() ||
+    specimen.location?.stadsdeelName?.trim() ||
+    "Amsterdam"
   );
-  if (parts.length === 2 && parts[0] === parts[1]) {
-    return parts[0];
-  }
-  if (parts.length > 0) {
-    return parts.join(" / ");
-  }
-  return specimen.location?.stadsdeelName || "Amsterdam";
 }
 
 function publicSpecimenKey(specimen) {
@@ -661,7 +698,7 @@ function buildIndexMarkdown(bundle, taxonomy, origin) {
   return [
     "# Dry",
     "",
-    "Photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
+    "Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
     "",
     `Total plates: ${specimens.length}`,
     "",
@@ -703,7 +740,7 @@ function buildAboutMarkdown(bundle) {
   const lines = [
     "# About Dry",
     "",
-    "Electric bikes in Amsterdam, like VanMoofs, cost a small fortune and still end up wearing ten-cent supermarket bags to stay dry. Dry collects every sighting I photograph across the city.",
+    "Electric bikes in Amsterdam cost a small fortune and still end up wearing ten-cent supermarket bags to stay dry. Dry collects every sighting I photograph across the city.",
     "",
     "Tagging hundreds of saddles by hand made no sense, so I trained a small vision model on my Mac instead. I label a small set of bags myself. From those examples, the model compares each new saddle visually, reads printed store text with OCR, and measures the bag color. Every time I correct a guess, it retrains locally and updates the site.",
     "",
@@ -730,6 +767,9 @@ function buildAboutMarkdown(bundle) {
 function buildSpecimenMarkdown(s, taxonomy) {
   const place = formatNeighborhood(s);
   const capturedDay = String(s.capturedAt || "").slice(0, 10);
+  const timeBucket = timeOfDayFor(s.capturedAt);
+  const bikeStateOptions = taxonomy.bikeState || FALLBACK_TAXONOMY.bikeState;
+  const saddleFacingOptions = taxonomy.saddleFacing || FALLBACK_TAXONOMY.saddleFacing;
   const neighborhood =
     [s.location?.stadsdeelName, s.location?.wijkName, s.location?.buurtName]
       .filter(Boolean)
@@ -738,12 +778,19 @@ function buildSpecimenMarkdown(s, taxonomy) {
     `# ${place} (${capturedDay})`,
     "",
     `- Captured: ${s.capturedAt}`,
+    timeBucket ? `- Time of day: ${TIME_OF_DAY_LABELS[timeBucket]}` : null,
     `- Neighborhood: ${neighborhood}`,
     `- Bike brand: ${labelFor(s.taxonomy?.bikeBrand, taxonomy.bikeBrand)}`,
     `- Bag origin: ${labelFor(s.taxonomy?.bagOrigin, taxonomy.bagOrigin)}`,
     `- Bag type: ${labelFor(s.taxonomy?.bagType, taxonomy.bagType)}`,
     `- Bag color: ${labelFor(s.taxonomy?.bagColor, taxonomy.bagColor)}`,
     `- Integrity: ${labelFor(s.taxonomy?.integrity, taxonomy.integrity)}`,
+    s.taxonomy?.bikeState
+      ? `- Bike state: ${labelFor(s.taxonomy.bikeState, bikeStateOptions)}`
+      : null,
+    s.taxonomy?.saddleFacing
+      ? `- Facing: ${labelFor(s.taxonomy.saddleFacing, saddleFacingOptions)}`
+      : null,
     `- Camera profile: ${labelFor(s.camera?.profile, taxonomy.cameraProfile)}`,
     s.notes ? `- Notes: ${s.notes}` : null,
     "",
@@ -770,7 +817,7 @@ function buildLlmsTxt(bundle, origin) {
   return [
     "# Dry",
     "",
-    "> Photos of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
+    "> Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
     "",
     "## Pages",
     "",
@@ -830,6 +877,15 @@ function renderSpecimenHtml({
     specimen.ml?.bagColorSource
   );
   const integrityLabel = labelFor(specimen.taxonomy?.integrity, taxonomy.integrity);
+  const bikeStateOptions = taxonomy.bikeState || FALLBACK_TAXONOMY.bikeState;
+  const saddleFacingOptions = taxonomy.saddleFacing || FALLBACK_TAXONOMY.saddleFacing;
+  const bikeStateLabel = specimen.taxonomy?.bikeState
+    ? labelFor(specimen.taxonomy.bikeState, bikeStateOptions)
+    : null;
+  const saddleFacingLabel = specimen.taxonomy?.saddleFacing
+    ? labelFor(specimen.taxonomy.saddleFacing, saddleFacingOptions)
+    : null;
+  const timeBucket = timeOfDayFor(specimen.capturedAt);
   const cameraProfileLabel = labelFor(specimen.camera?.profile, taxonomy.cameraProfile);
   const shortPlace = formatNeighborhood(specimen);
   const altText = formatSpecimenAlt(specimen, taxonomy);
@@ -875,14 +931,31 @@ function renderSpecimenHtml({
     : "";
   const bagColorHtml = `<span class="inline-flex items-center justify-end gap-1.5">${colorSwatchHtml}${colorTextHtml}</span>`;
 
+  const bikeStateHtml =
+    specimen.taxonomy?.bikeState && bikeStateLabel
+      ? `<a href="/?state=${escapeHtml(encodeURIComponent(specimen.taxonomy.bikeState))}" class="${filterLinkClass}">${escapeHtml(bikeStateLabel)}</a>`
+      : null;
+
+  const saddleFacingHtml =
+    specimen.taxonomy?.saddleFacing && saddleFacingLabel
+      ? `<a href="/?facing=${escapeHtml(encodeURIComponent(specimen.taxonomy.saddleFacing))}" class="${filterLinkClass}">${escapeHtml(saddleFacingLabel)}</a>`
+      : null;
+
+  const timeHtml = timeBucket
+    ? `<a href="/?time=${escapeHtml(encodeURIComponent(timeBucket))}" class="${filterLinkClass}">${escapeHtml(TIME_OF_DAY_LABELS[timeBucket])}</a>`
+    : null;
+
   const rows = [
     ["Captured", escapeHtml(capturedDay)],
+    ...(timeHtml ? [["Time of day", timeHtml]] : []),
     ["Neighborhood", neighborhoodHtml],
     ["Bike brand", brandHtml],
     ["Bag origin", originHtml],
     ["Bag type", escapeHtml(bagTypeLabel)],
     ["Bag color", bagColorHtml],
     ["Integrity", escapeHtml(integrityLabel)],
+    ...(bikeStateHtml ? [["Bike state", bikeStateHtml]] : []),
+    ...(saddleFacingHtml ? [["Facing", saddleFacingHtml]] : []),
     ...(Array.isArray(specimen.ml?.ocrTokens) && specimen.ml.ocrTokens.length > 0
       ? [["Detected text", escapeHtml(specimen.ml.ocrTokens.slice(0, 6).join(", "))]]
       : []),
@@ -906,25 +979,6 @@ function renderSpecimenHtml({
     ],
     ["Source captures", escapeHtml(String(specimen.captureCount || 1))],
   ];
-
-  const jsonLd = JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      {
-        "@type": "ListItem",
-        position: 1,
-        name: "Archive",
-        item: `${origin}/`,
-      },
-      {
-        "@type": "ListItem",
-        position: 2,
-        name: shortPlace,
-        item: `${origin}/specimen/${key}`,
-      },
-    ],
-  }).replace(/</g, "\\u003c");
 
   const stylesheetLinks = (stylesheets || [])
     .map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`)
@@ -963,6 +1017,42 @@ function renderSpecimenHtml({
   const description = `${altText}.`;
   const canonicalUrl = `${origin}/specimen/${key}`;
   const ogImageUrl = `${origin}${img1600}`;
+  const rawW = Number(specimen.images?.width) || 1280;
+  const rawH = Number(specimen.images?.height) || 1600;
+  const rawLongEdge = Math.max(rawW, rawH, 1);
+  const ogScale = rawLongEdge > 1600 ? 1600 / rawLongEdge : 1;
+  const ogWidth = Math.round(rawW * ogScale);
+  const ogHeight = Math.round(rawH * ogScale);
+  const richJsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Photograph",
+        name: pageTitle,
+        description,
+        url: canonicalUrl,
+        image: ogImageUrl,
+        dateCreated: specimen.capturedAt,
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          {
+            "@type": "ListItem",
+            position: 1,
+            name: "Archive",
+            item: `${origin}/`,
+          },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: shortPlace,
+            item: canonicalUrl,
+          },
+        ],
+      },
+    ],
+  }).replace(/</g, "\\u003c");
   const subtitleText = taxonomySubtitle ? `${capturedDay} · ${taxonomySubtitle}` : capturedDay;
   const navScript = `<script>(function(){var p=${JSON.stringify(prevUrl).replace(/</g, "\\u003c")},n=${JSON.stringify(nextUrl).replace(/</g, "\\u003c")};document.addEventListener("keydown",function(e){if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;var t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;if(e.key==="ArrowLeft"&&p){location.href=p;}else if(e.key==="ArrowRight"&&n){location.href=n;}});})();</script>`;
 
@@ -974,18 +1064,24 @@ function renderSpecimenHtml({
     <title>${escapeHtml(pageTitle)}</title>
     <meta name="description" content="${escapeHtml(description)}">
     <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Dry">
     <meta property="og:title" content="${escapeHtml(pageTitle)}">
     <meta property="og:description" content="${escapeHtml(description)}">
     <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
     <meta property="og:image" content="${escapeHtml(ogImageUrl)}">
+    <meta property="og:image:width" content="${ogWidth}">
+    <meta property="og:image:height" content="${ogHeight}">
+    <meta property="og:image:alt" content="${escapeHtml(altText)}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="${escapeHtml(pageTitle)}">
     <meta name="twitter:description" content="${escapeHtml(description)}">
     <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
+    <meta name="twitter:image:alt" content="${escapeHtml(altText)}">
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
     <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
     <link rel="icon" type="image/png" href="/icon.png">
     <link rel="apple-touch-icon" href="/apple-icon.png">
+    <script type="application/ld+json">${richJsonLd}</script>
     ${stylesheetLinks}
   </head>
   <body class="flex min-h-screen flex-col antialiased">
@@ -1004,7 +1100,6 @@ function renderSpecimenHtml({
     </header>
     <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
       <div class="space-y-8">
-        <script type="application/ld+json">${jsonLd}</script>
         <nav aria-label="Breadcrumb" class="text-xs text-[var(--ink-muted)]">
           <a href="/" class="hover:text-[var(--ink-primary)]">Archive</a>
           <span class="mx-2">/</span>
@@ -1039,7 +1134,7 @@ function renderSpecimenHtml({
     </main>
     <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>Electric bike saddles in Amsterdam.</p>
+        <p>Plastic bags pulled over electric bike saddles in Amsterdam.</p>
         <div class="mono-meta flex items-center gap-4">
           <span>Updated ${escapeHtml(exportedDay)}</span>
           <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
@@ -1270,7 +1365,7 @@ export default {
             status: 304,
             headers: {
               ETag: object.httpEtag,
-              "Cache-Control": "public, max-age=0, must-revalidate",
+              "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
             },
           })
         );
@@ -1288,7 +1383,7 @@ export default {
           status: 200,
           headers,
         }),
-        { cacheControl: "public, max-age=0, must-revalidate" }
+        { cacheControl: "public, max-age=3600, stale-while-revalidate=86400" }
       );
     }
 

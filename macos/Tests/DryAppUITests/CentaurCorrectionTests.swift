@@ -955,4 +955,42 @@ final class CentaurCorrectionTests: XCTestCase {
 
         XCTAssertFalse(service.hasUnscannedBagMLSpecimens())
     }
+
+    func testSetBikeStateAndSaddleFacingSupportUndoAndRedo() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-state-facing-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-sf-state-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempStateURL) }
+
+        let s1 = makeSpecimenWithCapture(in: context, captureID: "sf-1", capturedAt: Date())
+        try context.save()
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: false,
+            defaults: testDefaults
+        )
+
+        service.setBikeState(.parked, for: [s1])
+        service.setSaddleFacing(.left, for: [s1])
+        XCTAssertEqual(s1.bikeState, .parked)
+        XCTAssertEqual(s1.saddleFacing, .left)
+
+        service.undo()
+        XCTAssertEqual(s1.bikeState, .parked)
+        XCTAssertNil(s1.saddleFacing)
+
+        service.redo()
+        XCTAssertEqual(s1.saddleFacing, .left)
+    }
 }

@@ -12,7 +12,7 @@ final class AmsterdamGeoResolverTests: XCTestCase {
         XCTAssertEqual(result.buurtName, "Frans Halsbuurt")
         XCTAssertEqual(result.wijkName, "Oude Pijp")
         XCTAssertEqual(result.stadsdeelName, "Zuid")
-        XCTAssertEqual(result.displayLabel, "Oude Pijp · Frans Halsbuurt")
+        XCTAssertEqual(result.displayLabel, "Oude Pijp")
     }
 
     func testBundledGeoJSONResolvesKnownNeighborhoods() throws {

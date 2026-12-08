@@ -137,6 +137,8 @@ private struct UndoSnapshot {
     let bagType: String?
     let bagColor: String?
     let integrityRaw: String?
+    let bikeStateRaw: String?
+    let saddleFacingRaw: String?
     let pendingSuggestionJSON: Data?
     let wasAutoAcceptedBagOrigin: Bool
 }
@@ -933,6 +935,34 @@ public final class PhotoIngestionService {
         syncGeneration += 1
     }
 
+    public func setBikeState(_ value: BikeState?, for specimens: [Specimen]) {
+        let targets = uniqueSpecimens(specimens).filter {
+            $0.bikeState != value
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(value == nil ? "Clear Bike State" : "Set Bike State", for: targets)
+        for specimen in targets {
+            specimen.bikeState = value
+        }
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
+    public func setSaddleFacing(_ value: SaddleFacing?, for specimens: [Specimen]) {
+        let targets = uniqueSpecimens(specimens).filter {
+            $0.saddleFacing != value
+        }
+        guard !targets.isEmpty else { return }
+
+        recordUndo(value == nil ? "Clear Saddle Facing" : "Set Saddle Facing", for: targets)
+        for specimen in targets {
+            specimen.saddleFacing = value
+        }
+        persistAndBackup()
+        syncGeneration += 1
+    }
+
     public func setBikeBrand(_ value: String?, for specimens: [Specimen]) {
         let normalized = normalizedOptional(value)
         let targets = uniqueSpecimens(specimens).filter {
@@ -1492,6 +1522,8 @@ public final class PhotoIngestionService {
             bagType: specimen.bagType,
             bagColor: specimen.bagColor,
             integrityRaw: specimen.integrityRaw,
+            bikeStateRaw: specimen.bikeStateRaw,
+            saddleFacingRaw: specimen.saddleFacingRaw,
             pendingSuggestionJSON: specimen.pendingSuggestionJSON,
             wasAutoAcceptedBagOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
         )
@@ -1513,6 +1545,8 @@ public final class PhotoIngestionService {
         specimen.bagType = snapshot.bagType
         specimen.bagColor = snapshot.bagColor
         specimen.integrityRaw = snapshot.integrityRaw
+        specimen.bikeStateRaw = snapshot.bikeStateRaw
+        specimen.saddleFacingRaw = snapshot.saddleFacingRaw
         specimen.pendingSuggestionJSON = snapshot.pendingSuggestionJSON
         if snapshot.wasAutoAcceptedBagOrigin {
             autoAcceptedBagOriginIDs.insert(specimen.id)
@@ -1944,6 +1978,8 @@ public final class PhotoIngestionService {
         if isBlank(target.bagType) { target.bagType = source.bagType }
         if isBlank(target.bagColor) { target.bagColor = source.bagColor }
         if target.integrityRaw == nil { target.integrityRaw = source.integrityRaw }
+        if target.bikeStateRaw == nil { target.bikeStateRaw = source.bikeStateRaw }
+        if target.saddleFacingRaw == nil { target.saddleFacingRaw = source.saddleFacingRaw }
         if isBlank(target.notes) { target.notes = source.notes }
         if isBlank(target.neighborhoodOverride) && !isBlank(source.neighborhoodOverride) {
             target.neighborhoodOverride = source.neighborhoodOverride

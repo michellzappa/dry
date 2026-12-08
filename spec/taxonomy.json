@@ -71,6 +71,14 @@
     { "id": "waterlogged", "label": "Waterlogged" },
     { "id": "textile", "label": "Textile" }
   ],
+  "bikeState": [
+    { "id": "parked", "label": "Parked" },
+    { "id": "mounted", "label": "Mounted" }
+  ],
+  "saddleFacing": [
+    { "id": "left", "label": "Left" },
+    { "id": "right", "label": "Right" }
+  ],
   "cameraProfile": [
     { "id": "iphone15Pro5x", "label": "iPhone 15 Pro (5x)" },
     { "id": "iphoneAir2x", "label": "iPhone Air (2x Digital)" },

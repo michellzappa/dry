@@ -46,8 +46,23 @@ public struct TaxonomyCatalog: Codable, Equatable, Sendable {
     public let bagColor: [TaxonomyOption]
     public let bikeBrand: [TaxonomyOption]
     public let integrity: [TaxonomyOption]
+    public let bikeState: [TaxonomyOption]
+    public let saddleFacing: [TaxonomyOption]
     public let cameraProfile: [TaxonomyOption]
     public let aspectRatios: [AspectRatioOption]
+
+    private enum CodingKeys: String, CodingKey {
+        case version
+        case bagOrigin
+        case bagType
+        case bagColor
+        case bikeBrand
+        case integrity
+        case bikeState
+        case saddleFacing
+        case cameraProfile
+        case aspectRatios
+    }
 
     public init(
         version: Int,
@@ -56,6 +71,8 @@ public struct TaxonomyCatalog: Codable, Equatable, Sendable {
         bagColor: [TaxonomyOption],
         bikeBrand: [TaxonomyOption],
         integrity: [TaxonomyOption],
+        bikeState: [TaxonomyOption] = [],
+        saddleFacing: [TaxonomyOption] = [],
         cameraProfile: [TaxonomyOption],
         aspectRatios: [AspectRatioOption]
     ) {
@@ -65,8 +82,24 @@ public struct TaxonomyCatalog: Codable, Equatable, Sendable {
         self.bagColor = bagColor
         self.bikeBrand = bikeBrand
         self.integrity = integrity
+        self.bikeState = bikeState
+        self.saddleFacing = saddleFacing
         self.cameraProfile = cameraProfile
         self.aspectRatios = aspectRatios
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        bagOrigin = try container.decode([TaxonomyOption].self, forKey: .bagOrigin)
+        bagType = try container.decode([TaxonomyOption].self, forKey: .bagType)
+        bagColor = try container.decode([TaxonomyOption].self, forKey: .bagColor)
+        bikeBrand = try container.decode([TaxonomyOption].self, forKey: .bikeBrand)
+        integrity = try container.decode([TaxonomyOption].self, forKey: .integrity)
+        bikeState = try container.decodeIfPresent([TaxonomyOption].self, forKey: .bikeState) ?? []
+        saddleFacing = try container.decodeIfPresent([TaxonomyOption].self, forKey: .saddleFacing) ?? []
+        cameraProfile = try container.decode([TaxonomyOption].self, forKey: .cameraProfile)
+        aspectRatios = try container.decode([AspectRatioOption].self, forKey: .aspectRatios)
     }
 
     public static func loadBundled() throws -> TaxonomyCatalog {

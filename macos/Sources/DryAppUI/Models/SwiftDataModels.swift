@@ -30,6 +30,8 @@ public final class Specimen {
     public var bagType: String?
     public var bagColor: String?
     public var integrityRaw: String?
+    public var bikeStateRaw: String?
+    public var saddleFacingRaw: String?
     public var notes: String?
 
     // Normalized framing metadata
@@ -67,6 +69,8 @@ public final class Specimen {
         bagType: String? = nil,
         bagColor: String? = nil,
         integrity: BagIntegrity? = nil,
+        bikeState: BikeState? = nil,
+        saddleFacing: SaddleFacing? = nil,
         notes: String? = nil,
         cropX: Double = 0.0,
         cropY: Double = 0.0,
@@ -96,6 +100,8 @@ public final class Specimen {
         self.bagType = bagType
         self.bagColor = bagColor
         self.integrityRaw = integrity?.rawValue
+        self.bikeStateRaw = bikeState?.rawValue
+        self.saddleFacingRaw = saddleFacing?.rawValue
         self.notes = notes
         self.cropX = cropX
         self.cropY = cropY
@@ -119,6 +125,20 @@ public final class Specimen {
     public var integrity: BagIntegrity? {
         get { integrityRaw.flatMap(BagIntegrity.init(rawValue:)) }
         set { integrityRaw = newValue?.rawValue }
+    }
+
+    public var bikeState: BikeState? {
+        get { bikeStateRaw.flatMap(BikeState.init(rawValue:)) }
+        set { bikeStateRaw = newValue?.rawValue }
+    }
+
+    public var saddleFacing: SaddleFacing? {
+        get { saddleFacingRaw.flatMap(SaddleFacing.init(rawValue:)) }
+        set { saddleFacingRaw = newValue?.rawValue }
+    }
+
+    public var timeOfDayBucket: TimeOfDayBucket {
+        TimeOfDayBucket.from(date: capturedAt)
     }
 
     public var aspectRatio: AspectRatio {

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web-and-factory:
+    name: Web & Factory Gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install web dependencies
+        run: pnpm --dir web install --frozen-lockfile
+
+      - name: Check spec sync
+        run: node scripts/sync-spec.mjs --check
+
+      - name: Check factory changelog and feature map
+        run: |
+          node vendor/factory/changelog.mjs --check
+          node vendor/factory/features.mjs --check
+
+      - name: Require changelog & feature updates on PRs
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          node vendor/factory/changelog.mjs --require "${{ github.event.pull_request.base.sha }}"
+          node vendor/factory/features.mjs --pr "${{ github.event.pull_request.base.sha }}"
+
+      - name: Check Worker, typecheck, and static web build
+        run: |
+          node --check web/worker/index.js
+          pnpm --dir web typecheck
+          pnpm --dir web build
+
+  macos-tests:
+    name: macOS Tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Swift package tests
+        run: swift test --package-path macos

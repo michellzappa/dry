@@ -13,6 +13,8 @@ public struct PrintMergeRow: Equatable, Sendable {
     public let bagType: String
     public let bagColor: String
     public let integrity: String
+    public let bikeState: String
+    public let saddleFacing: String
     public let cameraProfile: String
     public let imageRelativePath: String
 
@@ -28,6 +30,8 @@ public struct PrintMergeRow: Equatable, Sendable {
         bagType: String,
         bagColor: String,
         integrity: String,
+        bikeState: String = "Unknown",
+        saddleFacing: String = "Unknown",
         cameraProfile: String,
         imageRelativePath: String
     ) {
@@ -42,6 +46,8 @@ public struct PrintMergeRow: Equatable, Sendable {
         self.bagType = bagType
         self.bagColor = bagColor
         self.integrity = integrity
+        self.bikeState = bikeState
+        self.saddleFacing = saddleFacing
         self.cameraProfile = cameraProfile
         self.imageRelativePath = imageRelativePath
     }
@@ -149,7 +155,7 @@ public enum PrintPackFormatter {
 
     public static func encodeInDesignCSV(rows: [PrintMergeRow]) -> String {
         var lines: [String] = [
-            "sequence,slug,capturedDate,buurt,wijk,stadsdeel,bikeBrand,bagOrigin,bagType,bagColor,integrity,cameraProfile,@image"
+            "sequence,slug,capturedDate,buurt,wijk,stadsdeel,bikeBrand,bagOrigin,bagType,bagColor,integrity,bikeState,saddleFacing,cameraProfile,@image"
         ]
 
         for row in rows {
@@ -165,6 +171,8 @@ public enum PrintPackFormatter {
                 row.bagType,
                 row.bagColor,
                 row.integrity,
+                row.bikeState,
+                row.saddleFacing,
                 row.cameraProfile,
                 row.imageRelativePath
             ].map(escapeCSVField)

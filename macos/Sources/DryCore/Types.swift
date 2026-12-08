@@ -66,6 +66,64 @@ public enum BagIntegrity: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Bike stationary vs mounted rider state.
+public enum BikeState: String, Codable, CaseIterable, Sendable {
+    case parked
+    case mounted
+
+    public var displayLabel: String {
+        switch self {
+        case .parked: return "Parked"
+        case .mounted: return "Mounted"
+        }
+    }
+}
+
+/// Direction the saddle nose faces in the plate (left/right for book spreads).
+public enum SaddleFacing: String, Codable, CaseIterable, Sendable {
+    case left
+    case right
+
+    public var displayLabel: String {
+        switch self {
+        case .left: return "Left"
+        case .right: return "Right"
+        }
+    }
+}
+
+/// Time-of-day capture window evaluated in Amsterdam local time.
+public enum TimeOfDayBucket: String, Codable, CaseIterable, Sendable {
+    case morning
+    case afternoon
+    case evening
+    case night
+
+    public var displayLabel: String {
+        switch self {
+        case .morning: return "Morning"
+        case .afternoon: return "Afternoon"
+        case .evening: return "Evening"
+        case .night: return "Night"
+        }
+    }
+
+    public static func from(
+        date: Date,
+        timeZone: TimeZone = TimeZone(identifier: "Europe/Amsterdam") ?? .current
+    ) -> TimeOfDayBucket {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let hour = calendar.component(.hour, from: date)
+        switch hour {
+        case 6..<12: return .morning
+        case 12..<18: return .afternoon
+        case 18..<22: return .evening
+        default: return .night
+        }
+    }
+}
+
 /// Public coordinate policy applied during Web Bundle export.
 public enum GPSPolicy: String, Codable, CaseIterable, Sendable {
     case coarsen150m
@@ -168,10 +226,7 @@ public struct GeoResolution: Codable, Equatable, Sendable {
     public var displayLabel: String {
         switch status {
         case .resolved:
-            if let wijkName, let buurtName, wijkName != buurtName {
-                return "\(wijkName) · \(buurtName)"
-            }
-            return buurtName ?? wijkName ?? stadsdeelName ?? "Amsterdam"
+            return wijkName ?? buurtName ?? stadsdeelName ?? "Amsterdam"
         case .outsideAmsterdam:
             return "Outside Amsterdam"
         case .missingCoordinates:

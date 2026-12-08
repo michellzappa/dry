@@ -34,6 +34,8 @@ export const BundleTaxonomySchema = z
     bagType: z.string().nullable(),
     bagColor: z.string().nullable(),
     integrity: z.string().nullable(),
+    bikeState: z.string().nullable().optional(),
+    saddleFacing: z.string().nullable().optional(),
   })
   .strict();
 
@@ -156,6 +158,8 @@ export const TaxonomyCatalogSchema = z.object({
   bagColor: z.array(TaxonomyOptionSchema),
   bikeBrand: z.array(TaxonomyOptionSchema),
   integrity: z.array(TaxonomyOptionSchema),
+  bikeState: z.array(TaxonomyOptionSchema).optional(),
+  saddleFacing: z.array(TaxonomyOptionSchema).optional(),
   cameraProfile: z.array(TaxonomyOptionSchema),
   aspectRatios: z.array(AspectRatioOptionSchema),
 });

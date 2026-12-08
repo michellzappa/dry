@@ -42,6 +42,8 @@ public final class PrintPackExporter {
         let bagTypeLabel: String
         let bagColorLabel: String
         let integrityLabel: String
+        let bikeStateLabel: String
+        let saddleFacingLabel: String
         let cameraProfileLabel: String
         let effectiveLongEdgePx: Int
         let belowResolutionFloor: Bool
@@ -111,6 +113,8 @@ public final class PrintPackExporter {
             let typeLabel = taxonomy.label(for: specimen.bagType, in: taxonomy.bagType) ?? "Unknown"
             let colorLabel = taxonomy.label(for: effective?.bagColor ?? specimen.bagColor, in: taxonomy.bagColor) ?? "Unknown"
             let integrityLabel = specimen.integrity?.displayLabel ?? "Unknown"
+            let bikeStateLabel = specimen.bikeState?.displayLabel ?? "Unknown"
+            let saddleFacingLabel = specimen.saddleFacing?.displayLabel ?? "Unknown"
             let buurt = specimen.neighborhoodOverride ?? specimen.buurtName ?? "Unknown"
 
             let filename = PrintPackFormatter.plateFilename(
@@ -141,6 +145,8 @@ public final class PrintPackExporter {
                     bagTypeLabel: typeLabel,
                     bagColorLabel: colorLabel,
                     integrityLabel: integrityLabel,
+                    bikeStateLabel: bikeStateLabel,
+                    saddleFacingLabel: saddleFacingLabel,
                     cameraProfileLabel: hero.cameraProfile.displayLabel,
                     effectiveLongEdgePx: max(effectiveLongEdge, 1),
                     belowResolutionFloor: belowFloor
@@ -213,6 +219,8 @@ public final class PrintPackExporter {
                     bagType: job.bagTypeLabel,
                     bagColor: job.bagColorLabel,
                     integrity: job.integrityLabel,
+                    bikeState: job.bikeStateLabel,
+                    saddleFacing: job.saddleFacingLabel,
                     cameraProfile: job.cameraProfileLabel,
                     imageRelativePath: relativePath
                 )

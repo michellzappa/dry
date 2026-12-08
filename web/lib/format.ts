@@ -4,6 +4,42 @@ import type {
   TaxonomyOption,
 } from "./schema";
 
+export type TimeOfDayBucket = "morning" | "afternoon" | "evening" | "night";
+
+export const TIME_OF_DAY_OPTIONS: TaxonomyOption[] = [
+  { id: "morning", label: "Morning" },
+  { id: "afternoon", label: "Afternoon" },
+  { id: "evening", label: "Evening" },
+  { id: "night", label: "Night" },
+];
+
+export const BIKE_STATE_FALLBACK_OPTIONS: TaxonomyOption[] = [
+  { id: "parked", label: "Parked" },
+  { id: "mounted", label: "Mounted" },
+];
+
+export const SADDLE_FACING_FALLBACK_OPTIONS: TaxonomyOption[] = [
+  { id: "left", label: "Left" },
+  { id: "right", label: "Right" },
+];
+
+const amsterdamHourFormatter = new Intl.DateTimeFormat("en-GB", {
+  hour: "numeric",
+  hour12: false,
+  timeZone: "Europe/Amsterdam",
+});
+
+export function timeOfDayFor(capturedAt: string): TimeOfDayBucket | null {
+  const date = new Date(capturedAt);
+  if (Number.isNaN(date.getTime())) return null;
+  const hour = Number(amsterdamHourFormatter.format(date)) % 24;
+  if (Number.isNaN(hour)) return null;
+  if (hour >= 6 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 18) return "afternoon";
+  if (hour >= 18 && hour < 22) return "evening";
+  return "night";
+}
+
 export function publicSpecimenKey(
   specimen: Pick<BundleSpecimen, "id" | "slug">
 ): string {
@@ -112,18 +148,14 @@ export function mediaUrlFor(
 
 export function formatNeighborhood(specimen: BundleSpecimen): string {
   if (specimen.location.outsideAmsterdam) {
-    return specimen.location.buurtName || "Outside Amsterdam";
+    return specimen.location.buurtName?.trim() || "Outside Amsterdam";
   }
-  const parts = [specimen.location.wijkName, specimen.location.buurtName].filter(
-    (part): part is string => Boolean(part && part.trim().length > 0)
+  return (
+    specimen.location.wijkName?.trim() ||
+    specimen.location.buurtName?.trim() ||
+    specimen.location.stadsdeelName?.trim() ||
+    "Amsterdam"
   );
-  if (parts.length === 2 && parts[0] === parts[1]) {
-    return parts[0];
-  }
-  if (parts.length > 0) {
-    return parts.join(" / ");
-  }
-  return specimen.location.stadsdeelName || "Amsterdam";
 }
 
 function aggregateCounts(

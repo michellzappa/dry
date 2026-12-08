@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  BIKE_STATE_FALLBACK_OPTIONS,
+  SADDLE_FACING_FALLBACK_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
   formatNeighborhood,
   formatSpecimenAlt,
   formatTagWithSource,
@@ -11,6 +14,7 @@ import {
   mediaUrlFor,
   publicSpecimenKey,
   sortSpecimensNewest,
+  timeOfDayFor,
 } from "@/lib/archive";
 
 export function generateStaticParams() {
@@ -155,6 +159,22 @@ export default async function SpecimenPage({
     specimen.ml?.bagColorSource
   );
   const integrity = labelFor(specimen.taxonomy.integrity, taxonomy.integrity);
+  const bikeState = specimen.taxonomy.bikeState
+    ? labelFor(
+        specimen.taxonomy.bikeState,
+        taxonomy.bikeState ?? BIKE_STATE_FALLBACK_OPTIONS
+      )
+    : null;
+  const saddleFacing = specimen.taxonomy.saddleFacing
+    ? labelFor(
+        specimen.taxonomy.saddleFacing,
+        taxonomy.saddleFacing ?? SADDLE_FACING_FALLBACK_OPTIONS
+      )
+    : null;
+  const timeOfDayBucket = timeOfDayFor(specimen.capturedAt);
+  const timeOfDayLabel = timeOfDayBucket
+    ? labelFor(timeOfDayBucket, TIME_OF_DAY_OPTIONS)
+    : null;
   const cameraProfile = labelFor(
     specimen.camera.profile,
     taxonomy.cameraProfile
@@ -176,6 +196,21 @@ export default async function SpecimenPage({
 
   const rows: Array<{ label: string; content: React.ReactNode }> = [
     { label: "Captured", content: specimen.capturedAt.slice(0, 10) },
+    ...(timeOfDayBucket && timeOfDayLabel
+      ? [
+          {
+            label: "Time of day",
+            content: (
+              <Link
+                href={`/?time=${encodeURIComponent(timeOfDayBucket)}`}
+                className={filterLinkClass}
+              >
+                {timeOfDayLabel}
+              </Link>
+            ),
+          },
+        ]
+      : []),
     {
       label: "Neighborhood",
       content: (
@@ -241,6 +276,36 @@ export default async function SpecimenPage({
       ),
     },
     { label: "Integrity", content: integrity },
+    ...(specimen.taxonomy.bikeState && bikeState
+      ? [
+          {
+            label: "Bike state",
+            content: (
+              <Link
+                href={`/?state=${encodeURIComponent(specimen.taxonomy.bikeState)}`}
+                className={filterLinkClass}
+              >
+                {bikeState}
+              </Link>
+            ),
+          },
+        ]
+      : []),
+    ...(specimen.taxonomy.saddleFacing && saddleFacing
+      ? [
+          {
+            label: "Facing",
+            content: (
+              <Link
+                href={`/?facing=${encodeURIComponent(specimen.taxonomy.saddleFacing)}`}
+                className={filterLinkClass}
+              >
+                {saddleFacing}
+              </Link>
+            ),
+          },
+        ]
+      : []),
     ...(specimen.ml?.ocrTokens && specimen.ml.ocrTokens.length > 0
       ? [
           {

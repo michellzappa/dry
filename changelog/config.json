@@ -1,0 +1,16 @@
+{
+  "platforms": ["mac", "web"],
+  "strictFrom": "2026-12-08",
+  "version": "none",
+  "area": "none",
+  "public": true,
+  "appPaths": {
+    "mac": ["macos/Dry/", "macos/Sources/"],
+    "web": ["web/app/", "web/components/", "web/lib/", "web/worker/", "web/public/"]
+  },
+  "ignorePaths": [
+    "^macos/Tests/",
+    "^web/scripts/",
+    "\\.md$"
+  ]
+}

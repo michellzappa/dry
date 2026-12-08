@@ -207,7 +207,7 @@ export function AmsterdamMapClient({
         (f, i) => (f.buurtCode || `B-${i}`) === selectedBuurtCode
       );
       if (feature) {
-        return `${feature.wijkName || "Amsterdam"} / ${feature.buurtName || "Unknown"}`;
+        return feature.wijkName || "Amsterdam";
       }
     }
     const sample = specimens.find((s) => s.buurtCode === selectedBuurtCode);
@@ -668,7 +668,7 @@ export function AmsterdamMapClient({
                 : loadingNeighborhoods
                   ? "Loading neighborhood outlines..."
                   : hoveredBuurt
-                    ? `${hoveredBuurt.wijkName} / ${hoveredBuurt.buurtName} (${countsByBuurt.get(hoveredBuurt.code) || 0})`
+                    ? `${hoveredBuurt.wijkName} (${countsByBuurt.get(hoveredBuurt.code) || 0})`
                     : "Click a marker to inspect a bike. Markers use bag colors when known."}
             </span>
             {(selectedDistrict || selectedBuurtCode || selectedKey) && (

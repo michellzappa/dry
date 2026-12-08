@@ -10,7 +10,7 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>Electric bike saddles in Amsterdam.</p>
+        <p>Plastic bags pulled over electric bike saddles in Amsterdam.</p>
         <div className="mono-meta flex items-center gap-4">
           <span>Updated {exportedDay}</span>
           <Link

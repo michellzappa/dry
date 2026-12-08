@@ -1,20 +1,69 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import {
+  BIKE_STATE_FALLBACK_OPTIONS,
+  SADDLE_FACING_FALLBACK_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
   formatNeighborhood,
   formatSpecimenAlt,
   formatTaxonomySummary,
   labelFor,
   mediaUrlFor,
   publicSpecimenKey,
+  timeOfDayFor,
 } from "@/lib/format";
 import type { TaxonomyCatalog } from "@/lib/schema";
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 24;
 
 type SortMode = "newest" | "oldest" | "neighborhood";
+
+function ProgressivePlateImage({
+  src,
+  alt,
+  eager,
+  placeholderHex,
+}: {
+  src: string;
+  alt: string;
+  eager: boolean;
+  placeholderHex: string | null;
+}) {
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    setLoaded(Boolean(img && img.complete && img.naturalWidth > 0));
+  }, [src]);
+
+  return (
+    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+      {placeholderHex && !loaded && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-15"
+          style={{ backgroundColor: placeholderHex }}
+        />
+      )}
+      <img
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        loading={eager ? "eager" : "lazy"}
+        decoding="async"
+        fetchPriority={eager ? "high" : "low"}
+        onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
+        className={`relative h-full w-full object-cover transition-[opacity,transform] duration-300 group-hover:scale-[1.02] ${
+          loaded ? "opacity-100" : "opacity-0"
+        }`}
+      />
+    </div>
+  );
+}
 
 interface ArchiveGridClientProps {
   taxonomy: TaxonomyCatalog;
@@ -34,10 +83,14 @@ export function ArchiveGridClient({
   const [bagColorFilter, setBagColorFilter] = useState("");
   const [bikeBrandFilter, setBikeBrandFilter] = useState("");
   const [integrityFilter, setIntegrityFilter] = useState("");
+  const [bikeStateFilter, setBikeStateFilter] = useState("");
+  const [saddleFacingFilter, setSaddleFacingFilter] = useState("");
+  const [timeFilter, setTimeFilter] = useState("");
   const [cameraFilter, setCameraFilter] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -47,6 +100,9 @@ export function ArchiveGridClient({
     const c = params.get("color") || "";
     const b = params.get("brand") || "";
     const i = params.get("integrity") || "";
+    const st = params.get("state") || "";
+    const fac = params.get("facing") || "";
+    const tm = params.get("time") || "";
     const cam = params.get("camera") || "";
     const s = params.get("sort") || "";
 
@@ -56,6 +112,9 @@ export function ArchiveGridClient({
     if (c) setBagColorFilter(c);
     if (b) setBikeBrandFilter(b);
     if (i) setIntegrityFilter(i);
+    if (st) setBikeStateFilter(st);
+    if (fac) setSaddleFacingFilter(fac);
+    if (tm) setTimeFilter(tm);
     if (cam) setCameraFilter(cam);
     if (s === "newest" || s === "oldest" || s === "neighborhood") {
       setSortMode(s);
@@ -72,6 +131,9 @@ export function ArchiveGridClient({
     if (bagColorFilter) params.set("color", bagColorFilter);
     if (bikeBrandFilter) params.set("brand", bikeBrandFilter);
     if (integrityFilter) params.set("integrity", integrityFilter);
+    if (bikeStateFilter) params.set("state", bikeStateFilter);
+    if (saddleFacingFilter) params.set("facing", saddleFacingFilter);
+    if (timeFilter) params.set("time", timeFilter);
     if (cameraFilter) params.set("camera", cameraFilter);
     if (sortMode !== "newest") params.set("sort", sortMode);
 
@@ -89,28 +151,84 @@ export function ArchiveGridClient({
     bagColorFilter,
     bikeBrandFilter,
     integrityFilter,
+    bikeStateFilter,
+    saddleFacingFilter,
+    timeFilter,
     cameraFilter,
     sortMode,
   ]);
 
   const filterOptions = useMemo(() => {
-    const collect = (values: Array<string | null | undefined>) =>
-      Array.from(
-        new Set(
-          values.filter((v): v is string => Boolean(v && v.trim().length > 0))
-        )
-      ).sort((a, b) => a.localeCompare(b));
+    const collectCounted = (
+      values: Array<string | null | undefined>,
+      labelLookup?: (id: string) => string
+    ) => {
+      const counts = new Map<string, number>();
+      for (const raw of values) {
+        const val = raw?.trim();
+        if (!val) continue;
+        counts.set(val, (counts.get(val) || 0) + 1);
+      }
+      return Array.from(counts.entries())
+        .map(([value, count]) => ({
+          value,
+          label: labelLookup ? labelLookup(value) : value,
+          count,
+        }))
+        .sort((a, b) =>
+          b.count !== a.count ? b.count - a.count : a.label.localeCompare(b.label)
+        );
+    };
+
+    const bikeStateOptions =
+      taxonomy.bikeState && taxonomy.bikeState.length > 0
+        ? taxonomy.bikeState
+        : BIKE_STATE_FALLBACK_OPTIONS;
+    const saddleFacingOptions =
+      taxonomy.saddleFacing && taxonomy.saddleFacing.length > 0
+        ? taxonomy.saddleFacing
+        : SADDLE_FACING_FALLBACK_OPTIONS;
 
     return {
-      neighborhoods: collect(specimens.map((s) => formatNeighborhood(s))),
-      bagOrigins: collect(specimens.map((s) => s.taxonomy.bagOrigin)),
-      bagTypes: collect(specimens.map((s) => s.taxonomy.bagType)),
-      bagColors: collect(specimens.map((s) => s.taxonomy.bagColor)),
-      bikeBrands: collect(specimens.map((s) => s.taxonomy.bikeBrand)),
-      integrities: collect(specimens.map((s) => s.taxonomy.integrity)),
-      cameras: collect(specimens.map((s) => s.camera.profile)),
+      neighborhoods: collectCounted(specimens.map((s) => formatNeighborhood(s))),
+      bagOrigins: collectCounted(
+        specimens.map((s) => s.taxonomy.bagOrigin),
+        (id) => labelFor(id, taxonomy.bagOrigin)
+      ),
+      bagTypes: collectCounted(
+        specimens.map((s) => s.taxonomy.bagType),
+        (id) => labelFor(id, taxonomy.bagType)
+      ),
+      bagColors: collectCounted(
+        specimens.map((s) => s.taxonomy.bagColor),
+        (id) => labelFor(id, taxonomy.bagColor)
+      ),
+      bikeBrands: collectCounted(
+        specimens.map((s) => s.taxonomy.bikeBrand),
+        (id) => labelFor(id, taxonomy.bikeBrand)
+      ),
+      integrities: collectCounted(
+        specimens.map((s) => s.taxonomy.integrity),
+        (id) => labelFor(id, taxonomy.integrity)
+      ),
+      bikeStates: collectCounted(
+        specimens.map((s) => s.taxonomy.bikeState),
+        (id) => labelFor(id, bikeStateOptions)
+      ),
+      saddleFacings: collectCounted(
+        specimens.map((s) => s.taxonomy.saddleFacing),
+        (id) => labelFor(id, saddleFacingOptions)
+      ),
+      timeOfDay: collectCounted(
+        specimens.map((s) => timeOfDayFor(s.capturedAt)),
+        (id) => labelFor(id, TIME_OF_DAY_OPTIONS)
+      ),
+      cameras: collectCounted(
+        specimens.map((s) => s.camera.profile),
+        (id) => labelFor(id, taxonomy.cameraProfile)
+      ),
     };
-  }, [specimens]);
+  }, [specimens, taxonomy]);
 
   const filtered = useMemo(() => {
     const matching = specimens.filter((s) => {
@@ -130,6 +248,15 @@ export function ArchiveGridClient({
         return false;
       }
       if (integrityFilter && s.taxonomy.integrity !== integrityFilter) {
+        return false;
+      }
+      if (bikeStateFilter && s.taxonomy.bikeState !== bikeStateFilter) {
+        return false;
+      }
+      if (saddleFacingFilter && s.taxonomy.saddleFacing !== saddleFacingFilter) {
+        return false;
+      }
+      if (timeFilter && timeOfDayFor(s.capturedAt) !== timeFilter) {
         return false;
       }
       if (cameraFilter && s.camera.profile !== cameraFilter) {
@@ -160,6 +287,9 @@ export function ArchiveGridClient({
     bagColorFilter,
     bikeBrandFilter,
     integrityFilter,
+    bikeStateFilter,
+    saddleFacingFilter,
+    timeFilter,
     cameraFilter,
     sortMode,
   ]);
@@ -171,6 +301,9 @@ export function ArchiveGridClient({
       bagColorFilter ||
       bikeBrandFilter ||
       integrityFilter ||
+      bikeStateFilter ||
+      saddleFacingFilter ||
+      timeFilter ||
       cameraFilter
   );
 
@@ -181,6 +314,9 @@ export function ArchiveGridClient({
     setBagColorFilter("");
     setBikeBrandFilter("");
     setIntegrityFilter("");
+    setBikeStateFilter("");
+    setSaddleFacingFilter("");
+    setTimeFilter("");
     setCameraFilter("");
     setVisibleCount(PAGE_SIZE);
   }
@@ -189,6 +325,22 @@ export function ArchiveGridClient({
     () => filtered.slice(0, visibleCount),
     [filtered, visibleCount]
   );
+
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || filtered.length <= visibleCount) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(prev + PAGE_SIZE, filtered.length));
+        }
+      },
+      { rootMargin: "400px 0px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [filtered.length, visibleCount]);
 
   if (specimens.length === 0) {
     return (
@@ -212,10 +364,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All neighborhoods</option>
-          {filterOptions.neighborhoods.map((name) => (
-            <option key={name} value={name}>
-              {name}
+          <option value="">All neighborhoods ({specimens.length})</option>
+          {filterOptions.neighborhoods.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
@@ -229,10 +381,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All bag origins</option>
-          {filterOptions.bagOrigins.map((id) => (
-            <option key={id} value={id}>
-              {labelFor(id, taxonomy.bagOrigin)}
+          <option value="">All bag origins ({specimens.length})</option>
+          {filterOptions.bagOrigins.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
@@ -246,10 +398,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All bag types</option>
-          {filterOptions.bagTypes.map((id) => (
-            <option key={id} value={id}>
-              {labelFor(id, taxonomy.bagType)}
+          <option value="">All bag types ({specimens.length})</option>
+          {filterOptions.bagTypes.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
@@ -263,10 +415,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All colors</option>
-          {filterOptions.bagColors.map((id) => (
-            <option key={id} value={id}>
-              {labelFor(id, taxonomy.bagColor)}
+          <option value="">All colors ({specimens.length})</option>
+          {filterOptions.bagColors.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
@@ -280,10 +432,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All brands</option>
-          {filterOptions.bikeBrands.map((id) => (
-            <option key={id} value={id}>
-              {labelFor(id, taxonomy.bikeBrand)}
+          <option value="">All brands ({specimens.length})</option>
+          {filterOptions.bikeBrands.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
@@ -297,13 +449,68 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All conditions</option>
-          {filterOptions.integrities.map((id) => (
-            <option key={id} value={id}>
-              {labelFor(id, taxonomy.integrity)}
+          <option value="">All conditions ({specimens.length})</option>
+          {filterOptions.integrities.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
+
+        <select
+          aria-label="Filter by time of day"
+          value={timeFilter}
+          onChange={(e) => {
+            setTimeFilter(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+        >
+          <option value="">All times ({specimens.length})</option>
+          {filterOptions.timeOfDay.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
+            </option>
+          ))}
+        </select>
+
+        {filterOptions.bikeStates.length > 0 && (
+          <select
+            aria-label="Filter by bike state"
+            value={bikeStateFilter}
+            onChange={(e) => {
+              setBikeStateFilter(e.target.value);
+              setVisibleCount(PAGE_SIZE);
+            }}
+            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+          >
+            <option value="">All states ({specimens.length})</option>
+            {filterOptions.bikeStates.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} ({item.count})
+              </option>
+            ))}
+          </select>
+        )}
+
+        {filterOptions.saddleFacings.length > 0 && (
+          <select
+            aria-label="Filter by saddle facing"
+            value={saddleFacingFilter}
+            onChange={(e) => {
+              setSaddleFacingFilter(e.target.value);
+              setVisibleCount(PAGE_SIZE);
+            }}
+            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
+          >
+            <option value="">All facings ({specimens.length})</option>
+            {filterOptions.saddleFacings.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label} ({item.count})
+              </option>
+            ))}
+          </select>
+        )}
 
         <select
           aria-label="Filter by camera profile"
@@ -314,10 +521,10 @@ export function ArchiveGridClient({
           }}
           className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
         >
-          <option value="">All cameras</option>
-          {filterOptions.cameras.map((id) => (
-            <option key={id} value={id}>
-              {labelFor(id, taxonomy.cameraProfile)}
+          <option value="">All cameras ({specimens.length})</option>
+          {filterOptions.cameras.map((item) => (
+            <option key={item.value} value={item.value}>
+              {item.label} ({item.count})
             </option>
           ))}
         </select>
@@ -359,9 +566,8 @@ export function ArchiveGridClient({
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-3 md:grid-cols-4">
-            {displayed.map((specimen) => {
+            {displayed.map((specimen, idx) => {
               const img800 = mediaUrlFor(specimen.images.w800, mediaBaseUrl);
-              const img1600 = mediaUrlFor(specimen.images.w1600, mediaBaseUrl);
               const publicKey = publicSpecimenKey(specimen);
               const taxonomySummary = formatTaxonomySummary(specimen, taxonomy);
               const rawHex = specimen.ml?.dominantColorHex;
@@ -379,16 +585,12 @@ export function ArchiveGridClient({
                   className="group block"
                 >
                   <figure className="space-y-2.5">
-                    <div className="aspect-[4/5] w-full overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
-                      <img
-                        src={img800}
-                        srcSet={`${img800} 800w, ${img1600} 1600w`}
-                        sizes="(max-width: 640px) 46vw, (max-width: 1024px) 30vw, 260px"
-                        alt={formatSpecimenAlt(specimen, taxonomy)}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                      />
-                    </div>
+                    <ProgressivePlateImage
+                      src={img800}
+                      alt={formatSpecimenAlt(specimen, taxonomy)}
+                      eager={idx < 8}
+                      placeholderHex={validColorHex}
+                    />
                     <figcaption className="space-y-0.5 text-xs">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="truncate font-medium text-[var(--ink-primary)]">
@@ -420,7 +622,10 @@ export function ArchiveGridClient({
           </div>
 
           {filtered.length > visibleCount && (
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs">
+            <div
+              ref={loadMoreSentinelRef}
+              className="flex flex-wrap items-center justify-center gap-3 pt-2 text-xs"
+            >
               <span className="mono-meta text-[var(--ink-muted)]">
                 Showing {displayed.length} of {filtered.length}
               </span>

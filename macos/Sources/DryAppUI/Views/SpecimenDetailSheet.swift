@@ -549,6 +549,8 @@ public struct SpecimenDetailSheet: View {
 
                     bikeBrandCard(for: specimen, effectiveTags: effectiveTags)
 
+                    parkedFacingCard(for: specimen)
+
                     DisclosureGroup("More Details", isExpanded: $showDetailsGroup) {
                         detailsSection(for: specimen)
                             .padding(.top, 8)
@@ -845,6 +847,47 @@ public struct SpecimenDetailSheet: View {
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
     }
 
+    private func parkedFacingCard(for specimen: Specimen) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("State & Facing")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Text("P/M · L/R")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 6) {
+                ForEach(BikeState.allCases, id: \.self) { state in
+                    let active = specimen.bikeState == state
+                    let shortcutKey = state == .parked ? "P" : "M"
+                    Button("\(state.displayLabel) (\(shortcutKey))") {
+                        service.setBikeState(active ? nil : state, for: [specimen])
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(active ? .blue : .secondary)
+                    .controlSize(.mini)
+                }
+
+                Spacer(minLength: 4)
+
+                ForEach(SaddleFacing.allCases, id: \.self) { facing in
+                    let active = specimen.saddleFacing == facing
+                    let shortcutKey = facing == .left ? "L" : "R"
+                    Button("\(facing.displayLabel) (\(shortcutKey))") {
+                        service.setSaddleFacing(active ? nil : facing, for: [specimen])
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(active ? .green : .secondary)
+                    .controlSize(.mini)
+                }
+            }
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
+
     private func detailsSection(for specimen: Specimen) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             TaxonomyFieldView(
@@ -979,6 +1022,15 @@ public struct SpecimenDetailSheet: View {
             case "u":
                 service.setBagOrigin("unbranded", for: [specimen])
                 return .handled
+            case "p":
+                service.setBikeState(specimen.bikeState == .parked ? nil : .parked, for: [specimen])
+                return .handled
+            case "m":
+                service.setBikeState(specimen.bikeState == .mounted ? nil : .mounted, for: [specimen])
+                return .handled
+            case "l":
+                service.setSaddleFacing(specimen.saddleFacing == .left ? nil : .left, for: [specimen])
+                return .handled
             case "1", "2", "3":
                 if let digit = Int(chars) {
                     let candidates = service.bagMLPredictions[specimen.id]?.topCandidates ?? []
@@ -1001,6 +1053,9 @@ public struct SpecimenDetailSheet: View {
                     return .handled
                 case "0":
                     setZoomScale(1.0)
+                    return .handled
+                case "r":
+                    service.setSaddleFacing(specimen.saddleFacing == .right ? nil : .right, for: [specimen])
                     return .handled
                 default:
                     break

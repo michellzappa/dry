@@ -2,9 +2,36 @@ import type { Metadata } from "next";
 import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
 import { loadTaxonomy } from "@/lib/archive";
 
+const TITLE = "Map | Dry";
+const DESCRIPTION = "Mostly central Amsterdam, mapped from wherever I walk.";
+
 export const metadata: Metadata = {
-  title: "Map | Dry",
-  description: "Mostly central Amsterdam, mapped from wherever I walk.",
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: {
+    canonical: "/map",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "Dry",
+    title: TITLE,
+    description: DESCRIPTION,
+    url: "/map",
+    images: [
+      {
+        url: "/og/map.jpg",
+        width: 1200,
+        height: 630,
+        alt: "Amsterdam map of electric bike saddle sightings in Dry",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: DESCRIPTION,
+    images: ["/og/map.jpg"],
+  },
 };
 
 export default function MapPage() {

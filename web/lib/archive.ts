@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   type ArchiveStats,
+  BIKE_STATE_FALLBACK_OPTIONS,
   type CountEntry,
+  SADDLE_FACING_FALLBACK_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
+  type TimeOfDayBucket,
   computeArchiveStats,
   formatNeighborhood,
   formatSpecimenAlt,
@@ -12,6 +16,7 @@ import {
   mediaUrlFor as formatMediaUrl,
   publicSpecimenKey,
   sortSpecimensNewest,
+  timeOfDayFor,
 } from "./format";
 import {
   type TaxonomyCatalog,
@@ -21,6 +26,9 @@ import {
 } from "./schema";
 
 export {
+  BIKE_STATE_FALLBACK_OPTIONS,
+  SADDLE_FACING_FALLBACK_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
   computeArchiveStats,
   formatNeighborhood,
   formatSpecimenAlt,
@@ -29,8 +37,10 @@ export {
   labelFor,
   publicSpecimenKey,
   sortSpecimensNewest,
+  timeOfDayFor,
   type ArchiveStats,
   type CountEntry,
+  type TimeOfDayBucket,
 };
 
 export function loadBundle(): WebBundle {

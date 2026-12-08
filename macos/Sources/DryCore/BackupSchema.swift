@@ -48,6 +48,8 @@ public struct SpecimenBackup: Codable, Equatable, Sendable {
     public let bagType: String?
     public let bagColor: String?
     public let integrity: BagIntegrity?
+    public let bikeState: BikeState?
+    public let saddleFacing: SaddleFacing?
     public let notes: String?
     public let cropX: Double
     public let cropY: Double
@@ -78,6 +80,8 @@ public struct SpecimenBackup: Codable, Equatable, Sendable {
         bagType: String?,
         bagColor: String?,
         integrity: BagIntegrity?,
+        bikeState: BikeState? = nil,
+        saddleFacing: SaddleFacing? = nil,
         notes: String?,
         cropX: Double,
         cropY: Double,
@@ -107,6 +111,8 @@ public struct SpecimenBackup: Codable, Equatable, Sendable {
         self.bagType = bagType
         self.bagColor = bagColor
         self.integrity = integrity
+        self.bikeState = bikeState
+        self.saddleFacing = saddleFacing
         self.notes = notes
         self.cropX = cropX
         self.cropY = cropY

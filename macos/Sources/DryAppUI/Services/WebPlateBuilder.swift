@@ -113,6 +113,8 @@ public struct WebPlateJob: Sendable {
     public let bagType: String?
     public let bagColor: String?
     public let integrityRaw: String?
+    public let bikeStateRaw: String?
+    public let saddleFacingRaw: String?
     public let cameraProfile: CameraProfile
     public let cameraModel: String?
     public let lensModel: String?
@@ -219,6 +221,8 @@ public enum WebPlateBuilder {
                     bagType: specimen.bagType,
                     bagColor: resolvedTax.bagColor,
                     integrityRaw: specimen.integrityRaw,
+                    bikeStateRaw: specimen.bikeStateRaw,
+                    saddleFacingRaw: specimen.saddleFacingRaw,
                     cameraProfile: hero.cameraProfile,
                     cameraModel: hero.cameraModel,
                     lensModel: hero.lensModel,
@@ -260,7 +264,9 @@ public enum WebPlateBuilder {
                 bagOrigin: job.bagOrigin,
                 bagType: job.bagType,
                 bagColor: job.bagColor,
-                integrity: job.integrityRaw
+                integrity: job.integrityRaw,
+                bikeState: job.bikeStateRaw,
+                saddleFacing: job.saddleFacingRaw
             ),
             camera: BundleCamera(
                 profile: job.cameraProfile,

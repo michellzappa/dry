@@ -146,7 +146,9 @@
             "bagOrigin": { "type": ["string", "null"] },
             "bagType": { "type": ["string", "null"] },
             "bagColor": { "type": ["string", "null"] },
-            "integrity": { "type": ["string", "null"] }
+            "integrity": { "type": ["string", "null"] },
+            "bikeState": { "type": ["string", "null"] },
+            "saddleFacing": { "type": ["string", "null"] }
           }
         },
         "camera": {

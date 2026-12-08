@@ -1,15 +1,22 @@
 # Dry
 
-Dry is a photo archive of electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.
+Dry is an open-source field archive and native macOS curator for electric bikes in Amsterdam wearing plastic bags over their saddles.
+
+Live archive: [dry.michellzappa.com](https://dry.michellzappa.com)
+Source repository: [github.com/michellzappa/dry](https://github.com/michellzappa/dry)
 
 ## System layout
 
 | Surface | Role | Path |
 |---|---|---|
 | Shared contracts | Canonical taxonomy and export bundle schema | [spec/taxonomy.json](spec/taxonomy.json), [spec/bundle.schema.json](spec/bundle.schema.json) |
-| macOS curator | Reads live Apple Photos album, clusters bursts, resolves Amsterdam neighborhoods, frames, tags, and exports | `macos/` (Phase 1 & 2 built) |
-| Public web archive | Live archive at `https://dry.michellzappa.com` on Cloudflare Workers + R2 (`dry-media`) | `web/` (live R2 sync) |
-| Print Pack | Color-managed TIFF or JPEG plates, InDesign merge CSV, and preflight report | Exported by `macos/` (Phase 2 built) |
+| macOS curator | Reads Apple Photos via PhotoKit without copying files, clusters bursts, resolves Amsterdam neighborhoods offline, predicts bag tags on-device with Vision, frames 4:5 plates, and publishes to R2 | `macos/` |
+| Public web archive | Static Next.js archive, central Amsterdam Leaflet map on PDOK tiles, build-time share cards, Markdown twins, and Cloudflare Worker + R2 (`dry-media`) | `web/` |
+| Print Pack | Bleed-expanded plates, InDesign Data Merge CSV, and preflight report | Exported by `macos/` |
+
+## Verification
+
+Run `./scripts/verify --all` (or `./scripts/verify --changed`) to check shared contracts, changelog and feature maps, Worker syntax, TypeScript/Next.js static export + `og:image` share cards, and macOS Swift tests on macOS.
 
 ## Documentation
 
@@ -19,7 +26,7 @@ Dry is a photo archive of electric bikes in Amsterdam, like VanMoofs, with plast
 - [Architecture and GeoJSON pipeline](docs/03-architecture.md)
 - [Triage UI, shortcuts, and camera calibration](docs/04-triage-and-ui.md)
 - [Export contracts and web archive](docs/05-export-and-web.md)
-- [Roadmap and open decisions](docs/06-roadmap.md)
+- [Milestones](docs/MILESTONES.md) and [Roadmap](docs/06-roadmap.md)
 
 ## Architecture decisions
 
@@ -29,6 +36,6 @@ Dry is a photo archive of electric bikes in Amsterdam, like VanMoofs, with plast
 - [0004. Public GPS coarsening](adr/0004-public-gps-coarsening.md)
 - [0005. Live R2 publish and Worker archive](adr/0005-live-r2-publish-and-worker-archive.md)
 
-## Status
+## License
 
-`Dry.app` macOS Curator and live web archive at `https://dry.michellzappa.com` are built with automatic incremental R2 sync. See [docs/06-roadmap.md](docs/06-roadmap.md) for optional Phase 4 items.
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,88 @@
+{
+  "surfaces": [
+    {
+      "id": "mac",
+      "name": "Mac",
+      "job": "Curate Apple Photos sightings, train on-device Vision classifiers, frame 4:5 plates, and sync to R2.",
+      "paths": ["macos/**"]
+    },
+    {
+      "id": "web",
+      "name": "Web",
+      "job": "Serve the public archive, central Amsterdam map, specimen plates, share cards, and agent index.",
+      "paths": ["web/**"]
+    }
+  ],
+  "features": [
+    {
+      "id": "photokit-ingestion",
+      "name": "Reference-only Apple Photos ingestion",
+      "area": "Curate",
+      "summary": "Watches the BikeBags album, clusters bursts within 90 seconds and 15 metres, and resolves Amsterdam neighborhoods offline.",
+      "surfaces": {
+        "mac": "ships",
+        "web": "no"
+      }
+    },
+    {
+      "id": "centaur-ml-triage",
+      "name": "On-device Vision ML with per-variable confidence",
+      "area": "Model",
+      "summary": "Predicts bag origin, bag color, and bike brand with visible certainty scores and learns immediately from 1-by-1 and batch corrections.",
+      "surfaces": {
+        "mac": "ships",
+        "web": "no"
+      }
+    },
+    {
+      "id": "catalog-review-1by1",
+      "name": "Single-screen Catalog and 1-by-1 inspector",
+      "area": "Curate",
+      "summary": "Combines cached 640px thumbnail browsing, right-click selection, live filter counts, parked/mounted and left/right book facing tags, and 4:5 framing.",
+      "surfaces": {
+        "mac": "ships",
+        "web": "no"
+      }
+    },
+    {
+      "id": "r2-live-publish",
+      "name": "EXIF-stripped Cloudflare R2 live publish",
+      "area": "Publish",
+      "summary": "Uploads changed 4:5 JPEG plates and 150-metre coarsened specimen metadata to the Worker and R2 bucket.",
+      "surfaces": {
+        "mac": "ships",
+        "web": "ships"
+      }
+    },
+    {
+      "id": "print-pack-export",
+      "name": "InDesign Print Pack exporter",
+      "area": "Export",
+      "summary": "Renders bleed-expanded plates with an InDesign Data Merge CSV and resolution preflight report.",
+      "surfaces": {
+        "mac": "ships",
+        "web": "no"
+      }
+    },
+    {
+      "id": "public-web-archive",
+      "name": "Public web archive and PDOK street map",
+      "area": "Publish",
+      "summary": "Serves the progressive paginated specimen grid, time-of-day and taxonomy filters with counts, central Amsterdam PDOK map, and 1200x630 share cards.",
+      "surfaces": {
+        "mac": "no",
+        "web": "ships"
+      }
+    },
+    {
+      "id": "agent-access-twins",
+      "name": "Sitemap, Markdown twins, and agent index",
+      "area": "Discovery",
+      "summary": "Generates sitemap.xml, robots.txt, /llms.txt, /llms-full.txt, JSON-LD, and Accept: text/markdown twins across top-level and specimen pages.",
+      "surfaces": {
+        "mac": "no",
+        "web": "ships"
+      }
+    }
+  ]
+}

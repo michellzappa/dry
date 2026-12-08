@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+MODE="changed"
+if [[ "${1:-}" == "--all" ]]; then
+  MODE="all"
+fi
+
+node scripts/sync-spec.mjs --check
+node vendor/factory/changelog.mjs --check
+node vendor/factory/features.mjs --check
+
+changed=""
+if [[ "$MODE" == "changed" ]] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  changed="$(git diff --name-only HEAD 2>/dev/null || true)"
+  changed="$changed"$'\n'"$(git ls-files --others --exclude-standard 2>/dev/null || true)"
+fi
+
+should_run() {
+  local pattern="$1"
+  [[ "$MODE" == "all" || -z "${changed//[[:space:]]/}" ]] && return 0
+  printf '%s\n' "$changed" | grep -Eq "$pattern"
+}
+
+if should_run '^(web/|spec/|scripts/verify)'; then
+  node --check web/worker/index.js
+  pnpm --dir web typecheck
+  pnpm --dir web build
+fi
+
+if [[ "$(uname -s)" == "Darwin" ]] && should_run '^(macos/|spec/|scripts/verify)'; then
+  swift test --package-path macos --disable-sandbox
+fi

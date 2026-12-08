@@ -270,23 +270,29 @@ public struct BundleTaxonomy: Codable, Equatable, Sendable {
     public let bagType: String?
     public let bagColor: String?
     public let integrity: String?
+    public let bikeState: String?
+    public let saddleFacing: String?
 
     public init(
         bikeBrand: String?,
         bagOrigin: String?,
         bagType: String?,
         bagColor: String?,
-        integrity: String?
+        integrity: String?,
+        bikeState: String? = nil,
+        saddleFacing: String? = nil
     ) {
         self.bikeBrand = bikeBrand
         self.bagOrigin = bagOrigin
         self.bagType = bagType
         self.bagColor = bagColor
         self.integrity = integrity
+        self.bikeState = bikeState
+        self.saddleFacing = saddleFacing
     }
 
     private enum CodingKeys: String, CodingKey {
-        case bikeBrand, bagOrigin, bagType, bagColor, integrity
+        case bikeBrand, bagOrigin, bagType, bagColor, integrity, bikeState, saddleFacing
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -296,6 +302,8 @@ public struct BundleTaxonomy: Codable, Equatable, Sendable {
         try container.encode(bagType, forKey: .bagType)
         try container.encode(bagColor, forKey: .bagColor)
         try container.encode(integrity, forKey: .integrity)
+        try container.encodeIfPresent(bikeState, forKey: .bikeState)
+        try container.encodeIfPresent(saddleFacing, forKey: .saddleFacing)
     }
 }
 

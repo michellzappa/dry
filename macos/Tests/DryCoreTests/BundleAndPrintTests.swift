@@ -114,12 +114,23 @@ final class BundleAndPrintTests: XCTestCase {
                 bagType: "Grocery",
                 bagColor: "Blue",
                 integrity: "Intact",
+                bikeState: "Parked",
+                saddleFacing: "Left",
                 cameraProfile: "iPhone Air (2x Digital)",
                 imageRelativePath: "plates/001_vanmoof_albert-heijn_oude-pijp.tif"
             )
         ])
-        XCTAssertTrue(csv.contains(",@image\n"))
+        XCTAssertTrue(csv.contains(",bikeState,saddleFacing,cameraProfile,@image\n"))
         XCTAssertTrue(csv.contains("\"Oude \"\"Pijp\"\", Noord\""))
+        XCTAssertTrue(csv.contains(",Parked,Left,"))
+
+        let tz = TimeZone(identifier: "Europe/Amsterdam")!
+        let morning = ISO8601DateFormatter().date(from: "2026-12-08T09:15:00+01:00")!
+        let evening = ISO8601DateFormatter().date(from: "2026-12-08T20:15:00+01:00")!
+        let night = ISO8601DateFormatter().date(from: "2026-12-08T01:30:00+01:00")!
+        XCTAssertEqual(TimeOfDayBucket.from(date: morning, timeZone: tz), .morning)
+        XCTAssertEqual(TimeOfDayBucket.from(date: evening, timeZone: tz), .evening)
+        XCTAssertEqual(TimeOfDayBucket.from(date: night, timeZone: tz), .night)
 
         let report = PrintPackFormatter.formatPrintReport(
             PrintExportSummary(
