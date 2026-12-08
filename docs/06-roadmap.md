@@ -1,5 +1,7 @@
 # Roadmap and open decisions
 
+Current implementation covers Phases 0 through 3 (`Dry.app` curation, EXIF/GeoJSON pipeline, on-device Vision ML, Print Pack exporter, Cloudflare Worker `dry-archive`, R2 bucket `dry-media`, and live archive at `https://dry.michellzappa.com`).
+
 ## Phases
 
 | Phase | In scope | Exit criterion |
@@ -22,7 +24,7 @@
 Resolve each item with mz before or during the phase that needs it:
 
 - [x] **Photos Album title**: Confirmed as `BikeBags`.
-- [ ] **Web Archive domain**: Choose the custom domain name and Cloudflare zone for `web/` (needed at Phase 3).
+- [x] **Web Archive domain**: Live at `https://dry.michellzappa.com` on Cloudflare Worker `dry-archive` and R2 bucket `dry-media`.
 - [ ] **AI vision model**: Choose the preferred vision API provider and model for the optional `A` shortcut (needed at Phase 2).
 - [ ] **First zine trim spec**: Confirm trim size, bleed millimeters, and RGB output format (TIFF or JPEG) before printing (needed at Phase 2).
 - [ ] **EXIF strings**:

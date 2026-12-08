@@ -18,11 +18,14 @@ final class SwiftDataStoreTests: XCTestCase {
     func testSafeMergeWithNullifyAndSplitLock() throws {
         let container = try DryModelContainer.makeContainer(inMemory: true)
         let context = container.mainContext
+        let suiteName = "dry.tests.\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName)!
         let service = PhotoIngestionService(
             modelContext: context,
             observeLibraryChanges: false,
             enableLivePublish: false,
-            enableBagML: false
+            enableBagML: false,
+            defaults: isolatedDefaults
         )
 
         let now = Date()
@@ -142,11 +145,14 @@ final class SwiftDataStoreTests: XCTestCase {
     func testSuggestionAcceptPreservesExistingHumanFields() throws {
         let container = try DryModelContainer.makeContainer(inMemory: true)
         let context = container.mainContext
+        let suiteName = "dry.tests.\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName)!
         let service = PhotoIngestionService(
             modelContext: context,
             observeLibraryChanges: false,
             enableLivePublish: false,
-            enableBagML: false
+            enableBagML: false,
+            defaults: isolatedDefaults
         )
 
         let now = Date()

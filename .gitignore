@@ -5,6 +5,7 @@
 # macOS / Xcode
 macos/*.xcodeproj/
 macos/DerivedData/
+macos/.derivedData/
 macos/.build/
 macos/.swiftpm/
 *.xcuserstate

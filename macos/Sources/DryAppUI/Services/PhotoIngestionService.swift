@@ -202,6 +202,11 @@ public final class PhotoIngestionService {
             .appendingPathComponent("app-status.json")
     }
 
+    private static var isRunningUnderXCTest: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
+    }
+
     public let modelContext: ModelContext
     public let geoResolver: AmsterdamGeoResolver?
     public let taxonomy: TaxonomyCatalog
@@ -360,7 +365,7 @@ public final class PhotoIngestionService {
             ?? (defaults === UserDefaults.standard ? .milliseconds(1000) : .zero)
         self.publishTokenProvider = publishTokenProvider
         self.statusSnapshotURL = statusSnapshotURL
-            ?? (defaults === UserDefaults.standard ? Self.defaultStatusSnapshotURL() : nil)
+            ?? ((defaults === UserDefaults.standard && !Self.isRunningUnderXCTest) ? Self.defaultStatusSnapshotURL() : nil)
 
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
         self.maxTimeDelta = defaults.object(forKey: DefaultsKey.maxTimeDelta) as? Double ?? 90.0
@@ -2346,14 +2351,16 @@ public final class PhotoIngestionService {
     }
 
     private func writeBackupAndStatusNow() {
-        do {
-            let backupURL = try backupService.writeBackup(
-                context: modelContext,
-                albumTitle: albumTitle
-            )
-            lastBackupPath = backupURL.path
-        } catch {
-            errorMessage = "Save or backup failed: \(error.localizedDescription)"
+        if backupService.customBackupURL != nil || (defaults === UserDefaults.standard && !Self.isRunningUnderXCTest) {
+            do {
+                let backupURL = try backupService.writeBackup(
+                    context: modelContext,
+                    albumTitle: albumTitle
+                )
+                lastBackupPath = backupURL.path
+            } catch {
+                errorMessage = "Save or backup failed: \(error.localizedDescription)"
+            }
         }
         writeStatusSnapshot()
     }
