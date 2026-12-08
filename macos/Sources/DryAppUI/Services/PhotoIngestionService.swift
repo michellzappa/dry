@@ -169,6 +169,7 @@ private struct BagMLRecomputeOutput: Sendable {
     let ocrTokens: [UUID: [String]]
     let embeddings2D: [UUID: (x: Double, y: Double)]?
     let duplicateSuspects: [BagMLDuplicatePair]?
+    let duplicateGroups: [BagMLDuplicateGroup]?
     let cachedCount: Int
 }
 
@@ -292,6 +293,8 @@ public final class PhotoIngestionService {
     public var bagMLOCRTokens: [UUID: [String]] = [:]
     public var bagMLEmbeddings2D: [UUID: (x: Double, y: Double)] = [:]
     public var duplicateSuspects: [BagMLDuplicatePair] = []
+    public var duplicateGroups: [BagMLDuplicateGroup] = []
+    public private(set) var bagMLVersion: Int = 0
     public var bagMLEvaluation: BagMLEvaluationSummary = .empty
     public var bagMLCachedCount: Int = 0
     public var isScanningBagML: Bool = false
@@ -1796,6 +1799,7 @@ public final class PhotoIngestionService {
         var labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)] = []
         var customLabelsSet = Set<String>()
         var dupCandidates: [BagMLDuplicateCandidate] = []
+        var candidateSignatureParts: [String] = []
 
         for specimen in specimens {
             if let record = cached[specimen.id] {
@@ -1814,8 +1818,16 @@ public final class PhotoIngestionService {
                         id: specimen.id,
                         capturedAt: specimen.capturedAt,
                         latitude: specimen.anchorLatitude,
-                        longitude: specimen.anchorLongitude
+                        longitude: specimen.anchorLongitude,
+                        bagColor: specimen.bagColor,
+                        bikeBrand: specimen.bikeBrand,
+                        bagOrigin: specimen.bagOrigin
                     )
+                )
+                let latStr = specimen.anchorLatitude.map { String(format: "%.5f", $0) } ?? ""
+                let lonStr = specimen.anchorLongitude.map { String(format: "%.5f", $0) } ?? ""
+                candidateSignatureParts.append(
+                    "\(specimen.id.uuidString):\(specimen.bagColor ?? ""):\(specimen.bikeBrand ?? ""):\(specimen.bagOrigin ?? ""):\(latStr):\(lonStr)"
                 )
             }
             guard let raw = specimen.bagOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1832,10 +1844,9 @@ public final class PhotoIngestionService {
         let customLabels = Array(customLabelsSet).sorted()
         let embeddingsKey = cached
             .sorted { $0.key.uuidString < $1.key.uuidString }
-            .map { "\($0.key.uuidString):\($0.value.imageFingerprint)" }
+            .map { "\($0.key.uuidString):\($0.value.imageFingerprint):\($0.value.fullFeatureVector.count)" }
             .joined(separator: "|")
-        let activeIDsKey = dupCandidates
-            .map(\.id.uuidString)
+        let activeIDsKey = candidateSignatureParts
             .sorted()
             .joined(separator: "|")
         let dismissedKey = dismissedDuplicatePairKeys.sorted().joined(separator: ",")
@@ -1904,13 +1915,30 @@ public final class PhotoIngestionService {
         let embeddings2D: [UUID: (x: Double, y: Double)]? = input.needEmbeddings
             ? BagMLClassifier.projectEmbeddings2D(records: Array(input.recordsByID.values))
             : nil
-        let duplicateSuspects: [BagMLDuplicatePair]? = input.needDuplicates
-            ? BagMLClassifier.findDuplicatePairs(
+        let duplicateSuspects: [BagMLDuplicatePair]?
+        let duplicateGroups: [BagMLDuplicateGroup]?
+        if input.needDuplicates {
+            let rawPairs = BagMLClassifier.findDuplicatePairs(
                 candidates: input.dupCandidates,
                 records: input.recordsByID,
-                dismissedPairKeys: input.dismissedPairKeys
+                dismissedPairKeys: input.dismissedPairKeys,
+                limit: 250
             )
-            : nil
+            var capturedAtByID: [UUID: Date] = [:]
+            capturedAtByID.reserveCapacity(input.dupCandidates.count)
+            for candidate in input.dupCandidates {
+                capturedAtByID[candidate.id] = candidate.capturedAt
+            }
+            duplicateGroups = BagMLClassifier.groupDuplicatePairs(
+                pairs: rawPairs,
+                capturedAtByID: capturedAtByID,
+                limit: 80
+            )
+            duplicateSuspects = Array(rawPairs.prefix(80))
+        } else {
+            duplicateSuspects = nil
+            duplicateGroups = nil
+        }
 
         return BagMLRecomputeOutput(
             evaluation: evaluation,
@@ -1921,6 +1949,7 @@ public final class PhotoIngestionService {
             ocrTokens: nextOCRTokens,
             embeddings2D: embeddings2D,
             duplicateSuspects: duplicateSuspects,
+            duplicateGroups: duplicateGroups,
             cachedCount: input.recordsByID.count
         )
     }
@@ -1944,7 +1973,11 @@ public final class PhotoIngestionService {
             self.duplicateSuspects = duplicateSuspects
             lastDuplicatesKey = duplicatesKey
         }
+        if let duplicateGroups = output.duplicateGroups {
+            self.duplicateGroups = duplicateGroups
+        }
         bagMLCachedCount = output.cachedCount
+        bagMLVersion += 1
         Self.logger.info("Recomputed Bag ML (trained=\(self.bagMLEvaluation.labeledCount, privacy: .public), brands=\(self.bagMLEvaluation.distinctBrands, privacy: .public), cached=\(self.bagMLCachedCount, privacy: .public))")
         writeStatusSnapshot()
     }
@@ -1952,13 +1985,70 @@ public final class PhotoIngestionService {
     public func dismissDuplicatePair(_ pair: BagMLDuplicatePair) {
         dismissedDuplicatePairKeys.insert(pair.id)
         duplicateSuspects.removeAll { $0.id == pair.id }
+        duplicateGroups.removeAll { $0.pairs.contains { $0.id == pair.id } }
+        bagMLVersion += 1
         scheduleBagMLRecompute()
+    }
+
+    public func dismissDuplicateGroup(_ group: BagMLDuplicateGroup) {
+        for pair in group.pairs {
+            dismissedDuplicatePairKeys.insert(pair.id)
+        }
+        if group.memberIDs.count >= 2 {
+            for i in 0..<(group.memberIDs.count - 1) {
+                for j in (i + 1)..<group.memberIDs.count {
+                    let parts = [group.memberIDs[i].uuidString, group.memberIDs[j].uuidString].sorted()
+                    dismissedDuplicatePairKeys.insert("\(parts[0])|\(parts[1])")
+                }
+            }
+        }
+        let memberSet = Set(group.memberIDs)
+        duplicateGroups.removeAll { $0.id == group.id }
+        duplicateSuspects.removeAll { memberSet.contains($0.firstID) && memberSet.contains($0.secondID) }
+        bagMLVersion += 1
+        scheduleBagMLRecompute()
+    }
+
+    public func keepSpecimen(_ targetID: UUID, mergingGroup group: BagMLDuplicateGroup) {
+        guard let target = fetchSpecimen(id: targetID) else {
+            duplicateGroups.removeAll { $0.id == group.id }
+            bagMLVersion += 1
+            return
+        }
+
+        let sourceIDs = group.memberIDs.filter { $0 != targetID }
+        for sourceID in sourceIDs {
+            guard let source = fetchSpecimen(id: sourceID) else { continue }
+            if isBlank(target.bikeBrand) { target.bikeBrand = source.bikeBrand }
+            if isBlank(target.bagOrigin) { target.bagOrigin = source.bagOrigin }
+            if isBlank(target.bagType) { target.bagType = source.bagType }
+            if isBlank(target.bagColor) { target.bagColor = source.bagColor }
+            if target.integrityRaw == nil { target.integrityRaw = source.integrityRaw }
+            if target.bikeStateRaw == nil { target.bikeStateRaw = source.bikeStateRaw }
+            if target.saddleFacingRaw == nil { target.saddleFacingRaw = source.saddleFacingRaw }
+            if isBlank(target.notes) { target.notes = source.notes }
+            if isBlank(target.neighborhoodOverride) && !isBlank(source.neighborhoodOverride) {
+                target.neighborhoodOverride = source.neighborhoodOverride
+                target.geoStatus = source.geoStatus
+            }
+            mergeSpecimen(source, into: target)
+        }
+
+        let mergedSet = Set(sourceIDs)
+        duplicateGroups.removeAll { $0.id == group.id }
+        duplicateSuspects.removeAll { mergedSet.contains($0.firstID) || mergedSet.contains($0.secondID) }
+        bagMLVersion += 1
+        if enableBagML {
+            scheduleBagMLRecompute()
+        }
     }
 
     public func mergeDuplicatePair(_ pair: BagMLDuplicatePair) {
         guard let first = fetchSpecimen(id: pair.firstID),
               let second = fetchSpecimen(id: pair.secondID) else {
             duplicateSuspects.removeAll { $0.id == pair.id }
+            duplicateGroups.removeAll { $0.pairs.contains { $0.id == pair.id } }
+            bagMLVersion += 1
             return
         }
 
@@ -2000,6 +2090,8 @@ public final class PhotoIngestionService {
         }
 
         duplicateSuspects.removeAll { $0.id == pair.id }
+        duplicateGroups.removeAll { $0.memberIDs.contains(source.id) }
+        bagMLVersion += 1
         if enableBagML {
             scheduleBagMLRecompute()
         }
@@ -2340,13 +2432,60 @@ public final class PhotoIngestionService {
     private func scheduleBackupAndStatusWrite() {
         backupDebounceTask?.cancel()
         let delay = backupDebounceDuration
-        backupDebounceTask = Task { @MainActor [weak self] in
-            if delay > .zero {
-                try? await Task.sleep(for: delay)
+        if delay == .zero {
+            backupDebounceTask = Task { @MainActor [weak self] in
+                guard !Task.isCancelled, let self else { return }
+                self.backupDebounceTask = nil
+                self.writeBackupAndStatusNow()
             }
+            return
+        }
+        backupDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             self.backupDebounceTask = nil
-            self.writeBackupAndStatusNow()
+            await self.writeBackupAndStatusOffMain()
+        }
+    }
+
+    private func writeBackupAndStatusOffMain() async {
+        let shouldBackup = backupService.customBackupURL != nil
+            || (defaults === UserDefaults.standard && !Self.isRunningUnderXCTest)
+        var preparedBackup: LibraryBackup?
+        var preparedTargetURL: URL?
+        if shouldBackup {
+            do {
+                let targetURL = backupService.customBackupURL ?? LibraryBackupService.defaultBackupURL()
+                preparedBackup = try backupService.snapshot(context: modelContext, albumTitle: albumTitle)
+                preparedTargetURL = targetURL
+            } catch {
+                errorMessage = "Save or backup failed: \(error.localizedDescription)"
+            }
+        }
+        let backupSnapshot = preparedBackup
+        let targetURLSnapshot = preparedTargetURL
+        let statusPayload = buildStatusSnapshot()
+        let statusURL = statusSnapshotURL
+
+        let outcome: (savedPath: String?, errorMessage: String?) = await Task.detached(priority: .utility) {
+            if let statusPayload, let statusURL {
+                Self.writeStatusSnapshotFile(statusPayload, to: statusURL)
+            }
+            guard let backupSnapshot, let targetURLSnapshot else {
+                return (nil, nil)
+            }
+            do {
+                try LibraryBackupService.encodeAndWrite(backupSnapshot, to: targetURLSnapshot)
+                return (targetURLSnapshot.path, nil)
+            } catch {
+                return (nil, "Save or backup failed: \(error.localizedDescription)")
+            }
+        }.value
+
+        if let err = outcome.errorMessage {
+            errorMessage = err
+        } else if let path = outcome.savedPath {
+            lastBackupPath = path
         }
     }
 
@@ -2375,8 +2514,8 @@ public final class PhotoIngestionService {
         }
     }
 
-    public func writeStatusSnapshot() {
-        guard let statusSnapshotURL else { return }
+    private func buildStatusSnapshot() -> DryAppStatusSnapshot? {
+        guard statusSnapshotURL != nil else { return nil }
         let specimens = fetchAllSpecimens()
         let liveCount = specimens.filter { $0.status != .archived }.count
         let excludedCount = specimens.count - liveCount
@@ -2390,7 +2529,7 @@ public final class PhotoIngestionService {
             effectiveTags(for: $0).bagOriginSource == .model
         }.count
 
-        let snapshot = DryAppStatusSnapshot(
+        return DryAppStatusSnapshot(
             updatedAt: Date(),
             pid: ProcessInfo.processInfo.processIdentifier,
             isAuthorized: isAuthorized,
@@ -2414,15 +2553,29 @@ public final class PhotoIngestionService {
             bagMLError: bagMLError,
             livePublishError: livePublishError
         )
+    }
 
+    public func writeStatusSnapshot() {
+        guard let statusSnapshotURL,
+              let snapshot = buildStatusSnapshot() else { return }
+        if backupDebounceDuration == .zero {
+            Self.writeStatusSnapshotFile(snapshot, to: statusSnapshotURL)
+            return
+        }
+        Task.detached(priority: .utility) {
+            Self.writeStatusSnapshotFile(snapshot, to: statusSnapshotURL)
+        }
+    }
+
+    nonisolated private static func writeStatusSnapshotFile(_ snapshot: DryAppStatusSnapshot, to url: URL) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
         try? FileManager.default.createDirectory(
-            at: statusSnapshotURL.deletingLastPathComponent(),
+            at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try? data.write(to: statusSnapshotURL, options: .atomic)
+        try? data.write(to: url, options: .atomic)
     }
 }

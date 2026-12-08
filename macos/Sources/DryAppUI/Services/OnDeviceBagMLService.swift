@@ -129,8 +129,20 @@ public final class OnDeviceBagMLService: Sendable {
             textRequest.recognitionLevel = .accurate
             textRequest.recognitionLanguages = ["nl-NL", "en-US"]
             textRequest.usesLanguageCorrection = false
+
+            let fullFeatureRequest = VNGenerateImageFeaturePrintRequest()
+            fullFeatureRequest.imageCropAndScaleOption = .scaleFit
+
             let fullHandler = VNImageRequestHandler(cgImage: cropped, options: [:])
-            try fullHandler.perform([textRequest])
+            try fullHandler.perform([textRequest, fullFeatureRequest])
+
+            let fullFeatureVector: [Float]
+            if let fullObservation = fullFeatureRequest.results?.first as? VNFeaturePrintObservation {
+                let rawFullFloats = try Self.extractFloats(from: fullObservation)
+                fullFeatureVector = BagMLClassifier.l2Normalize(rawFullFloats)
+            } else {
+                fullFeatureVector = []
+            }
 
             let ocrTokens = (textRequest.results ?? [])
                 .compactMap { $0.topCandidates(1).first?.string }
@@ -141,6 +153,7 @@ public final class OnDeviceBagMLService: Sendable {
                 specimenID: specimenID,
                 imageFingerprint: imageFingerprint,
                 featureVector: featureVector,
+                fullFeatureVector: fullFeatureVector,
                 colorHistogram: colorHistogram,
                 ocrTokens: ocrTokens,
                 extractedAt: Date()

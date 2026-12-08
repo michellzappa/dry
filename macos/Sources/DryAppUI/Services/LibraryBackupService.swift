@@ -126,14 +126,18 @@ public final class LibraryBackupService {
         to url: URL? = nil
     ) throws -> URL {
         let targetURL = url ?? customBackupURL ?? Self.defaultBackupURL()
+        let backup = try snapshot(context: context, albumTitle: albumTitle)
+        try Self.encodeAndWrite(backup, to: targetURL)
+        return targetURL
+    }
+
+    public nonisolated static func encodeAndWrite(_ backup: LibraryBackup, to targetURL: URL) throws {
         try FileManager.default.createDirectory(
             at: targetURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        let backup = try snapshot(context: context, albumTitle: albumTitle)
         let data = try LibraryBackupCodec.encode(backup)
         try data.write(to: targetURL, options: .atomic)
-        return targetURL
     }
 
     public func restoreBackup(_ backup: LibraryBackup, into context: ModelContext) throws {

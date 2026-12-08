@@ -8,14 +8,26 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
     public let specimenID: UUID
     public let imageFingerprint: String
     public let featureVector: [Float]
+    public let fullFeatureVector: [Float]
     public let colorHistogram: [Float]
     public let ocrTokens: [String]
     public let extractedAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case specimenID
+        case imageFingerprint
+        case featureVector
+        case fullFeatureVector
+        case colorHistogram
+        case ocrTokens
+        case extractedAt
+    }
 
     public init(
         specimenID: UUID,
         imageFingerprint: String,
         featureVector: [Float],
+        fullFeatureVector: [Float] = [],
         colorHistogram: [Float],
         ocrTokens: [String],
         extractedAt: Date = Date()
@@ -23,9 +35,21 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         self.specimenID = specimenID
         self.imageFingerprint = imageFingerprint
         self.featureVector = featureVector
+        self.fullFeatureVector = fullFeatureVector
         self.colorHistogram = colorHistogram
         self.ocrTokens = ocrTokens
         self.extractedAt = extractedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        specimenID = try container.decode(UUID.self, forKey: .specimenID)
+        imageFingerprint = try container.decode(String.self, forKey: .imageFingerprint)
+        featureVector = try container.decode([Float].self, forKey: .featureVector)
+        fullFeatureVector = try container.decodeIfPresent([Float].self, forKey: .fullFeatureVector) ?? []
+        colorHistogram = try container.decode([Float].self, forKey: .colorHistogram)
+        ocrTokens = try container.decode([String].self, forKey: .ocrTokens)
+        extractedAt = try container.decode(Date.self, forKey: .extractedAt)
     }
 }
 
@@ -161,12 +185,26 @@ public struct BagMLDuplicateCandidate: Equatable, Sendable {
     public let capturedAt: Date
     public let latitude: Double?
     public let longitude: Double?
+    public let bagColor: String?
+    public let bikeBrand: String?
+    public let bagOrigin: String?
 
-    public init(id: UUID, capturedAt: Date, latitude: Double?, longitude: Double?) {
+    public init(
+        id: UUID,
+        capturedAt: Date,
+        latitude: Double?,
+        longitude: Double?,
+        bagColor: String? = nil,
+        bikeBrand: String? = nil,
+        bagOrigin: String? = nil
+    ) {
         self.id = id
         self.capturedAt = capturedAt
         self.latitude = latitude
         self.longitude = longitude
+        self.bagColor = bagColor
+        self.bikeBrand = bikeBrand
+        self.bagOrigin = bagOrigin
     }
 }
 
@@ -193,6 +231,32 @@ public struct BagMLDuplicatePair: Equatable, Identifiable, Sendable {
         self.similarity = similarity
         self.distanceMeters = distanceMeters
         self.timeDeltaSeconds = timeDeltaSeconds
+    }
+}
+
+/// Connected cluster of two or more likely duplicate sightings, ordered deterministically.
+public struct BagMLDuplicateGroup: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let memberIDs: [UUID]
+    public let pairs: [BagMLDuplicatePair]
+    public let maxSimilarity: Double
+    public let minDistanceMeters: Double?
+    public let maxTimeDeltaSeconds: Double
+
+    public init(
+        memberIDs: [UUID],
+        pairs: [BagMLDuplicatePair],
+        maxSimilarity: Double,
+        minDistanceMeters: Double?,
+        maxTimeDeltaSeconds: Double
+    ) {
+        let sortedIDs = memberIDs.map(\.uuidString).sorted()
+        self.id = sortedIDs.joined(separator: "|")
+        self.memberIDs = memberIDs
+        self.pairs = pairs
+        self.maxSimilarity = maxSimilarity
+        self.minDistanceMeters = minDistanceMeters
+        self.maxTimeDeltaSeconds = maxTimeDeltaSeconds
     }
 }
 
@@ -636,6 +700,35 @@ public enum BagMLClassifier {
         return featSim
     }
 
+    private static func duplicateVisualScore(_ a: BagMLFeatureRecord, _ b: BagMLFeatureRecord) -> Double {
+        let saddleScore = visualSimilarity(a, b)
+        guard !a.fullFeatureVector.isEmpty,
+              a.fullFeatureVector.count == b.fullFeatureVector.count else {
+            return saddleScore
+        }
+        let saddleSim = cosineSimilarity(a.featureVector, b.featureVector)
+        let fullSim = cosineSimilarity(a.fullFeatureVector, b.fullFeatureVector)
+        let blendedFull: Double
+        if !a.colorHistogram.isEmpty, a.colorHistogram.count == b.colorHistogram.count {
+            let colorSim = cosineSimilarity(a.colorHistogram, b.colorHistogram)
+            blendedFull = 0.45 * saddleSim + 0.38 * fullSim + 0.17 * colorSim
+        } else {
+            blendedFull = 0.48 * saddleSim + 0.52 * fullSim
+        }
+        return max(saddleScore, blendedFull)
+    }
+
+    private static func normalizedTag(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !trimmed.isEmpty,
+              trimmed != "unknown",
+              trimmed != "none",
+              trimmed != "other" else {
+            return nil
+        }
+        return trimmed
+    }
+
     private static func accumulate(_ dict: inout [String: [Float]], key: String, adding vec: [Float]) {
         guard !vec.isEmpty else { return }
         if var existing = dict[key], existing.count == vec.count {
@@ -1022,7 +1115,7 @@ public enum BagMLClassifier {
         return out
     }
 
-    /// Surfaces likely duplicate sightings for optional review using visual similarity + space/time proximity.
+    /// Surfaces likely duplicate sightings for optional review using visual similarity + full-frame + tags + space/time proximity.
     public static func findDuplicatePairs(
         candidates: [BagMLDuplicateCandidate],
         records: [UUID: BagMLFeatureRecord],
@@ -1036,18 +1129,40 @@ public enum BagMLClassifier {
         for i in 0..<(sorted.count - 1) {
             let a = sorted[i]
             guard let recA = records[a.id], !recA.featureVector.isEmpty else { continue }
+            let aColor = normalizedTag(a.bagColor)
+            let aBrand = normalizedTag(a.bikeBrand)
+            let aOrigin = normalizedTag(a.bagOrigin)
+
             for j in (i + 1)..<sorted.count {
                 let b = sorted[j]
                 guard let recB = records[b.id], !recB.featureVector.isEmpty else { continue }
-
-                let sim = visualSimilarity(recA, recB)
-                guard sim >= 0.85 else { continue }
 
                 if !dismissedPairKeys.isEmpty {
                     let keyParts = [a.id.uuidString, b.id.uuidString].sorted()
                     let pairKey = "\(keyParts[0])|\(keyParts[1])"
                     if dismissedPairKeys.contains(pairKey) { continue }
                 }
+
+                let baseSim = duplicateVisualScore(recA, recB)
+                guard baseSim >= 0.68 else { continue }
+
+                let bColor = normalizedTag(b.bagColor)
+                let bBrand = normalizedTag(b.bikeBrand)
+                let bOrigin = normalizedTag(b.bagOrigin)
+
+                let brandConflict = aBrand != nil && bBrand != nil && aBrand != bBrand
+                let colorConflict = aColor != nil && bColor != nil && aColor != bColor
+                if (brandConflict || colorConflict) && baseSim < 0.96 {
+                    continue
+                }
+
+                var tagMatches = 0
+                if let aColor, let bColor, aColor == bColor { tagMatches += 1 }
+                if let aBrand, let bBrand, aBrand == bBrand { tagMatches += 1 }
+                if let aOrigin, let bOrigin, aOrigin == bOrigin { tagMatches += 1 }
+
+                let tagBoost = min(Double(tagMatches) * 0.025, 0.05)
+                let effectiveSim = min(max(baseSim + tagBoost, 0.0), 1.0)
 
                 let timeDelta = abs(b.capturedAt.timeIntervalSince(a.capturedAt))
                 let distMeters: Double?
@@ -1059,12 +1174,18 @@ public enum BagMLClassifier {
                 }
 
                 let qualifies: Bool
-                if sim >= 0.91 {
+                if baseSim >= 0.91 || effectiveSim >= 0.92 {
                     qualifies = true
                 } else if let dist = distMeters {
-                    qualifies = dist <= 40.0 && timeDelta <= 14.0 * 86_400.0
+                    if dist <= 15.0 && timeDelta <= 600.0 && effectiveSim >= 0.70 {
+                        qualifies = true
+                    } else if dist <= 25.0 && timeDelta <= 3_600.0 && effectiveSim >= 0.74 {
+                        qualifies = true
+                    } else {
+                        qualifies = dist <= 40.0 && timeDelta <= 14.0 * 86_400.0 && effectiveSim >= 0.80
+                    }
                 } else {
-                    qualifies = timeDelta <= 1800.0
+                    qualifies = timeDelta <= 1800.0 && effectiveSim >= 0.84
                 }
 
                 if qualifies {
@@ -1072,7 +1193,7 @@ public enum BagMLClassifier {
                         BagMLDuplicatePair(
                             firstID: a.id,
                             secondID: b.id,
-                            similarity: min(max(sim, 0.0), 1.0),
+                            similarity: effectiveSim,
                             distanceMeters: distMeters,
                             timeDeltaSeconds: timeDelta
                         )
@@ -1081,12 +1202,107 @@ public enum BagMLClassifier {
             }
         }
 
-        return Array(
-            pairs.sorted { lhs, rhs in
+        let sortedPairs = pairs.sorted { lhs, rhs in
+            lhs.similarity == rhs.similarity ? lhs.id < rhs.id : lhs.similarity > rhs.similarity
+        }
+        return Array(sortedPairs.prefix(limit))
+    }
+
+    /// Groups overlapping duplicate pairs into connected clusters sorted deterministically.
+    public static func groupDuplicatePairs(
+        pairs: [BagMLDuplicatePair],
+        capturedAtByID: [UUID: Date] = [:],
+        limit: Int = 80
+    ) -> [BagMLDuplicateGroup] {
+        guard !pairs.isEmpty, limit > 0 else { return [] }
+
+        var parent: [UUID: UUID] = [:]
+        func find(_ x: UUID) -> UUID {
+            var cur = x
+            while let next = parent[cur], next != cur {
+                cur = next
+            }
+            var walk = x
+            while let next = parent[walk], next != cur {
+                parent[walk] = cur
+                walk = next
+            }
+            return cur
+        }
+        func union(_ a: UUID, _ b: UUID) {
+            let ra = find(a)
+            let rb = find(b)
+            if ra != rb {
+                if ra.uuidString < rb.uuidString {
+                    parent[rb] = ra
+                } else {
+                    parent[ra] = rb
+                }
+            }
+        }
+
+        for pair in pairs {
+            if parent[pair.firstID] == nil { parent[pair.firstID] = pair.firstID }
+            if parent[pair.secondID] == nil { parent[pair.secondID] = pair.secondID }
+            union(pair.firstID, pair.secondID)
+        }
+
+        var membersByRoot: [UUID: Set<UUID>] = [:]
+        var pairsByRoot: [UUID: [BagMLDuplicatePair]] = [:]
+        for pair in pairs {
+            let root = find(pair.firstID)
+            membersByRoot[root, default: []].insert(pair.firstID)
+            membersByRoot[root, default: []].insert(pair.secondID)
+            pairsByRoot[root, default: []].append(pair)
+        }
+
+        var groups: [BagMLDuplicateGroup] = []
+        groups.reserveCapacity(membersByRoot.count)
+
+        for (root, memberSet) in membersByRoot where memberSet.count >= 2 {
+            let sortedMembers = memberSet.sorted { lhs, rhs in
+                let lhsDate = capturedAtByID[lhs] ?? .distantFuture
+                let rhsDate = capturedAtByID[rhs] ?? .distantFuture
+                if lhsDate != rhsDate {
+                    return lhsDate < rhsDate
+                }
+                return lhs.uuidString < rhs.uuidString
+            }
+            let componentPairs = (pairsByRoot[root] ?? []).sorted { lhs, rhs in
                 lhs.similarity == rhs.similarity ? lhs.id < rhs.id : lhs.similarity > rhs.similarity
             }
-            .prefix(limit)
-        )
+            var maxSim = 0.0
+            var minDist: Double?
+            var maxTime = 0.0
+            for pair in componentPairs {
+                if pair.similarity > maxSim { maxSim = pair.similarity }
+                if pair.timeDeltaSeconds > maxTime { maxTime = pair.timeDeltaSeconds }
+                if let dist = pair.distanceMeters {
+                    if let currentMin = minDist {
+                        if dist < currentMin { minDist = dist }
+                    } else {
+                        minDist = dist
+                    }
+                }
+            }
+            groups.append(
+                BagMLDuplicateGroup(
+                    memberIDs: sortedMembers,
+                    pairs: componentPairs,
+                    maxSimilarity: maxSim,
+                    minDistanceMeters: minDist,
+                    maxTimeDeltaSeconds: maxTime
+                )
+            )
+        }
+
+        let sortedGroups = groups.sorted { lhs, rhs in
+            if lhs.maxSimilarity != rhs.maxSimilarity {
+                return lhs.maxSimilarity > rhs.maxSimilarity
+            }
+            return lhs.id < rhs.id
+        }
+        return Array(sortedGroups.prefix(limit))
     }
 
     private static func principalAxis(

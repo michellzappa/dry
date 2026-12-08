@@ -305,4 +305,122 @@ final class BagMLClassifierTests: XCTestCase {
             "vanmoof"
         )
     }
+
+    func testMultiSignalDuplicateMatchingRejectsBrandConflictAndGroupsTransitiveClusters() {
+        let hist = [Float](repeating: 0, count: 24)
+        let idA = UUID()
+        let idB = UUID()
+        let idC = UUID()
+        let idOtherBrand = UUID()
+
+        let recA = BagMLFeatureRecord(
+            specimenID: idA,
+            imageFingerprint: "a",
+            featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            fullFeatureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+        let recB = BagMLFeatureRecord(
+            specimenID: idB,
+            imageFingerprint: "b",
+            featureVector: BagMLClassifier.l2Normalize([0.72, 0.69, 0]),
+            fullFeatureVector: BagMLClassifier.l2Normalize([0.96, 0.28, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+        let recC = BagMLFeatureRecord(
+            specimenID: idC,
+            imageFingerprint: "c",
+            featureVector: BagMLClassifier.l2Normalize([0.45, 0.89, 0]),
+            fullFeatureVector: BagMLClassifier.l2Normalize([0.84, 0.54, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+        let recOtherBrand = BagMLFeatureRecord(
+            specimenID: idOtherBrand,
+            imageFingerprint: "other",
+            featureVector: BagMLClassifier.l2Normalize([0.95, 0.31, 0]),
+            fullFeatureVector: BagMLClassifier.l2Normalize([0.95, 0.31, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+
+        let baseTime = Date(timeIntervalSince1970: 1_765_200_000)
+        let candidates = [
+            BagMLDuplicateCandidate(
+                id: idA,
+                capturedAt: baseTime,
+                latitude: 52.35690,
+                longitude: 4.88850,
+                bagColor: "blue",
+                bikeBrand: "vanmoof",
+                bagOrigin: "albert-heijn"
+            ),
+            BagMLDuplicateCandidate(
+                id: idB,
+                capturedAt: baseTime.addingTimeInterval(120),
+                latitude: 52.35692,
+                longitude: 4.88852,
+                bagColor: "blue",
+                bikeBrand: "vanmoof",
+                bagOrigin: "albert-heijn"
+            ),
+            BagMLDuplicateCandidate(
+                id: idC,
+                capturedAt: baseTime.addingTimeInterval(240),
+                latitude: 52.35693,
+                longitude: 4.88853,
+                bagColor: "blue",
+                bikeBrand: "vanmoof",
+                bagOrigin: "albert-heijn"
+            ),
+            BagMLDuplicateCandidate(
+                id: idOtherBrand,
+                capturedAt: baseTime.addingTimeInterval(180),
+                latitude: 52.35691,
+                longitude: 4.88851,
+                bagColor: "blue",
+                bikeBrand: "cowboy",
+                bagOrigin: "albert-heijn"
+            ),
+        ]
+
+        let records: [UUID: BagMLFeatureRecord] = [
+            idA: recA,
+            idB: recB,
+            idC: recC,
+            idOtherBrand: recOtherBrand,
+        ]
+        let pairs = BagMLClassifier.findDuplicatePairs(candidates: candidates, records: records)
+        XCTAssertTrue(pairs.allSatisfy { $0.firstID != idOtherBrand && $0.secondID != idOtherBrand })
+
+        let capturedAtByID: [UUID: Date] = [
+            idA: baseTime,
+            idB: baseTime.addingTimeInterval(120),
+            idC: baseTime.addingTimeInterval(240),
+        ]
+        let groups = BagMLClassifier.groupDuplicatePairs(pairs: pairs, capturedAtByID: capturedAtByID)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].memberIDs, [idA, idB, idC])
+    }
+
+    func testBagMLFeatureRecordDecodesLegacyJSONWithoutFullFeatureVector() throws {
+        let id = UUID()
+        let json = """
+        {
+          "specimenID": "\(id.uuidString)",
+          "imageFingerprint": "fp-legacy",
+          "featureVector": [1.0, 0.0],
+          "colorHistogram": [0.5, 0.5],
+          "ocrTokens": ["Albert Heijn"],
+          "extractedAt": 0
+        }
+        """
+        let decoded = try JSONDecoder().decode(BagMLFeatureRecord.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.specimenID, id)
+        XCTAssertEqual(decoded.featureVector, [1.0, 0.0])
+        XCTAssertEqual(decoded.fullFeatureVector, [])
+        XCTAssertEqual(decoded.ocrTokens, ["Albert Heijn"])
+    }
 }

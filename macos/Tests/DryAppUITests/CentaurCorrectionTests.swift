@@ -993,4 +993,201 @@ final class CentaurCorrectionTests: XCTestCase {
         service.redo()
         XCTAssertEqual(s1.saddleFacing, .left)
     }
+
+    func testKeepSpecimenMergingGroupPreservesChosenHeroAndCopiesMissingTags() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-dup-keep-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-dup-keep-ml-\(UUID().uuidString).json")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-dup-keep-state-\(UUID().uuidString).json")
+        let tempBackupURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-dup-keep-backup-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+            try? FileManager.default.removeItem(at: tempBackupURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "keep-1",
+            slug: "dry-k1",
+            status: .inbox,
+            capturedAt: now,
+            bagColor: "blue"
+        )
+        s1.heroCapture?.latitude = 52.35690
+        s1.heroCapture?.longitude = 4.88850
+
+        let s2 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "keep-2",
+            slug: "dry-k2",
+            status: .curated,
+            capturedAt: now.addingTimeInterval(60),
+            bagOrigin: "albert-heijn",
+            bikeBrand: "vanmoof"
+        )
+        s2.heroCapture?.latitude = 52.35691
+        s2.heroCapture?.longitude = 4.88851
+
+        let s3 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "keep-3",
+            slug: "dry-k3",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(120)
+        )
+        s3.heroCapture?.latitude = 52.35692
+        s3.heroCapture?.longitude = 4.88852
+        s3.notes = "Rear rack angle"
+        try context.save()
+
+        let hist = makeBlueHistogram()
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s1.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "keep-1", framing: s1.framing),
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                fullFeatureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        )
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s2.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "keep-2", framing: s2.framing),
+                featureVector: BagMLClassifier.l2Normalize([0.72, 0.69, 0]),
+                fullFeatureVector: BagMLClassifier.l2Normalize([0.96, 0.28, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        )
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s3.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "keep-3", framing: s3.framing),
+                featureVector: BagMLClassifier.l2Normalize([0.45, 0.89, 0]),
+                fullFeatureVector: BagMLClassifier.l2Normalize([0.84, 0.54, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        )
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            backupService: LibraryBackupService(backupURL: tempBackupURL),
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults,
+            recomputeDebounceDuration: .zero,
+            backupDebounceDuration: .zero
+        )
+
+        service.recomputeBagMLPredictions()
+        XCTAssertEqual(service.duplicateGroups.count, 1)
+        let group = try XCTUnwrap(service.duplicateGroups.first)
+        XCTAssertEqual(group.memberIDs, [s1.id, s2.id, s3.id])
+
+        service.keepSpecimen(s2.id, mergingGroup: group)
+        XCTAssertTrue(service.duplicateGroups.isEmpty)
+        XCTAssertEqual(s2.heroCaptureId, "keep-2")
+        XCTAssertEqual(s2.captures.count, 3)
+        XCTAssertEqual(s2.bagColor, "blue")
+        XCTAssertEqual(s2.notes, "Rear rack angle")
+
+        let remaining: [Specimen] = try context.fetch(FetchDescriptor<Specimen>())
+        XCTAssertEqual(remaining.map(\.id), [s2.id])
+    }
+
+    func testDismissDuplicateGroupBlocksTransitiveReappearance() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-dup-dismiss-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-dup-dismiss-ml-\(UUID().uuidString).json")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-dup-dismiss-state-\(UUID().uuidString).json")
+        let tempBackupURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-dup-dismiss-backup-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+            try? FileManager.default.removeItem(at: tempBackupURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(in: context, captureID: "dis-1", capturedAt: now)
+        let s2 = makeSpecimenWithCapture(in: context, captureID: "dis-2", capturedAt: now.addingTimeInterval(60))
+        let s3 = makeSpecimenWithCapture(in: context, captureID: "dis-3", capturedAt: now.addingTimeInterval(120))
+        for (i, s) in [s1, s2, s3].enumerated() {
+            s.heroCapture?.latitude = 52.35690 + Double(i) * 0.00001
+            s.heroCapture?.longitude = 4.88850 + Double(i) * 0.00001
+        }
+        try context.save()
+
+        let hist = makeBlueHistogram()
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        let vecs: [UUID: [Float]] = [
+            s1.id: BagMLClassifier.l2Normalize([1, 0, 0]),
+            s2.id: BagMLClassifier.l2Normalize([0.96, 0.28, 0]),
+            s3.id: BagMLClassifier.l2Normalize([0.84, 0.54, 0]),
+        ]
+        for (idx, s) in [s1, s2, s3].enumerated() {
+            let capID = "dis-\(idx + 1)"
+            let v = vecs[s.id] ?? []
+            bagMLService.store(
+                BagMLFeatureRecord(
+                    specimenID: s.id,
+                    imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: capID, framing: s.framing),
+                    featureVector: v,
+                    fullFeatureVector: v,
+                    colorHistogram: hist,
+                    ocrTokens: []
+                )
+            )
+        }
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            backupService: LibraryBackupService(backupURL: tempBackupURL),
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults,
+            recomputeDebounceDuration: .zero,
+            backupDebounceDuration: .zero
+        )
+
+        service.recomputeBagMLPredictions()
+        XCTAssertEqual(service.duplicateGroups.count, 1)
+        let group = try XCTUnwrap(service.duplicateGroups.first)
+
+        service.dismissDuplicateGroup(group)
+        XCTAssertTrue(service.duplicateGroups.isEmpty)
+        XCTAssertEqual(service.dismissedDuplicatePairKeys.count, 3)
+
+        service.recomputeBagMLPredictions()
+        XCTAssertTrue(service.duplicateGroups.isEmpty)
+    }
 }

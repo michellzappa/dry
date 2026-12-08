@@ -71,9 +71,95 @@ public enum CatalogSelectionBehavior {
     }
 }
 
+private struct CountedFilterOption: Identifiable, Hashable {
+    let id: String
+    let label: String
+    let count: Int
+}
+
+private struct CatalogTileMeta: Equatable, Sendable {
+    let heroLocalID: String
+    let crop: NormalizedRect
+    let rotationDegrees: Double
+    let lowRes: Bool
+    let hasMissingHero: Bool
+    let displayNeighborhood: String
+    let isArchived: Bool
+    let capturedDateText: String
+    let bagLabel: String?
+    let bagIsHuman: Bool
+    let bagConfidence: Double?
+    let bagBelowThreshold: Bool
+    let colorLabel: String?
+    let colorIsHuman: Bool
+    let colorConfidence: Double?
+    let dominantColorHex: String?
+    let bikeLabel: String?
+    let bikeIsHuman: Bool
+    let bikeConfidence: Double?
+    let bikeBelowThreshold: Bool
+    let emptyPlaceholder: String
+}
+
+private struct CatalogSnapshotKey: Equatable {
+    let specimenCount: Int
+    let syncGeneration: Int
+    let bagMLVersion: Int
+    let autoAcceptedCount: Int
+    let isScanningBagML: Bool
+    let resolutionFloorPx: Int
+    let focusFilter: CatalogFocusFilter
+    let sortOrder: CatalogSortOrder
+    let selectedNeighborhood: String
+    let selectedBikeBrand: String
+    let selectedBagOrigin: String
+    let selectedBagColor: String
+    let selectedIntegrity: BagIntegrity?
+    let selectedBikeState: BikeState?
+    let selectedSaddleFacing: SaddleFacing?
+    let selectedTimeOfDay: TimeOfDayBucket?
+    let selectedCameraProfile: CameraProfile?
+    let onlyLowResolution: Bool
+    let onlyMissingFromPhotos: Bool
+    let onlyHasOCR: Bool
+    let searchText: String
+}
+
+@MainActor
+private final class CatalogSnapshotCache {
+    var key: CatalogSnapshotKey?
+    var snapshot: CatalogSnapshot?
+}
+
+private struct CatalogSnapshot {
+    let tagsByID: [UUID: EffectiveSpecimenTags]
+    let tileMetaByID: [UUID: CatalogTileMeta]
+    let filtered: [Specimen]
+    let byID: [UUID: Specimen]
+    let originOptions: [TaxonomyOption]
+    let colorOptions: [TaxonomyOption]
+    let bikeBrandOptions: [TaxonomyOption]
+    let focusCounts: [CatalogFocusFilter: Int]
+    let originPoolCount: Int
+    let unassignedOriginCount: Int
+    let availableOrigins: [CountedFilterOption]
+    let colorPoolCount: Int
+    let unassignedColorCount: Int
+    let availableColors: [CountedFilterOption]
+    let confirmableVisibleCount: Int
+    let explicitSubsetActive: Bool
+    let warmIDs: [String]
+}
+
 /// Single-screen Centaur workspace for scanning, filtering, batch correcting, and inspecting specimens.
 public struct CatalogView: View {
     private static let unassignedToken = "__unassigned__"
+    private static let tileDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter
+    }()
 
     @Bindable public var service: PhotoIngestionService
     public let specimens: [Specimen]
@@ -82,6 +168,7 @@ public struct CatalogView: View {
     @State private var displayMode: CatalogDisplayMode = .grid
     @State private var sortOrder: CatalogSortOrder = .newest
     @State private var focusFilter: CatalogFocusFilter = .live
+    @State private var showDuplicatesOnly: Bool = false
     @State private var selectedNeighborhood: String = ""
     @State private var selectedBikeBrand: String = ""
     @State private var selectedBagOrigin: String = ""
@@ -102,6 +189,7 @@ public struct CatalogView: View {
     @State private var inspectedSpecimenID: UUID?
     @State private var showFiltersPopover: Bool = false
     @State private var isConfirmingVisibleML: Bool = false
+    @State private var snapshotCache = CatalogSnapshotCache()
 
     @FocusState private var isSearchFocused: Bool
     @FocusState private var isGridFocused: Bool
@@ -121,27 +209,6 @@ public struct CatalogView: View {
         self.service = service
         self.specimens = specimens
         self._requestedOriginFilter = requestedOriginFilter
-    }
-
-    private var originOptions: [TaxonomyOption] {
-        service.taxonomy.mergedOptions(
-            base: service.taxonomy.bagOrigin,
-            customValues: service.customValues(for: \.bagOrigin)
-        )
-    }
-
-    private var colorOptions: [TaxonomyOption] {
-        service.taxonomy.mergedOptions(
-            base: service.taxonomy.bagColor,
-            customValues: service.customValues(for: \.bagColor)
-        )
-    }
-
-    private var bikeBrandOptions: [TaxonomyOption] {
-        service.taxonomy.mergedOptions(
-            base: service.taxonomy.bikeBrand,
-            customValues: service.customValues(for: \.bikeBrand)
-        )
     }
 
     private var activeConfirmFields: ConfirmMLFields {
@@ -170,32 +237,193 @@ public struct CatalogView: View {
 
     private var hasNonDefaultFilter: Bool {
         focusFilter != .live
+            || showDuplicatesOnly
             || !selectedBagOrigin.isEmpty
             || !selectedBagColor.isEmpty
             || secondaryFilterCount > 0
             || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    public var body: some View {
+    private func currentSnapshotKey() -> CatalogSnapshotKey {
+        CatalogSnapshotKey(
+            specimenCount: specimens.count,
+            syncGeneration: service.syncGeneration,
+            bagMLVersion: service.bagMLVersion,
+            autoAcceptedCount: service.autoAcceptedBagOriginIDs.count,
+            isScanningBagML: service.isScanningBagML,
+            resolutionFloorPx: service.resolutionFloorPx,
+            focusFilter: focusFilter,
+            sortOrder: sortOrder,
+            selectedNeighborhood: selectedNeighborhood,
+            selectedBikeBrand: selectedBikeBrand,
+            selectedBagOrigin: selectedBagOrigin,
+            selectedBagColor: selectedBagColor,
+            selectedIntegrity: selectedIntegrity,
+            selectedBikeState: selectedBikeState,
+            selectedSaddleFacing: selectedSaddleFacing,
+            selectedTimeOfDay: selectedTimeOfDay,
+            selectedCameraProfile: selectedCameraProfile,
+            onlyLowResolution: onlyLowResolution,
+            onlyMissingFromPhotos: onlyMissingFromPhotos,
+            onlyHasOCR: onlyHasOCR,
+            searchText: searchText
+        )
+    }
+
+    private func getOrBuildSnapshot(for key: CatalogSnapshotKey) -> CatalogSnapshot {
+        if snapshotCache.key == key, let existing = snapshotCache.snapshot {
+            return existing
+        }
+
         let tagsByID = buildEffectiveTagsByID()
         let filtered = filterAndSortSpecimens(tagsByID: tagsByID)
-        let selected = selectedSpecimens(in: filtered)
-        let confirmFields = activeConfirmFields
+        let byID = Dictionary(specimens.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        let originOptions = service.taxonomy.mergedOptions(
+            base: service.taxonomy.bagOrigin,
+            customValues: specimens.compactMap(\.bagOrigin)
+        )
+        let colorOptions = service.taxonomy.mergedOptions(
+            base: service.taxonomy.bagColor,
+            customValues: specimens.compactMap(\.bagColor)
+        )
+        let bikeBrandOptions = service.taxonomy.mergedOptions(
+            base: service.taxonomy.bikeBrand,
+            customValues: specimens.compactMap(\.bikeBrand)
+        )
+
+        var tileMetaByID: [UUID: CatalogTileMeta] = [:]
+        tileMetaByID.reserveCapacity(specimens.count)
+        let taxonomy = service.taxonomy
+        let floorPx = service.resolutionFloorPx
+        let scanning = service.isScanningBagML
+
+        for specimen in specimens {
+            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
+            let lowRes = specimen.resolutionAssessment(floorPx: floorPx)?.belowResolutionFloor ?? false
+            let prediction = service.bagMLPredictions[specimen.id]
+            let topCandidate = prediction?.topCandidates.first
+            let brandDetail = service.bagMLBikeBrandDetails[specimen.id]
+
+            let bagHuman = tags.bagOriginSource == .human
+            let bagValueID = tags.bagOrigin ?? topCandidate?.label
+            let bagLabel = bagValueID.map { taxonomy.label(for: $0, in: taxonomy.bagOrigin) ?? $0 }
+            let bagConfidence: Double? = bagHuman ? nil : (tags.bagOriginConfidence ?? topCandidate?.confidence)
+            let bagBelowThreshold = !bagHuman && tags.bagOrigin == nil && topCandidate != nil
+
+            let colorHuman = tags.bagColorSource == .human
+            let colorLabel = tags.bagColor.map { taxonomy.label(for: $0, in: taxonomy.bagColor) ?? $0 }
+
+            let bikeHuman = tags.bikeBrandSource == .human
+            let bikeValueID = tags.bikeBrand ?? brandDetail?.brandID
+            let bikeLabel = bikeValueID.map { taxonomy.label(for: $0, in: taxonomy.bikeBrand) ?? $0 }
+            let bikeConfidence: Double? = bikeHuman ? nil : (tags.bikeBrandConfidence ?? brandDetail?.confidence)
+            let bikeBelowThreshold = !bikeHuman && tags.bikeBrand == nil && brandDetail != nil
+
+            let isUnscanned = prediction == nil
+                && tags.bagColor == nil
+                && brandDetail == nil
+                && !specimen.hasMissingHero
+            let emptyPlaceholder = isUnscanned ? (scanning ? "Scanning..." : "Not scanned") : "Unset"
+
+            tileMetaByID[specimen.id] = CatalogTileMeta(
+                heroLocalID: specimen.heroCapture?.localIdentifier ?? "",
+                crop: specimen.framing.crop,
+                rotationDegrees: specimen.rotationDegrees,
+                lowRes: lowRes,
+                hasMissingHero: specimen.hasMissingHero,
+                displayNeighborhood: specimen.displayNeighborhood,
+                isArchived: specimen.status == .archived,
+                capturedDateText: Self.tileDateFormatter.string(from: specimen.capturedAt),
+                bagLabel: bagLabel,
+                bagIsHuman: bagHuman,
+                bagConfidence: bagConfidence,
+                bagBelowThreshold: bagBelowThreshold,
+                colorLabel: colorLabel,
+                colorIsHuman: colorHuman,
+                colorConfidence: tags.bagColorConfidence,
+                dominantColorHex: tags.dominantColorHex,
+                bikeLabel: bikeLabel,
+                bikeIsHuman: bikeHuman,
+                bikeConfidence: bikeConfidence,
+                bikeBelowThreshold: bikeBelowThreshold,
+                emptyPlaceholder: emptyPlaceholder
+            )
+        }
+
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let focusPool = facetPool(excluding: .focus, tagsByID: tagsByID, query: query)
+        let originPool = facetPool(excluding: .bagOrigin, tagsByID: tagsByID, query: query)
+        let colorPool = facetPool(excluding: .bagColor, tagsByID: tagsByID, query: query)
+
+        var focusCounts: [CatalogFocusFilter: Int] = [:]
+        for focus in CatalogFocusFilter.allCases {
+            focusCounts[focus] = focusCount(for: focus, in: focusPool, tagsByID: tagsByID)
+        }
+
+        let origins = availableOrigins(in: originPool, tagsByID: tagsByID)
+        let colors = availableColors(in: colorPool, tagsByID: tagsByID)
+        let unassignedOriginCount = originPool.filter { tagsByID[$0.id]?.bagOrigin == nil }.count
+        let unassignedColorCount = colorPool.filter { tagsByID[$0.id]?.bagColor == nil }.count
+        let explicitSubsetActive = focusFilter == .modelGuesses
+            || !selectedBagOrigin.isEmpty
+            || !selectedBagColor.isEmpty
+            || !selectedBikeBrand.isEmpty
+            || !query.isEmpty
         let confirmableVisibleCount = countConfirmable(
             in: filtered,
             tagsByID: tagsByID,
-            fields: confirmFields
+            fields: activeConfirmFields
         )
 
+        var warmIDs: [String] = []
+        warmIDs.reserveCapacity(filtered.count)
+        for specimen in filtered {
+            if let localID = specimen.heroCapture?.localIdentifier {
+                warmIDs.append(localID)
+            }
+        }
+
+        let built = CatalogSnapshot(
+            tagsByID: tagsByID,
+            tileMetaByID: tileMetaByID,
+            filtered: filtered,
+            byID: byID,
+            originOptions: originOptions,
+            colorOptions: colorOptions,
+            bikeBrandOptions: bikeBrandOptions,
+            focusCounts: focusCounts,
+            originPoolCount: originPool.count,
+            unassignedOriginCount: unassignedOriginCount,
+            availableOrigins: origins,
+            colorPoolCount: colorPool.count,
+            unassignedColorCount: unassignedColorCount,
+            availableColors: colors,
+            confirmableVisibleCount: confirmableVisibleCount,
+            explicitSubsetActive: explicitSubsetActive,
+            warmIDs: warmIDs
+        )
+        snapshotCache.key = key
+        snapshotCache.snapshot = built
+        return built
+    }
+
+    public var body: some View {
+        let key = currentSnapshotKey()
+        let snapshot = getOrBuildSnapshot(for: key)
+        let filtered = snapshot.filtered
+        let tagsByID = snapshot.tagsByID
+        let selected = selectedSpecimens(in: filtered)
+        let confirmFields = activeConfirmFields
+        let confirmableVisibleCount = snapshot.confirmableVisibleCount
+
         VStack(spacing: 0) {
-            filterToolbar(
-                filtered: filtered,
-                tagsByID: tagsByID,
-                confirmableVisibleCount: confirmableVisibleCount
-            )
+            filterToolbar(snapshot: snapshot)
             Divider()
 
-            if filtered.isEmpty {
+            if showDuplicatesOnly && displayMode == .grid {
+                duplicateGroupsView(snapshot: snapshot)
+            } else if filtered.isEmpty {
                 ContentUnavailableView(
                     "No Matching Bikes",
                     systemImage: "photo.stack",
@@ -205,14 +433,14 @@ public struct CatalogView: View {
             } else {
                 switch displayMode {
                 case .grid:
-                    gridView(filtered: filtered, tagsByID: tagsByID)
+                    gridView(snapshot: snapshot)
                 case .map:
                     mapView(filtered: filtered, tagsByID: tagsByID)
                 }
 
                 if displayMode == .grid && !selected.isEmpty {
                     Divider()
-                    correctionBar(selected: selected, filtered: filtered, tagsByID: tagsByID)
+                    correctionBar(selected: selected, snapshot: snapshot)
                 }
             }
         }
@@ -221,6 +449,9 @@ public struct CatalogView: View {
         }
         .onChange(of: requestedOriginFilter) { _, _ in
             applyRequestedOriginFilter()
+        }
+        .task(id: key) {
+            service.imageLoader.warmAssets(for: snapshot.warmIDs)
         }
         .sheet(
             item: Binding<CatalogDetailSelection?>(
@@ -232,9 +463,9 @@ public struct CatalogView: View {
                 service: service,
                 specimens: specimens,
                 queue: filtered,
-                originOptions: originOptions,
-                colorOptions: colorOptions,
-                bikeBrandOptions: bikeBrandOptions,
+                originOptions: snapshot.originOptions,
+                colorOptions: snapshot.colorOptions,
+                bikeBrandOptions: snapshot.bikeBrandOptions,
                 initialSpecimenID: selection.id,
                 onClose: {
                     inspectedSpecimenID = nil
@@ -258,6 +489,7 @@ public struct CatalogView: View {
         guard let brand = requestedOriginFilter else { return }
         selectedBagOrigin = brand
         focusFilter = .live
+        showDuplicatesOnly = false
         requestedOriginFilter = nil
     }
 
@@ -281,12 +513,6 @@ public struct CatalogView: View {
         case saddleFacing
         case timeOfDay
         case cameraProfile
-    }
-
-    private struct CountedFilterOption: Identifiable, Hashable {
-        let id: String
-        let label: String
-        let count: Int
     }
 
     private func countedOptions<S: Sequence>(
@@ -541,24 +767,8 @@ public struct CatalogView: View {
         return service.bagMLPredictions[specimen.id]?.topCandidates.first?.confidence ?? -1.0
     }
 
-    private func filterToolbar(
-        filtered: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags],
-        confirmableVisibleCount: Int
-    ) -> some View {
+    private func filterToolbar(snapshot: CatalogSnapshot) -> some View {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let focusPool = facetPool(excluding: .focus, tagsByID: tagsByID, query: query)
-        let originPool = facetPool(excluding: .bagOrigin, tagsByID: tagsByID, query: query)
-        let colorPool = facetPool(excluding: .bagColor, tagsByID: tagsByID, query: query)
-        let origins = availableOrigins(in: originPool, tagsByID: tagsByID)
-        let colors = availableColors(in: colorPool, tagsByID: tagsByID)
-        let unassignedOriginCount = originPool.filter { tagsByID[$0.id]?.bagOrigin == nil }.count
-        let unassignedColorCount = colorPool.filter { tagsByID[$0.id]?.bagColor == nil }.count
-        let explicitSubsetActive = focusFilter == .modelGuesses
-            || !selectedBagOrigin.isEmpty
-            || !selectedBagColor.isEmpty
-            || !selectedBikeBrand.isEmpty
-            || !query.isEmpty
 
         return HStack(spacing: 8) {
             Picker(selection: $displayMode) {
@@ -574,7 +784,7 @@ public struct CatalogView: View {
 
             Picker(selection: $focusFilter) {
                 ForEach(CatalogFocusFilter.allCases, id: \.self) { focus in
-                    Text(verbatim: "\(focus.displayLabel) (\(focusCount(for: focus, in: focusPool, tagsByID: tagsByID)))").tag(focus)
+                    Text(verbatim: "\(focus.displayLabel) (\(snapshot.focusCounts[focus] ?? 0))").tag(focus)
                 }
             } label: {
                 EmptyView()
@@ -583,10 +793,10 @@ public struct CatalogView: View {
             .fixedSize()
 
             Picker(selection: $selectedBagOrigin) {
-                Text(verbatim: "All Origins (\(originPool.count))").tag("")
-                Text(verbatim: "Unassigned Origin (\(unassignedOriginCount))").tag(Self.unassignedToken)
+                Text(verbatim: "All Origins (\(snapshot.originPoolCount))").tag("")
+                Text(verbatim: "Unassigned Origin (\(snapshot.unassignedOriginCount))").tag(Self.unassignedToken)
                 Divider()
-                ForEach(origins) { option in
+                ForEach(snapshot.availableOrigins) { option in
                     Text(verbatim: "\(option.label) (\(option.count))").tag(option.id)
                 }
             } label: {
@@ -596,10 +806,10 @@ public struct CatalogView: View {
             .fixedSize()
 
             Picker(selection: $selectedBagColor) {
-                Text(verbatim: "All Colors (\(colorPool.count))").tag("")
-                Text(verbatim: "Unassigned Color (\(unassignedColorCount))").tag(Self.unassignedToken)
+                Text(verbatim: "All Colors (\(snapshot.colorPoolCount))").tag("")
+                Text(verbatim: "Unassigned Color (\(snapshot.unassignedColorCount))").tag(Self.unassignedToken)
                 Divider()
-                ForEach(colors) { option in
+                ForEach(snapshot.availableColors) { option in
                     Text(verbatim: "\(option.label) (\(option.count))").tag(option.id)
                 }
             } label: {
@@ -634,23 +844,36 @@ public struct CatalogView: View {
             .controlSize(.small)
             .fixedSize()
             .popover(isPresented: $showFiltersPopover) {
-                secondaryFiltersPopover(tagsByID: tagsByID, query: query)
+                secondaryFiltersPopover(tagsByID: snapshot.tagsByID, query: query)
+            }
+
+            if !service.duplicateGroups.isEmpty || showDuplicatesOnly {
+                Toggle(isOn: $showDuplicatesOnly) {
+                    Label(
+                        "Duplicates (\(service.duplicateGroups.count))",
+                        systemImage: "square.on.square"
+                    )
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Show grouped duplicate sightings with quick Keep/Merge actions")
             }
 
             Button("Review 1-by-1") {
-                if let target = activeSelection(in: filtered) ?? filtered.first {
+                if let target = activeSelection(in: snapshot.filtered) ?? snapshot.filtered.first {
                     inspectedSpecimenID = target.id
                 }
             }
             .controlSize(.small)
-            .disabled(filtered.isEmpty)
+            .disabled(snapshot.filtered.isEmpty)
             .fixedSize()
             .help("Review filtered bikes one by one with per-variable confidence scores")
 
             Spacer(minLength: 8)
 
-            if confirmableVisibleCount > 0 && explicitSubsetActive {
-                Button("Confirm \(confirmableVisibleCount) ML") {
+            if snapshot.confirmableVisibleCount > 0 && snapshot.explicitSubsetActive {
+                Button("Confirm \(snapshot.confirmableVisibleCount) ML") {
                     isConfirmingVisibleML = true
                 }
                 .buttonStyle(.borderedProminent)
@@ -659,7 +882,7 @@ public struct CatalogView: View {
                 .help("Mark visible model tags as hand-verified so the model trains on them")
             }
 
-            Text(verbatim: "\(filtered.count) / \(specimens.count)")
+            Text(verbatim: "\(snapshot.filtered.count) / \(specimens.count)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -758,48 +981,127 @@ public struct CatalogView: View {
         .frame(width: 280)
     }
 
-    private func gridView(
-        filtered: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags]
-    ) -> some View {
-        ScrollView {
+    @ViewBuilder
+    private func duplicateGroupsView(snapshot: CatalogSnapshot) -> some View {
+        if service.duplicateGroups.isEmpty {
+            ContentUnavailableView(
+                "No Suspected Duplicates",
+                systemImage: "checkmark.circle",
+                description: Text("All flagged duplicate clusters are resolved or dismissed.")
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(service.duplicateGroups) { group in
+                        let members = group.memberIDs.compactMap { snapshot.byID[$0] }
+                        if members.count >= 2 {
+                            let simPct = Int((group.maxSimilarity * 100.0).rounded())
+                            let distText = group.minDistanceMeters.map { "\(Int($0.rounded()))m apart" } ?? "no GPS"
+                            let minutes = Int((group.maxTimeDeltaSeconds / 60.0).rounded())
+                            let timeText = minutes < 60 ? "\(minutes)m span" : "\(minutes / 60)h span"
+
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(verbatim: "\(members.count) photos · Similarity \(simPct)% · \(distText) · \(timeText)")
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Button("Keep All") {
+                                        service.dismissDuplicateGroup(group)
+                                    }
+                                    .controlSize(.small)
+                                    .fixedSize()
+                                }
+
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        ForEach(members) { member in
+                                            if let meta = snapshot.tileMetaByID[member.id] {
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    CatalogTileView(
+                                                        specimenID: member.id,
+                                                        isSelected: false,
+                                                        meta: meta,
+                                                        imageLoader: service.imageLoader,
+                                                        allowNetworkDownload: service.allowNetworkDownload,
+                                                        onInspect: {
+                                                            inspectedSpecimenID = member.id
+                                                        }
+                                                    )
+                                                    .equatable()
+                                                    .frame(width: 200)
+                                                    .onTapGesture(count: 2) {
+                                                        inspectedSpecimenID = member.id
+                                                    }
+
+                                                    Button("Keep This One") {
+                                                        service.keepSpecimen(member.id, mergingGroup: group)
+                                                    }
+                                                    .buttonStyle(.borderedProminent)
+                                                    .controlSize(.small)
+                                                    .frame(maxWidth: .infinity)
+                                                }
+                                                .frame(width: 200)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(12)
+                            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(Color.secondary.opacity(0.2), lineWidth: 1)
+                            )
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+    }
+
+    private func gridView(snapshot: CatalogSnapshot) -> some View {
+        let filtered = snapshot.filtered
+        return ScrollView {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 190, maximum: 230), spacing: 14)],
                 spacing: 16
             ) {
                 ForEach(filtered) { specimen in
-                    let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
-                    let menuTargets = contextTargets(for: specimen, in: filtered)
-                    CatalogTileView(
-                        specimen: specimen,
-                        isSelected: selectedIDs.contains(specimen.id),
-                        effectiveTags: tags,
-                        service: service,
-                        onInspect: {
+                    if let meta = snapshot.tileMetaByID[specimen.id] {
+                        CatalogTileView(
+                            specimenID: specimen.id,
+                            isSelected: selectedIDs.contains(specimen.id),
+                            meta: meta,
+                            imageLoader: service.imageLoader,
+                            allowNetworkDownload: service.allowNetworkDownload,
+                            onInspect: {
+                                selectedIDs = [specimen.id]
+                                anchorSelectionID = specimen.id
+                                inspectedSpecimenID = specimen.id
+                            }
+                        )
+                        .equatable()
+                        .background(
+                            RightClickObserver {
+                                handleTileRightClick(specimen)
+                            }
+                        )
+                        .onTapGesture(count: 2) {
                             selectedIDs = [specimen.id]
                             anchorSelectionID = specimen.id
                             inspectedSpecimenID = specimen.id
                         }
-                    )
-                    .background(
-                        RightClickObserver {
-                            handleTileRightClick(specimen)
+                        .onTapGesture {
+                            handleTileTap(specimen, in: filtered)
                         }
-                    )
-                    .onTapGesture(count: 2) {
-                        selectedIDs = [specimen.id]
-                        anchorSelectionID = specimen.id
-                        inspectedSpecimenID = specimen.id
-                    }
-                    .onTapGesture {
-                        handleTileTap(specimen, in: filtered)
-                    }
-                    .contextMenu {
-                        tileContextMenu(
-                            for: specimen,
-                            targets: menuTargets,
-                            tagsByID: tagsByID
-                        )
+                        .contextMenu {
+                            tileContextMenu(
+                                for: specimen,
+                                snapshot: snapshot
+                            )
+                        }
                     }
                 }
             }
@@ -816,10 +1118,10 @@ public struct CatalogView: View {
     @ViewBuilder
     private func tileContextMenu(
         for specimen: Specimen,
-        targets: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags]
+        snapshot: CatalogSnapshot
     ) -> some View {
-        let confirmable = countConfirmable(in: targets, tagsByID: tagsByID, fields: .all)
+        let targets = contextTargets(for: specimen, in: snapshot.filtered)
+        let confirmable = countConfirmable(in: targets, tagsByID: snapshot.tagsByID, fields: .all)
         if confirmable > 0 {
             Button(targets.count > 1 ? "Confirm Model Tags (\(confirmable))" : "Confirm Model Tags") {
                 service.confirmModelTags(for: targets, fields: .all)
@@ -828,19 +1130,19 @@ public struct CatalogView: View {
         }
 
         Menu(targets.count > 1 ? "Set Bag Origin (\(targets.count))" : "Set Bag Origin") {
-            CentaurTaxonomyMenus.originMenuItems(options: originOptions) { selected in
+            CentaurTaxonomyMenus.originMenuItems(options: snapshot.originOptions) { selected in
                 service.setBagOrigin(selected, for: targets)
             }
         }
 
         Menu(targets.count > 1 ? "Set Bag Color (\(targets.count))" : "Set Bag Color") {
-            CentaurTaxonomyMenus.taxonomyMenuItems(options: colorOptions, clearTitle: "Clear Bag Color") { selected in
+            CentaurTaxonomyMenus.taxonomyMenuItems(options: snapshot.colorOptions, clearTitle: "Clear Bag Color") { selected in
                 service.setBagColor(selected, for: targets)
             }
         }
 
         Menu(targets.count > 1 ? "Set Bike Brand (\(targets.count))" : "Set Bike Brand") {
-            CentaurTaxonomyMenus.taxonomyMenuItems(options: bikeBrandOptions, clearTitle: "Clear Bike Brand") { selected in
+            CentaurTaxonomyMenus.taxonomyMenuItems(options: snapshot.bikeBrandOptions, clearTitle: "Clear Bike Brand") { selected in
                 service.setBikeBrand(selected, for: targets)
             }
         }
@@ -869,10 +1171,9 @@ public struct CatalogView: View {
 
     private func correctionBar(
         selected: [Specimen],
-        filtered: [Specimen],
-        tagsByID: [UUID: EffectiveSpecimenTags]
+        snapshot: CatalogSnapshot
     ) -> some View {
-        let confirmableSelected = countConfirmable(in: selected, tagsByID: tagsByID, fields: .all)
+        let confirmableSelected = countConfirmable(in: selected, tagsByID: snapshot.tagsByID, fields: .all)
         let first = selected[0]
 
         return HStack(spacing: 10) {
@@ -887,8 +1188,8 @@ public struct CatalogView: View {
             }
 
             Button("All") {
-                selectedIDs = Set(filtered.map(\.id))
-                anchorSelectionID = filtered.first?.id
+                selectedIDs = Set(snapshot.filtered.map(\.id))
+                anchorSelectionID = snapshot.filtered.first?.id
             }
             .controlSize(.small)
             .fixedSize()
@@ -904,7 +1205,7 @@ public struct CatalogView: View {
                 .frame(height: 16)
 
             Menu("Origin") {
-                CentaurTaxonomyMenus.originMenuItems(options: originOptions) { choice in
+                CentaurTaxonomyMenus.originMenuItems(options: snapshot.originOptions) { choice in
                     service.setBagOrigin(choice, for: selected)
                 }
             }
@@ -912,7 +1213,7 @@ public struct CatalogView: View {
             .fixedSize()
 
             Menu("Brand") {
-                CentaurTaxonomyMenus.taxonomyMenuItems(options: bikeBrandOptions, clearTitle: "Clear Bike Brand") { choice in
+                CentaurTaxonomyMenus.taxonomyMenuItems(options: snapshot.bikeBrandOptions, clearTitle: "Clear Bike Brand") { choice in
                     service.setBikeBrand(choice, for: selected)
                 }
             }
@@ -921,7 +1222,7 @@ public struct CatalogView: View {
 
             Menu("More") {
                 Menu("Set Bag Color") {
-                    CentaurTaxonomyMenus.taxonomyMenuItems(options: colorOptions, clearTitle: "Clear Bag Color") { choice in
+                    CentaurTaxonomyMenus.taxonomyMenuItems(options: snapshot.colorOptions, clearTitle: "Clear Bag Color") { choice in
                         service.setBagColor(choice, for: selected)
                     }
                 }
@@ -1204,6 +1505,7 @@ public struct CatalogView: View {
 
     private func resetFilters() {
         focusFilter = .live
+        showDuplicatesOnly = false
         selectedNeighborhood = ""
         selectedBikeBrand = ""
         selectedBagOrigin = ""
@@ -1222,51 +1524,44 @@ public struct CatalogView: View {
     }
 }
 
-private struct CatalogTileView: View {
-    let specimen: Specimen
+private struct CatalogTileView: View, Equatable {
+    let specimenID: UUID
     let isSelected: Bool
-    let effectiveTags: EffectiveSpecimenTags
-    let service: PhotoIngestionService
+    let meta: CatalogTileMeta
+    let imageLoader: PhotoImageLoader
+    let allowNetworkDownload: Bool
     let onInspect: () -> Void
 
     @State private var croppedPreview: CGImage?
 
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.specimenID == rhs.specimenID
+            && lhs.isSelected == rhs.isSelected
+            && lhs.meta == rhs.meta
+    }
+
     var body: some View {
-        let lowRes = specimen.resolutionAssessment(floorPx: service.resolutionFloorPx)?.belowResolutionFloor ?? false
-        let prediction = service.bagMLPredictions[specimen.id]
-        let topCandidate = prediction?.topCandidates.first
-        let brandDetail = service.bagMLBikeBrandDetails[specimen.id]
-
-        let bagHuman = effectiveTags.bagOriginSource == .human
-        let bagValueID = effectiveTags.bagOrigin ?? topCandidate?.label
-        let bagLabel = bagValueID.map { service.taxonomy.label(for: $0, in: service.taxonomy.bagOrigin) ?? $0 }
-        let bagConfidence: Double? = bagHuman ? nil : (effectiveTags.bagOriginConfidence ?? topCandidate?.confidence)
-        let bagBelowThreshold = !bagHuman && effectiveTags.bagOrigin == nil && topCandidate != nil
-
-        let colorHuman = effectiveTags.bagColorSource == .human
-        let colorLabel = effectiveTags.bagColor.map { service.taxonomy.label(for: $0, in: service.taxonomy.bagColor) ?? $0 }
-
-        let bikeHuman = effectiveTags.bikeBrandSource == .human
-        let bikeValueID = effectiveTags.bikeBrand ?? brandDetail?.brandID
-        let bikeLabel = bikeValueID.map { service.taxonomy.label(for: $0, in: service.taxonomy.bikeBrand) ?? $0 }
-        let bikeConfidence: Double? = bikeHuman ? nil : (effectiveTags.bikeBrandConfidence ?? brandDetail?.confidence)
-        let bikeBelowThreshold = !bikeHuman && effectiveTags.bikeBrand == nil && brandDetail != nil
-
-        let isUnscanned = prediction == nil
-            && effectiveTags.bagColor == nil
-            && brandDetail == nil
-            && !specimen.hasMissingHero
-        let emptyPlaceholder = isUnscanned ? (service.isScanningBagML ? "Scanning..." : "Not scanned") : "Unset"
+        let thumbEdge = PhotoImageLoader.gridThumbnailLongEdge
+        let displayedImage = croppedPreview ?? (
+            meta.heroLocalID.isEmpty
+                ? nil
+                : imageLoader.cachedCroppedImage(
+                    localIdentifier: meta.heroLocalID,
+                    crop: meta.crop,
+                    targetLongEdge: thumbEdge
+                )
+        )
+        let cropTaskKey = "\(specimenID)#\(meta.heroLocalID)#\(meta.crop.x)#\(meta.crop.y)#\(meta.crop.width)#\(meta.crop.height)"
 
         VStack(alignment: .leading, spacing: 6) {
             Color.black.opacity(0.08)
                 .aspectRatio(4.0 / 5.0, contentMode: .fit)
                 .overlay {
-                    if let croppedPreview {
-                        Image(decorative: croppedPreview, scale: 1.0)
+                    if let displayedImage {
+                        Image(decorative: displayedImage, scale: 1.0)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .rotationEffect(.degrees(specimen.rotationDegrees))
+                            .rotationEffect(.degrees(meta.rotationDegrees))
                     } else {
                         ProgressView().controlSize(.small)
                     }
@@ -1281,7 +1576,7 @@ private struct CatalogTileView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if lowRes || specimen.hasMissingHero {
+                    if meta.lowRes || meta.hasMissingHero {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.caption)
                             .foregroundStyle(.orange)
@@ -1302,11 +1597,11 @@ private struct CatalogTileView: View {
                 }
 
             HStack(spacing: 6) {
-                Text(verbatim: specimen.displayNeighborhood)
+                Text(verbatim: meta.displayNeighborhood)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if specimen.status == .archived {
+                if meta.isArchived {
                     Text("Excluded")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.orange)
@@ -1317,7 +1612,7 @@ private struct CatalogTileView: View {
                 }
             }
 
-            Text(specimen.capturedAt.formatted(date: .abbreviated, time: .omitted))
+            Text(verbatim: meta.capturedDateText)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -1325,25 +1620,25 @@ private struct CatalogTileView: View {
             VStack(alignment: .leading, spacing: 3) {
                 tileVariableRow(
                     name: "Bag",
-                    value: bagLabel,
-                    isHuman: bagHuman,
-                    confidence: bagConfidence,
-                    isBelowThreshold: bagBelowThreshold,
-                    emptyPlaceholder: emptyPlaceholder
+                    value: meta.bagLabel,
+                    isHuman: meta.bagIsHuman,
+                    confidence: meta.bagConfidence,
+                    isBelowThreshold: meta.bagBelowThreshold,
+                    emptyPlaceholder: meta.emptyPlaceholder
                 )
                 tileVariableRow(
                     name: "Color",
-                    value: colorLabel,
-                    isHuman: colorHuman,
-                    confidence: effectiveTags.bagColorConfidence,
-                    swatchHex: effectiveTags.dominantColorHex
+                    value: meta.colorLabel,
+                    isHuman: meta.colorIsHuman,
+                    confidence: meta.colorConfidence,
+                    swatchHex: meta.dominantColorHex
                 )
                 tileVariableRow(
                     name: "Bike",
-                    value: bikeLabel,
-                    isHuman: bikeHuman,
-                    confidence: bikeConfidence,
-                    isBelowThreshold: bikeBelowThreshold
+                    value: meta.bikeLabel,
+                    isHuman: meta.bikeIsHuman,
+                    confidence: meta.bikeConfidence,
+                    isBelowThreshold: meta.bikeBelowThreshold
                 )
             }
         }
@@ -1356,25 +1651,25 @@ private struct CatalogTileView: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
         )
-        .task(id: "\(specimen.id)#\(specimen.heroCapture?.localIdentifier ?? "")#\(specimen.cropX)#\(specimen.cropY)#\(specimen.cropWidth)#\(specimen.cropHeight)#\(specimen.rotationDegrees)") {
-            guard let heroID = specimen.heroCapture?.localIdentifier else {
+        .task(id: cropTaskKey) {
+            guard !meta.heroLocalID.isEmpty else {
                 croppedPreview = nil
                 return
             }
-            let thumbEdge = PhotoImageLoader.appThumbnailLongEdge
-            if let cached = service.imageLoader.cachedImage(localIdentifier: heroID, targetLongEdge: thumbEdge) {
-                croppedPreview = cached.dryCropping(normalizedCrop: specimen.framing.crop)
+            if let cached = imageLoader.cachedCroppedImage(
+                localIdentifier: meta.heroLocalID,
+                crop: meta.crop,
+                targetLongEdge: thumbEdge
+            ) {
+                croppedPreview = cached
                 return
             }
-            guard let full = await service.imageLoader.loadImage(
-                localIdentifier: heroID,
+            croppedPreview = await imageLoader.loadCroppedThumbnail(
+                localIdentifier: meta.heroLocalID,
+                crop: meta.crop,
                 targetLongEdge: thumbEdge,
-                allowNetworkAccess: service.allowNetworkDownload
-            ) else {
-                croppedPreview = nil
-                return
-            }
-            croppedPreview = full.dryCropping(normalizedCrop: specimen.framing.crop)
+                allowNetworkAccess: allowNetworkDownload
+            )
         }
     }
 

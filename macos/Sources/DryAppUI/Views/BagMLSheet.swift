@@ -315,13 +315,13 @@ public struct BagMLSheet: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(verbatim: "Suspected Duplicates (\(service.duplicateSuspects.count))")
+                Text(verbatim: "Suspected Duplicate Groups (\(service.duplicateGroups.count))")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
             }
 
-            if service.duplicateSuspects.isEmpty {
+            if service.duplicateGroups.isEmpty {
                 Text("No suspected duplicates.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -329,19 +329,19 @@ public struct BagMLSheet: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        ForEach(service.duplicateSuspects) { pair in
-                            if let first = byID[pair.firstID], let second = byID[pair.secondID] {
-                                BagMLDuplicateRow(
-                                    pair: pair,
-                                    first: first,
-                                    second: second,
+                        ForEach(service.duplicateGroups) { group in
+                            let members = group.memberIDs.compactMap { byID[$0] }
+                            if members.count >= 2 {
+                                BagMLDuplicateGroupRow(
+                                    group: group,
+                                    members: members,
                                     imageLoader: service.imageLoader,
                                     allowNetworkDownload: service.allowNetworkDownload,
-                                    onMerge: {
-                                        service.mergeDuplicatePair(pair)
+                                    onKeepSpecimen: { targetID in
+                                        service.keepSpecimen(targetID, mergingGroup: group)
                                     },
-                                    onKeepBoth: {
-                                        service.dismissDuplicatePair(pair)
+                                    onKeepAll: {
+                                        service.dismissDuplicateGroup(group)
                                     }
                                 )
                             }
@@ -378,59 +378,68 @@ public struct BagMLSheet: View {
     }
 }
 
-private struct BagMLDuplicateRow: View {
-    let pair: BagMLDuplicatePair
-    let first: Specimen
-    let second: Specimen
+private struct BagMLDuplicateGroupRow: View {
+    let group: BagMLDuplicateGroup
+    let members: [Specimen]
     let imageLoader: PhotoImageLoader
     let allowNetworkDownload: Bool
-    let onMerge: () -> Void
-    let onKeepBoth: () -> Void
+    let onKeepSpecimen: (UUID) -> Void
+    let onKeepAll: () -> Void
 
-    @State private var firstThumb: CGImage?
-    @State private var secondThumb: CGImage?
+    @State private var thumbsByID: [UUID: CGImage] = [:]
 
     var body: some View {
-        let simPct = Int((pair.similarity * 100.0).rounded())
-        let distText = pair.distanceMeters.map { "\(Int($0.rounded()))m apart" } ?? "no GPS"
-        let minutes = Int((pair.timeDeltaSeconds / 60.0).rounded())
-        let timeText = minutes < 60 ? "\(minutes)m apart" : "\(minutes / 60)h apart"
+        let simPct = Int((group.maxSimilarity * 100.0).rounded())
+        let distText = group.minDistanceMeters.map { "\(Int($0.rounded()))m apart" } ?? "no GPS"
+        let minutes = Int((group.maxTimeDeltaSeconds / 60.0).rounded())
+        let timeText = minutes < 60 ? "\(minutes)m span" : "\(minutes / 60)h span"
 
-        return HStack(spacing: 12) {
-            duplicateThumb(thumb: firstThumb, rotation: first.rotationDegrees)
-            duplicateThumb(thumb: secondThumb, rotation: second.rotationDegrees)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: "Similarity \(simPct)% · \(distText) · \(timeText)")
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(verbatim: "\(members.count) photos · Similarity \(simPct)% · \(distText) · \(timeText)")
                     .font(.subheadline.weight(.medium))
-                Text(verbatim: "\(first.displayNeighborhood) (\(first.capturedAt.formatted(date: .abbreviated, time: .shortened)))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(verbatim: "\(second.displayNeighborhood) (\(second.capturedAt.formatted(date: .abbreviated, time: .shortened)))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Keep All") {
+                    onKeepAll()
+                }
+                .controlSize(.small)
+                .fixedSize()
             }
 
-            Spacer()
-
-            Button("Keep Both") {
-                onKeepBoth()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(members) { member in
+                        VStack(alignment: .leading, spacing: 4) {
+                            duplicateThumb(thumb: thumbsByID[member.id], rotation: member.rotationDegrees)
+                            Text(verbatim: member.displayNeighborhood)
+                                .font(.caption2.weight(.medium))
+                                .lineLimit(1)
+                            Text(member.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Button("Keep & Merge Others") {
+                                onKeepSpecimen(member.id)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .fixedSize()
+                        }
+                        .frame(width: 120, alignment: .leading)
+                    }
+                }
             }
-            .controlSize(.small)
-            .fixedSize()
-
-            Button("Merge") {
-                onMerge()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .fixedSize()
         }
         .padding(10)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .task(id: pair.id) {
-            firstThumb = await loadCroppedThumb(for: first)
-            secondThumb = await loadCroppedThumb(for: second)
+        .task(id: group.id) {
+            var next: [UUID: CGImage] = [:]
+            for member in members {
+                if let thumb = await loadCroppedThumb(for: member) {
+                    next[member.id] = thumb
+                }
+            }
+            thumbsByID = next
         }
     }
 
@@ -451,21 +460,14 @@ private struct BagMLDuplicateRow: View {
     }
 
     private func loadCroppedThumb(for specimen: Specimen) async -> CGImage? {
-        guard let heroID = specimen.heroCapture?.localIdentifier,
-              let loaded = await imageLoader.loadImage(
-                  localIdentifier: heroID,
-                  targetLongEdge: 320,
-                  allowNetworkAccess: allowNetworkDownload
-              ) else {
+        guard let heroID = specimen.heroCapture?.localIdentifier else {
             return nil
         }
-        let crop = specimen.framing.crop
-        let cropRect = CGRect(
-            x: crop.x * Double(loaded.width),
-            y: crop.y * Double(loaded.height),
-            width: max(crop.width * Double(loaded.width), 1),
-            height: max(crop.height * Double(loaded.height), 1)
-        ).integral
-        return loaded.cropping(to: cropRect) ?? loaded
+        return await imageLoader.loadCroppedThumbnail(
+            localIdentifier: heroID,
+            crop: specimen.framing.crop,
+            targetLongEdge: PhotoImageLoader.gridThumbnailLongEdge,
+            allowNetworkAccess: allowNetworkDownload
+        )
     }
 }
