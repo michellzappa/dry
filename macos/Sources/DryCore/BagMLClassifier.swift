@@ -1,3 +1,6 @@
+#if canImport(Accelerate)
+import Accelerate
+#endif
 import Foundation
 
 /// Cached Vision embedding, center-saddle HSV histogram, and OCR tokens for one Specimen.
@@ -116,6 +119,26 @@ public struct BagMLColorPrediction: Equatable, Sendable {
         self.colorID = colorID
         self.confidence = confidence
         self.hexColor = hexColor
+    }
+}
+
+/// Predicted electric bike brand with confidence, provenance, and publish-threshold status.
+public struct BagMLBikeBrandPrediction: Equatable, Sendable {
+    public let brandID: String
+    public let confidence: Double
+    public let source: BagMLPredictionSource
+    public let meetsPublishThreshold: Bool
+
+    public init(
+        brandID: String,
+        confidence: Double,
+        source: BagMLPredictionSource,
+        meetsPublishThreshold: Bool
+    ) {
+        self.brandID = brandID
+        self.confidence = confidence
+        self.source = source
+        self.meetsPublishThreshold = meetsPublishThreshold
     }
 }
 
@@ -284,6 +307,23 @@ public enum BagMLClassifier {
 
     public static func cosineSimilarity(_ a: [Float], _ b: [Float]) -> Double {
         guard !a.isEmpty, a.count == b.count else { return 0.0 }
+        #if canImport(Accelerate)
+        let n = vDSP_Length(a.count)
+        var dot: Float = 0.0
+        var normA: Float = 0.0
+        var normB: Float = 0.0
+        a.withUnsafeBufferPointer { bufA in
+            b.withUnsafeBufferPointer { bufB in
+                guard let ptrA = bufA.baseAddress, let ptrB = bufB.baseAddress else { return }
+                vDSP_dotpr(ptrA, 1, ptrB, 1, &dot, n)
+                vDSP_dotpr(ptrA, 1, ptrA, 1, &normA, n)
+                vDSP_dotpr(ptrB, 1, ptrB, 1, &normB, n)
+            }
+        }
+        let denom = sqrt(Double(normA)) * sqrt(Double(normB))
+        guard denom > 1e-12 else { return 0.0 }
+        return min(max(Double(dot) / denom, -1.0), 1.0)
+        #else
         var dot: Double = 0.0
         var normA: Double = 0.0
         var normB: Double = 0.0
@@ -297,6 +337,7 @@ public enum BagMLClassifier {
         let denom = sqrt(normA) * sqrt(normB)
         guard denom > 1e-12 else { return 0.0 }
         return min(max(dot / denom, -1.0), 1.0)
+        #endif
     }
 
     public static func matchOCRBagOrigins(
@@ -801,14 +842,19 @@ public enum BagMLClassifier {
         )
     }
 
-    /// Infers e-bike brand from OCR brand logos first, then confident few-shot visual matches on image features.
-    public static func predictBikeBrand(
+    /// Infers e-bike brand from OCR brand logos first, then few-shot visual matches with confidence score.
+    public static func predictBikeBrandWithConfidence(
         target: BagMLFeatureRecord,
         labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)],
         excludeSpecimenID: UUID? = nil
-    ) -> String? {
+    ) -> BagMLBikeBrandPrediction? {
         if let ocrBrand = matchOCRBikeBrand(tokens: target.ocrTokens) {
-            return ocrBrand
+            return BagMLBikeBrandPrediction(
+                brandID: ocrBrand,
+                confidence: 0.95,
+                source: .ocr,
+                meetsPublishThreshold: true
+            )
         }
         guard !target.featureVector.isEmpty else { return nil }
         let usable = labeledBikeBrands.compactMap { item -> (label: String, record: BagMLFeatureRecord)? in
@@ -821,7 +867,7 @@ public enum BagMLClassifier {
             }
             return (trimmed, item.record)
         }
-        guard usable.count >= 2 else { return nil }
+        guard !usable.isEmpty else { return nil }
 
         let samples = usable.map { ($0.label, $0.record.featureVector, [Float]()) }
         let dist = scoreVisualDistribution(targetPrimary: target.featureVector, trainingSamples: samples)
@@ -840,14 +886,32 @@ public enum BagMLClassifier {
             lhs.confidence == rhs.confidence ? lhs.label < rhs.label : lhs.confidence > rhs.confidence
         }
 
-        guard let top = ranked.first, top.confidence >= 0.72 else {
-            return nil
-        }
+        guard let top = ranked.first else { return nil }
         let runnerUp = ranked.dropFirst().first?.confidence ?? 0.0
-        guard top.confidence - runnerUp >= 0.15 else {
+        let meetsThreshold = usable.count >= 2 && top.confidence >= 0.72 && (top.confidence - runnerUp) >= 0.15
+        return BagMLBikeBrandPrediction(
+            brandID: top.label,
+            confidence: top.confidence,
+            source: .visual,
+            meetsPublishThreshold: meetsThreshold
+        )
+    }
+
+    /// Infers e-bike brand from OCR brand logos first, then confident few-shot visual matches on image features.
+    public static func predictBikeBrand(
+        target: BagMLFeatureRecord,
+        labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)],
+        excludeSpecimenID: UUID? = nil
+    ) -> String? {
+        guard let pred = predictBikeBrandWithConfidence(
+            target: target,
+            labeledBikeBrands: labeledBikeBrands,
+            excludeSpecimenID: excludeSpecimenID
+        ),
+        pred.meetsPublishThreshold else {
             return nil
         }
-        return top.label
+        return pred.brandID
     }
 
     /// Returns top hand-labeled neighbors ranked by visual similarity.
@@ -971,12 +1035,14 @@ public enum BagMLClassifier {
                 let b = sorted[j]
                 guard let recB = records[b.id], !recB.featureVector.isEmpty else { continue }
 
-                let keyParts = [a.id.uuidString, b.id.uuidString].sorted()
-                let pairKey = "\(keyParts[0])|\(keyParts[1])"
-                if dismissedPairKeys.contains(pairKey) { continue }
-
                 let sim = visualSimilarity(recA, recB)
                 guard sim >= 0.85 else { continue }
+
+                if !dismissedPairKeys.isEmpty {
+                    let keyParts = [a.id.uuidString, b.id.uuidString].sorted()
+                    let pairKey = "\(keyParts[0])|\(keyParts[1])"
+                    if dismissedPairKeys.contains(pairKey) { continue }
+                }
 
                 let timeDelta = abs(b.capturedAt.timeIntervalSince(a.capturedAt))
                 let distMeters: Double?
@@ -1081,11 +1147,24 @@ public enum BagMLClassifier {
     }
 
     private static func dot(_ a: [Double], _ b: [Double]) -> Double {
+        let count = min(a.count, b.count)
+        guard count > 0 else { return 0.0 }
+        #if canImport(Accelerate)
+        var total: Double = 0.0
+        a.withUnsafeBufferPointer { bufA in
+            b.withUnsafeBufferPointer { bufB in
+                guard let ptrA = bufA.baseAddress, let ptrB = bufB.baseAddress else { return }
+                vDSP_dotprD(ptrA, 1, ptrB, 1, &total, vDSP_Length(count))
+            }
+        }
+        return total
+        #else
         var total = 0.0
-        for i in 0..<min(a.count, b.count) {
+        for i in 0..<count {
             total += a[i] * b[i]
         }
         return total
+        #endif
     }
 
     private static func normalizeUnitRange(_ values: [Double]) -> [Double] {

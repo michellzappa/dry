@@ -239,4 +239,70 @@ final class BagMLClassifierTests: XCTestCase {
         XCTAssertEqual(dups.count, 1)
         XCTAssertEqual(Set([dups[0].firstID, dups[0].secondID]), Set([id1, id2]))
     }
+
+    func testPredictBikeBrandWithConfidenceReturnsOCRandVisualThreshold() {
+        let hist = [Float](repeating: 0, count: 24)
+        let id1 = UUID()
+        let id2 = UUID()
+        let id3 = UUID()
+
+        let ocrTarget = BagMLFeatureRecord(
+            specimenID: UUID(),
+            imageFingerprint: "ocr",
+            featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            colorHistogram: hist,
+            ocrTokens: ["VanMoof S5"]
+        )
+        let ocrPred = BagMLClassifier.predictBikeBrandWithConfidence(
+            target: ocrTarget,
+            labeledBikeBrands: []
+        )
+        XCTAssertEqual(ocrPred?.brandID, "vanmoof")
+        XCTAssertEqual(ocrPred?.source, .ocr)
+        XCTAssertEqual(ocrPred?.confidence ?? 0, 0.95, accuracy: 1e-6)
+        XCTAssertEqual(ocrPred?.meetsPublishThreshold, true)
+
+        let rec1 = BagMLFeatureRecord(
+            specimenID: id1,
+            imageFingerprint: "b1",
+            featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+        let rec2 = BagMLFeatureRecord(
+            specimenID: id2,
+            imageFingerprint: "b2",
+            featureVector: BagMLClassifier.l2Normalize([0.99, 0.05, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+        let target = BagMLFeatureRecord(
+            specimenID: id3,
+            imageFingerprint: "t",
+            featureVector: BagMLClassifier.l2Normalize([0.98, 0.05, 0]),
+            colorHistogram: hist,
+            ocrTokens: []
+        )
+
+        let oneSample = BagMLClassifier.predictBikeBrandWithConfidence(
+            target: target,
+            labeledBikeBrands: [("vanmoof", rec1)]
+        )
+        XCTAssertEqual(oneSample?.brandID, "vanmoof")
+        XCTAssertEqual(oneSample?.source, .visual)
+        XCTAssertGreaterThan(oneSample?.confidence ?? 0, 0.7)
+        XCTAssertEqual(oneSample?.meetsPublishThreshold, false)
+        XCTAssertNil(BagMLClassifier.predictBikeBrand(target: target, labeledBikeBrands: [("vanmoof", rec1)]))
+
+        let twoSamples = BagMLClassifier.predictBikeBrandWithConfidence(
+            target: target,
+            labeledBikeBrands: [("vanmoof", rec1), ("vanmoof", rec2)]
+        )
+        XCTAssertEqual(twoSamples?.brandID, "vanmoof")
+        XCTAssertEqual(twoSamples?.meetsPublishThreshold, true)
+        XCTAssertEqual(
+            BagMLClassifier.predictBikeBrand(target: target, labeledBikeBrands: [("vanmoof", rec1), ("vanmoof", rec2)]),
+            "vanmoof"
+        )
+    }
 }

@@ -9,6 +9,10 @@ export const metadata: Metadata = {
   title: "Dry | Amsterdam electric bike saddles",
   description:
     "Electric bikes in Amsterdam, like VanMoofs, with plastic bags over their saddles.",
+  icons: {
+    icon: "/icon.png",
+    apple: "/apple-icon.png",
+  },
 };
 
 export default function RootLayout({

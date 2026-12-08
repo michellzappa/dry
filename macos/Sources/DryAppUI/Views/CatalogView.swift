@@ -495,6 +495,16 @@ public struct CatalogView: View {
                 secondaryFiltersPopover(brands: brands)
             }
 
+            Button("Review 1-by-1") {
+                if let target = activeSelection(in: filtered) ?? filtered.first {
+                    inspectedSpecimenID = target.id
+                }
+            }
+            .controlSize(.small)
+            .disabled(filtered.isEmpty)
+            .fixedSize()
+            .help("Review filtered bikes one by one with per-variable confidence scores")
+
             Spacer(minLength: 8)
 
             if confirmableVisibleCount > 0 && explicitSubsetActive {
@@ -582,9 +592,6 @@ public struct CatalogView: View {
                         specimen: specimen,
                         isSelected: selectedIDs.contains(specimen.id),
                         effectiveTags: tags,
-                        showColorLabel: tags.bagOrigin == nil
-                            || !selectedBagColor.isEmpty
-                            || tags.bagColorSource == .human,
                         service: service,
                         onInspect: {
                             selectedIDs = [specimen.id]
@@ -988,7 +995,6 @@ private struct CatalogTileView: View {
     let specimen: Specimen
     let isSelected: Bool
     let effectiveTags: EffectiveSpecimenTags
-    let showColorLabel: Bool
     let service: PhotoIngestionService
     let onInspect: () -> Void
 
@@ -996,6 +1002,24 @@ private struct CatalogTileView: View {
 
     var body: some View {
         let lowRes = specimen.resolutionAssessment(floorPx: service.resolutionFloorPx)?.belowResolutionFloor ?? false
+        let prediction = service.bagMLPredictions[specimen.id]
+        let topCandidate = prediction?.topCandidates.first
+        let brandDetail = service.bagMLBikeBrandDetails[specimen.id]
+
+        let bagHuman = effectiveTags.bagOriginSource == .human
+        let bagValueID = effectiveTags.bagOrigin ?? topCandidate?.label
+        let bagLabel = bagValueID.map { service.taxonomy.label(for: $0, in: service.taxonomy.bagOrigin) ?? $0 }
+        let bagConfidence: Double? = bagHuman ? nil : (effectiveTags.bagOriginConfidence ?? topCandidate?.confidence)
+        let bagBelowThreshold = !bagHuman && effectiveTags.bagOrigin == nil && topCandidate != nil
+
+        let colorHuman = effectiveTags.bagColorSource == .human
+        let colorLabel = effectiveTags.bagColor.map { service.taxonomy.label(for: $0, in: service.taxonomy.bagColor) ?? $0 }
+
+        let bikeHuman = effectiveTags.bikeBrandSource == .human
+        let bikeValueID = effectiveTags.bikeBrand ?? brandDetail?.brandID
+        let bikeLabel = bikeValueID.map { service.taxonomy.label(for: $0, in: service.taxonomy.bikeBrand) ?? $0 }
+        let bikeConfidence: Double? = bikeHuman ? nil : (effectiveTags.bikeBrandConfidence ?? brandDetail?.confidence)
+        let bikeBelowThreshold = !bikeHuman && effectiveTags.bikeBrand == nil && brandDetail != nil
 
         VStack(alignment: .leading, spacing: 6) {
             Color.black.opacity(0.08)
@@ -1061,74 +1085,29 @@ private struct CatalogTileView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
-            HStack(spacing: 4) {
-                if let swatch = Color.dryFromHex(effectiveTags.dominantColorHex) {
-                    Circle()
-                        .fill(swatch)
-                        .frame(width: 7, height: 7)
-                        .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.5))
-                }
-
-                if let origin = service.taxonomy.label(for: effectiveTags.bagOrigin, in: service.taxonomy.bagOrigin) {
-                    let isModel = effectiveTags.bagOriginSource == .model
-                    let pctText = effectiveTags.bagOriginConfidence.map { " \(Int(($0 * 100.0).rounded()))%" } ?? " ML"
-                    Text(verbatim: isModel ? "\(origin)\(pctText)" : origin)
-                        .font(.caption2)
-                        .lineLimit(1)
-                        .foregroundStyle(isModel ? .blue : .primary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(
-                            isModel ? Color.blue.opacity(0.13) : Color.secondary.opacity(0.15),
-                            in: RoundedRectangle(cornerRadius: 4)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .strokeBorder(isModel ? Color.blue.opacity(0.4) : Color.clear, lineWidth: 0.75)
-                        )
-                }
-
-                if showColorLabel,
-                   let colorLabel = service.taxonomy.label(for: effectiveTags.bagColor, in: service.taxonomy.bagColor) {
-                    let isModel = effectiveTags.bagColorSource == .model
-                    Text(verbatim: isModel ? "\(colorLabel) · ML" : colorLabel)
-                        .font(.caption2)
-                        .lineLimit(1)
-                        .foregroundStyle(isModel ? .secondary : .primary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(
-                            isModel ? Color.secondary.opacity(0.10) : Color.secondary.opacity(0.15),
-                            in: RoundedRectangle(cornerRadius: 4)
-                        )
-                }
-
-                if let brand = service.taxonomy.label(for: effectiveTags.bikeBrand, in: service.taxonomy.bikeBrand) {
-                    let isModel = effectiveTags.bikeBrandSource == .model
-                    Text(verbatim: isModel ? "\(brand) · ML" : brand)
-                        .font(.caption2)
-                        .lineLimit(1)
-                        .foregroundStyle(isModel ? .secondary : .primary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(
-                            isModel ? Color.secondary.opacity(0.11) : Color.secondary.opacity(0.15),
-                            in: RoundedRectangle(cornerRadius: 4)
-                        )
-                }
-
-                if !effectiveTags.ocrTokens.isEmpty {
-                    Text("OCR")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
-                }
-
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 3) {
+                tileVariableRow(
+                    name: "Bag",
+                    value: bagLabel,
+                    isHuman: bagHuman,
+                    confidence: bagConfidence,
+                    isBelowThreshold: bagBelowThreshold
+                )
+                tileVariableRow(
+                    name: "Color",
+                    value: colorLabel,
+                    isHuman: colorHuman,
+                    confidence: effectiveTags.bagColorConfidence,
+                    swatchHex: effectiveTags.dominantColorHex
+                )
+                tileVariableRow(
+                    name: "Bike",
+                    value: bikeLabel,
+                    isHuman: bikeHuman,
+                    confidence: bikeConfidence,
+                    isBelowThreshold: bikeBelowThreshold
+                )
             }
-            .frame(height: 18)
         }
         .padding(8)
         .background(
@@ -1144,22 +1123,68 @@ private struct CatalogTileView: View {
                 croppedPreview = nil
                 return
             }
+            let thumbEdge = PhotoImageLoader.appThumbnailLongEdge
+            if let cached = service.imageLoader.cachedImage(localIdentifier: heroID, targetLongEdge: thumbEdge) {
+                croppedPreview = cached.dryCropping(normalizedCrop: specimen.framing.crop)
+                return
+            }
             guard let full = await service.imageLoader.loadImage(
                 localIdentifier: heroID,
-                targetLongEdge: 560,
+                targetLongEdge: thumbEdge,
                 allowNetworkAccess: service.allowNetworkDownload
             ) else {
                 croppedPreview = nil
                 return
             }
-            let crop = specimen.framing.crop
-            let cropRect = CGRect(
-                x: crop.x * Double(full.width),
-                y: crop.y * Double(full.height),
-                width: max(crop.width * Double(full.width), 1),
-                height: max(crop.height * Double(full.height), 1)
-            ).integral
-            croppedPreview = full.cropping(to: cropRect) ?? full
+            croppedPreview = full.dryCropping(normalizedCrop: specimen.framing.crop)
+        }
+    }
+
+    private func tileVariableRow(
+        name: String,
+        value: String?,
+        isHuman: Bool,
+        confidence: Double?,
+        isBelowThreshold: Bool = false,
+        swatchHex: String? = nil
+    ) -> some View {
+        HStack(spacing: 4) {
+            Text(name)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: 32, alignment: .leading)
+
+            if let swatch = Color.dryFromHex(swatchHex) {
+                Circle()
+                    .fill(swatch)
+                    .frame(width: 7, height: 7)
+                    .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.5))
+            }
+
+            Text(verbatim: value ?? "Unset")
+                .font(.caption2.weight(value != nil ? .medium : .regular))
+                .foregroundStyle(value != nil ? .primary : .tertiary)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            if isHuman {
+                Text("✓")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.green)
+                    .fixedSize()
+            } else if let confidence {
+                let color: Color = isBelowThreshold ? .orange : BagMLConfidenceStyle.tintColor(for: confidence)
+                Text(verbatim: BagMLConfidenceStyle.percentText(for: confidence))
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(color)
+                    .fixedSize()
+            } else if value != nil {
+                Text("ML")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
         }
     }
 }

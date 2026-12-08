@@ -13,6 +13,35 @@ private enum InspectZoomMode: String, CaseIterable, Sendable {
     case fullPhoto = "Full Photo"
 }
 
+enum BagMLConfidenceStyle {
+    static func tintColor(for confidence: Double) -> Color {
+        if confidence >= 0.85 {
+            return .green
+        }
+        if confidence >= 0.65 {
+            return .blue
+        }
+        return .orange
+    }
+
+    static func percentText(for confidence: Double) -> String {
+        let clamped = min(max(confidence, 0.0), 1.0)
+        return "\(Int((clamped * 100.0).rounded()))%"
+    }
+}
+
+extension CGImage {
+    func dryCropping(normalizedCrop crop: NormalizedRect) -> CGImage {
+        let cropRect = CGRect(
+            x: crop.x * Double(width),
+            y: crop.y * Double(height),
+            width: max(crop.width * Double(width), 1),
+            height: max(crop.height * Double(height), 1)
+        ).integral
+        return cropping(to: cropRect) ?? self
+    }
+}
+
 extension Color {
     static func dryFromHex(_ hex: String?) -> Color? {
         guard let hex else { return nil }
@@ -27,7 +56,7 @@ extension Color {
     }
 }
 
-/// Unified high-resolution inspection, crop framing, and Centaur correction sheet.
+/// Fast thumbnail-first 1-by-1 inspector with visible per-variable confidence scores and confirm/correct workflow.
 public struct SpecimenDetailSheet: View {
     @Bindable public var service: PhotoIngestionService
     public let specimens: [Specimen]
@@ -47,8 +76,10 @@ public struct SpecimenDetailSheet: View {
 
     @State private var sourceImage: CGImage?
     @State private var loadedHeroID: String?
+    @State private var loadedEdgePx: Int = 0
     @State private var croppedImage: CGImage?
     @State private var isLoading: Bool = false
+    @State private var isHDLoaded: Bool = false
 
     @State private var isCropEditing: Bool = true
     @State private var guide: FramingGuide = .saddleSilhouette
@@ -83,6 +114,10 @@ public struct SpecimenDetailSheet: View {
 
     private var queueIndex: Int? {
         queue.firstIndex(where: { $0.id == currentSpecimenID })
+    }
+
+    private var targetLoadEdge: Int {
+        (canvasMode == .crop || isHDLoaded) ? 1600 : PhotoImageLoader.appThumbnailLongEdge
     }
 
     private var displayedInspectImage: CGImage? {
@@ -145,7 +180,10 @@ public struct SpecimenDetailSheet: View {
                     Divider()
 
                     inspectorSidebar(for: specimen)
-                        .frame(width: 300)
+                        .frame(width: 330)
+                }
+                .task(id: currentSpecimenID) {
+                    prefetchNeighborThumbnails(around: currentSpecimenID)
                 }
                 .task(id: imageLoadTaskKey(for: specimen)) {
                     await loadAndRenderImages(for: specimen)
@@ -159,9 +197,19 @@ public struct SpecimenDetailSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 960, idealWidth: 1120, minHeight: 680, idealHeight: 760)
+        .frame(minWidth: 980, idealWidth: 1140, minHeight: 700, idealHeight: 780)
         .focusable()
         .focusEffectDisabled()
+        .onAppear {
+            if let specimen = currentSpecimen {
+                seedCachedThumbnailIfAvailable(for: specimen)
+            }
+        }
+        .onChange(of: currentSpecimenID) { _, _ in
+            if let specimen = currentSpecimen {
+                seedCachedThumbnailIfAvailable(for: specimen)
+            }
+        }
         .onKeyPress { press in
             handleKeyPress(press)
         }
@@ -169,7 +217,7 @@ public struct SpecimenDetailSheet: View {
 
     private func imageLoadTaskKey(for specimen: Specimen) -> String {
         let heroID = specimen.heroCapture?.localIdentifier ?? "none"
-        return "\(specimen.id.uuidString)#\(heroID)#\(specimen.cropX)#\(specimen.cropY)#\(specimen.cropWidth)#\(specimen.cropHeight)#\(specimen.rotationDegrees)"
+        return "\(specimen.id.uuidString)#\(heroID)#\(targetLoadEdge)#\(specimen.cropX)#\(specimen.cropY)#\(specimen.cropWidth)#\(specimen.cropHeight)#\(specimen.rotationDegrees)"
     }
 
     private func topBar(for specimen: Specimen) -> some View {
@@ -267,6 +315,19 @@ public struct SpecimenDetailSheet: View {
                 dragStartOffset = nil
             }
 
+            Button {
+                isHDLoaded = true
+            } label: {
+                Text(isHDLoaded ? "HD" : "Load HD")
+                    .font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(isHDLoaded ? .green : .secondary)
+            .disabled(isHDLoaded)
+            .controlSize(.small)
+            .fixedSize()
+            .help("Optional 1600px view (thumbnails load by default for speed)")
+
             Spacer()
 
             HStack(spacing: 6) {
@@ -335,7 +396,7 @@ public struct SpecimenDetailSheet: View {
                         .scaleEffect(zoomScale)
                         .offset(clamped)
                 } else if isLoading {
-                    ProgressView("Loading full resolution...")
+                    ProgressView("Loading thumbnail...")
                         .tint(.white)
                         .foregroundStyle(.white)
                 } else {
@@ -466,192 +527,252 @@ public struct SpecimenDetailSheet: View {
     private func inspectorSidebar(for specimen: Specimen) -> some View {
         let prediction = service.bagMLPredictions[specimen.id]
         let effectiveTags = service.effectiveTags(for: specimen)
+        let idx = queueIndex
+        let prevID: UUID? = idx.flatMap { $0 > 0 ? queue[$0 - 1].id : nil }
+        let nextID: UUID? = idx.flatMap { $0 + 1 < queue.count ? queue[$0 + 1].id : nil }
 
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                modelGuessBox(for: specimen, prediction: prediction, effectiveTags: effectiveTags)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        TaxonomyFieldView(
-                            title: "Bag Origin",
-                            options: originOptions,
-                            value: Binding(
-                                get: { specimen.bagOrigin },
-                                set: { service.setBagOrigin($0, for: [specimen]) }
-                            ),
-                            isFocused: $isTextInputFocused,
-                            onCommit: {}
-                        )
-                        if effectiveTags.bagOriginSource == .model, let origin = effectiveTags.bagOrigin {
-                            let label = service.taxonomy.label(for: origin, in: service.taxonomy.bagOrigin) ?? origin
-                            Text(verbatim: "Model: \(label)")
-                                .font(.caption2)
-                                .foregroundStyle(.blue)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if service.isPredictingSingleBagML && prediction == nil {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("Analyzing bag features...")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        TaxonomyFieldView(
-                            title: "Bike Brand",
-                            options: bikeBrandOptions,
-                            value: Binding(
-                                get: { specimen.bikeBrand },
-                                set: { service.setBikeBrand($0, for: [specimen]) }
-                            ),
-                            isFocused: $isTextInputFocused,
-                            onCommit: {}
-                        )
-                        if effectiveTags.bikeBrandSource == .model, let brand = effectiveTags.bikeBrand {
-                            let label = service.taxonomy.label(for: brand, in: service.taxonomy.bikeBrand) ?? brand
-                            Text(verbatim: "Model: \(label)")
-                                .font(.caption2)
-                                .foregroundStyle(.blue)
-                        }
+                    bagOriginCard(for: specimen, prediction: prediction, effectiveTags: effectiveTags)
+
+                    bagColorCard(for: specimen, effectiveTags: effectiveTags)
+
+                    bikeBrandCard(for: specimen, effectiveTags: effectiveTags)
+
+                    DisclosureGroup("More Details", isExpanded: $showDetailsGroup) {
+                        detailsSection(for: specimen)
+                            .padding(.top, 8)
                     }
-
-                    HStack(spacing: 8) {
-                        if specimen.status == .archived {
-                            Text("Excluded")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(.orange.opacity(0.14), in: Capsule())
-
-                            Spacer()
-
-                            Button("Restore") {
-                                service.setStatus(.inbox, for: [specimen])
-                            }
-                            .controlSize(.small)
-                        } else {
-                            Button("Exclude") {
-                                excludeAndAdvance(specimen)
-                            }
-                            .controlSize(.small)
-                        }
-                    }
-                    .padding(.top, 2)
+                    .font(.caption.weight(.semibold))
                 }
-
-                Divider()
-
-                DisclosureGroup("Automatic & Details", isExpanded: $showDetailsGroup) {
-                    detailsSection(for: specimen, effectiveTags: effectiveTags)
-                        .padding(.top, 8)
-                }
-                .font(.caption.weight(.semibold))
+                .padding(14)
             }
-            .padding(14)
+
+            Divider()
+
+            VStack(spacing: 8) {
+                Button {
+                    confirmAndAdvance(specimen)
+                } label: {
+                    Text(nextID != nil ? "Confirm & Next (↩)" : "Confirm & Done (↩)")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
+
+                HStack(spacing: 8) {
+                    Button {
+                        if let prevID {
+                            currentSpecimenID = prevID
+                        }
+                    } label: {
+                        Label("Prev", systemImage: "chevron.left")
+                    }
+                    .disabled(prevID == nil)
+                    .controlSize(.small)
+
+                    Button {
+                        if let nextID {
+                            currentSpecimenID = nextID
+                        }
+                    } label: {
+                        Label("Next", systemImage: "chevron.right")
+                    }
+                    .disabled(nextID == nil)
+                    .controlSize(.small)
+
+                    Spacer()
+
+                    if specimen.status == .archived {
+                        Button("Restore") {
+                            service.setStatus(.inbox, for: [specimen])
+                        }
+                        .controlSize(.small)
+                    } else {
+                        Button("Exclude (⌫)") {
+                            excludeAndAdvance(specimen)
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+            .padding(12)
+            .background(.bar)
         }
         .background(.background)
     }
 
-    @ViewBuilder
-    private func modelGuessBox(
+    private func variableConfidenceHeader(
+        title: String,
+        isVerified: Bool,
+        confidence: Double?,
+        isBelowThreshold: Bool = false
+    ) -> some View {
+        let clampedConf = isVerified ? 1.0 : min(max(confidence ?? 0.0, 0.0), 1.0)
+        let badgeColor: Color = isVerified
+            ? .green
+            : (confidence.map { isBelowThreshold ? .orange : BagMLConfidenceStyle.tintColor(for: $0) } ?? .secondary)
+        let badgeText: String = isVerified
+            ? "Verified ✓"
+            : (confidence.map { BagMLConfidenceStyle.percentText(for: $0) } ?? "Unset")
+
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Text(verbatim: badgeText)
+                    .font(.caption2.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(badgeColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(badgeColor.opacity(0.14), in: Capsule())
+            }
+
+            GeometryReader { barProxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.18))
+                    if isVerified || confidence != nil {
+                        Capsule()
+                            .fill(badgeColor)
+                            .frame(width: barProxy.size.width * clampedConf)
+                    }
+                }
+            }
+            .frame(height: 3)
+        }
+    }
+
+    private func bagOriginCard(
         for specimen: Specimen,
         prediction: BagMLPrediction?,
         effectiveTags: EffectiveSpecimenTags
     ) -> some View {
-        let shouldShow = service.isPredictingSingleBagML
-            || !(prediction?.topCandidates.isEmpty ?? true)
-            || !(prediction?.matchedOCRTokens.isEmpty ?? true)
-            || effectiveTags.hasAnyModelTag
+        let isVerified = effectiveTags.bagOriginSource == .human
+        let topCandidate = prediction?.topCandidates.first
+        let displayedConf = effectiveTags.bagOriginConfidence ?? topCandidate?.confidence
+        let isBelowThreshold = !isVerified && effectiveTags.bagOrigin == nil && topCandidate != nil
+        let needsHumanConfirm = isBlank(specimen.bagOrigin) || service.autoAcceptedBagOriginIDs.contains(specimen.id)
 
-        if shouldShow {
-            VStack(alignment: .leading, spacing: 7) {
-                if service.isPredictingSingleBagML && prediction == nil {
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text("Analyzing bag...")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } else if let top = prediction?.topCandidates.first {
-                    let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
-                    let pct = Int((top.confidence * 100.0).rounded())
-                    Text(verbatim: "Model Guess: \(topLabel) (\(pct)%)")
-                        .font(.caption.weight(.semibold))
-                    Text(verbatim: "Source: \(top.source.displayLabel)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else if effectiveTags.hasAnyModelTag {
-                    Text("Model tags active on site")
-                        .font(.caption.weight(.semibold))
+        return VStack(alignment: .leading, spacing: 8) {
+            variableConfidenceHeader(
+                title: "Bag Origin",
+                isVerified: isVerified,
+                confidence: displayedConf,
+                isBelowThreshold: isBelowThreshold
+            )
+
+            if let ocr = prediction?.matchedOCRTokens, !ocr.isEmpty {
+                Text(verbatim: "OCR: \(ocr.joined(separator: ", "))")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            if needsHumanConfirm, let top = topCandidate {
+                let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
+                let pctText = BagMLConfidenceStyle.percentText(for: top.confidence)
+                Button("Confirm \(topLabel) (\(pctText))") {
+                    service.setBagOrigin(top.label, for: [specimen])
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
 
-                if let ocr = prediction?.matchedOCRTokens, !ocr.isEmpty {
-                    Text(verbatim: "OCR: \(ocr.joined(separator: ", "))")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                if let candidates = prediction?.topCandidates, !candidates.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(candidates.enumerated()), id: \.element.label) { index, candidate in
-                                let label = service.taxonomy.label(for: candidate.label, in: service.taxonomy.bagOrigin) ?? candidate.label
-                                let pct = Int((candidate.confidence * 100.0).rounded())
-                                Button {
-                                    service.setBagOrigin(candidate.label, for: [specimen])
-                                } label: {
-                                    Text(verbatim: "\(label) \(pct)%")
-                                        .font(.caption2.weight(index == 0 ? .semibold : .regular))
-                                        .fixedSize()
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(index == 0 ? .accentColor : .secondary)
-                                .controlSize(.mini)
-                            }
+            let candidates = Array((prediction?.topCandidates ?? []).prefix(3))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(candidates.enumerated()), id: \.element.label) { index, candidate in
+                        let label = service.taxonomy.label(for: candidate.label, in: service.taxonomy.bagOrigin) ?? candidate.label
+                        let pct = BagMLConfidenceStyle.percentText(for: candidate.confidence)
+                        let active = specimen.bagOrigin == candidate.label && !service.autoAcceptedBagOriginIDs.contains(specimen.id)
+                        Button {
+                            service.setBagOrigin(candidate.label, for: [specimen])
+                        } label: {
+                            Text(verbatim: "\(label) \(pct) (\(index + 1))")
+                                .font(.caption2.weight(index == 0 ? .semibold : .regular))
+                                .fixedSize()
                         }
+                        .buttonStyle(.bordered)
+                        .tint(active ? .green : (index == 0 ? .accentColor : .secondary))
+                        .controlSize(.mini)
                     }
-                }
 
-                if let top = prediction?.topCandidates.first,
-                   isBlank(specimen.bagOrigin) || service.autoAcceptedBagOriginIDs.contains(specimen.id) {
-                    let topLabel = service.taxonomy.label(for: top.label, in: service.taxonomy.bagOrigin) ?? top.label
-                    Button("Confirm \(topLabel)") {
-                        service.setBagOrigin(top.label, for: [specimen])
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                } else if effectiveTags.hasAnyModelTag {
-                    Button("Confirm ML") {
-                        service.confirmModelTags(for: [specimen])
+                    Button {
+                        service.setBagOrigin("unbranded", for: [specimen])
+                    } label: {
+                        Text("Unbranded (U)")
+                            .font(.caption2)
+                            .fixedSize()
                     }
                     .buttonStyle(.bordered)
-                    .tint(.blue)
-                    .controlSize(.small)
+                    .tint(specimen.bagOrigin == "unbranded" ? .green : .secondary)
+                    .controlSize(.mini)
                 }
             }
-            .padding(9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+
+            TaxonomyFieldView(
+                title: "Set / Override Bag Origin",
+                options: originOptions,
+                value: Binding(
+                    get: { specimen.bagOrigin },
+                    set: { service.setBagOrigin($0, for: [specimen]) }
+                ),
+                isFocused: $isTextInputFocused,
+                onCommit: {}
+            )
         }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private func detailsSection(
+    private func bagColorCard(
         for specimen: Specimen,
         effectiveTags: EffectiveSpecimenTags
     ) -> some View {
+        let isVerified = effectiveTags.bagColorSource == .human
         let colorLabel = effectiveTags.bagColor.map {
             service.taxonomy.label(for: $0, in: service.taxonomy.bagColor) ?? $0
         }
-        let colorPrefix = effectiveTags.bagColorSource == .model ? "Auto" : "Manual"
 
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
+            variableConfidenceHeader(
+                title: "Bag Color",
+                isVerified: isVerified,
+                confidence: effectiveTags.bagColorConfidence
+            )
+
             HStack(spacing: 6) {
                 if let swatch = Color.dryFromHex(effectiveTags.dominantColorHex) {
                     Circle()
                         .fill(swatch)
-                        .frame(width: 9, height: 9)
+                        .frame(width: 10, height: 10)
                         .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.5))
                 }
-                Text(verbatim: colorLabel.map { "\(colorPrefix): \($0)" } ?? "Auto: Unset")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(verbatim: colorLabel ?? "Unset")
+                    .font(.caption.weight(.medium))
+
+                Spacer()
+
+                if effectiveTags.bagColorSource == .model, let colorLabel {
+                    Button("Confirm \(colorLabel)") {
+                        service.confirmModelTags(for: [specimen], fields: .bagColor)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.blue)
+                    .controlSize(.mini)
+                }
             }
 
             TaxonomyFieldView(
@@ -664,7 +785,68 @@ public struct SpecimenDetailSheet: View {
                 isFocused: $isTextInputFocused,
                 onCommit: {}
             )
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
 
+    private func bikeBrandCard(
+        for specimen: Specimen,
+        effectiveTags: EffectiveSpecimenTags
+    ) -> some View {
+        let isVerified = effectiveTags.bikeBrandSource == .human
+        let detail = service.bagMLBikeBrandDetails[specimen.id]
+        let displayedConf = effectiveTags.bikeBrandConfidence ?? detail?.confidence
+        let isBelowThreshold = !isVerified && effectiveTags.bikeBrand == nil && detail != nil
+        let activeBrandID = effectiveTags.bikeBrand ?? detail?.brandID
+        let activeBrandLabel = activeBrandID.map {
+            service.taxonomy.label(for: $0, in: service.taxonomy.bikeBrand) ?? $0
+        }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            variableConfidenceHeader(
+                title: "Bike Brand",
+                isVerified: isVerified,
+                confidence: displayedConf,
+                isBelowThreshold: isBelowThreshold
+            )
+
+            if !isVerified, let detail, let brandLabel = activeBrandLabel {
+                let pctText = BagMLConfidenceStyle.percentText(for: detail.confidence)
+                HStack(spacing: 6) {
+                    Text(verbatim: detail.meetsPublishThreshold ? "\(brandLabel) · \(detail.source.displayLabel)" : "\(brandLabel) · low conf")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Confirm \(brandLabel) (\(pctText))") {
+                        service.setBikeBrand(detail.brandID, for: [specimen])
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(detail.meetsPublishThreshold ? .blue : .orange)
+                    .controlSize(.mini)
+                }
+            } else if isVerified, let brandLabel = activeBrandLabel {
+                Text(verbatim: brandLabel)
+                    .font(.caption.weight(.medium))
+            }
+
+            TaxonomyFieldView(
+                title: "Set / Override Bike Brand",
+                options: bikeBrandOptions,
+                value: Binding(
+                    get: { specimen.bikeBrand },
+                    set: { service.setBikeBrand($0, for: [specimen]) }
+                ),
+                isFocused: $isTextInputFocused,
+                onCommit: {}
+            )
+        }
+        .padding(10)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func detailsSection(for specimen: Specimen) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             TaxonomyFieldView(
                 title: "Bag Type",
                 options: service.taxonomy.mergedOptions(
@@ -764,17 +946,22 @@ public struct SpecimenDetailSheet: View {
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
         guard !isTextInputFocused else { return .ignored }
+        guard let specimen = currentSpecimen else { return .ignored }
 
         if press.modifiers.isEmpty {
             switch press.key {
+            case .return:
+                confirmAndAdvance(specimen)
+                return .handled
             case .leftArrow:
-                if let idx = queueIndex, idx > 0 {
-                    currentSpecimenID = queue[idx - 1].id
-                    return .handled
-                }
+                moveSelection(delta: -1)
+                return .handled
             case .rightArrow:
-                if let idx = queueIndex, idx + 1 < queue.count {
-                    currentSpecimenID = queue[idx + 1].id
+                moveSelection(delta: 1)
+                return .handled
+            case .delete, .deleteForward:
+                if specimen.status != .archived {
+                    excludeAndAdvance(specimen)
                     return .handled
                 }
             default:
@@ -782,6 +969,28 @@ public struct SpecimenDetailSheet: View {
             }
 
             let chars = press.characters.lowercased()
+            switch chars {
+            case "j":
+                moveSelection(delta: 1)
+                return .handled
+            case "k":
+                moveSelection(delta: -1)
+                return .handled
+            case "u":
+                service.setBagOrigin("unbranded", for: [specimen])
+                return .handled
+            case "1", "2", "3":
+                if let digit = Int(chars) {
+                    let candidates = service.bagMLPredictions[specimen.id]?.topCandidates ?? []
+                    if digit - 1 < candidates.count {
+                        service.setBagOrigin(candidates[digit - 1].label, for: [specimen])
+                        return .handled
+                    }
+                }
+            default:
+                break
+            }
+
             if canvasMode == .inspect {
                 switch chars {
                 case "-":
@@ -805,9 +1014,7 @@ public struct SpecimenDetailSheet: View {
                     guide = guide.next()
                     return .handled
                 case "r":
-                    if let specimen = currentSpecimen {
-                        service.resetFraming(for: specimen)
-                    }
+                    service.resetFraming(for: specimen)
                     return .handled
                 default:
                     break
@@ -825,6 +1032,23 @@ public struct SpecimenDetailSheet: View {
                 panOffset = .zero
                 dragStartOffset = nil
             }
+        }
+    }
+
+    private func moveSelection(delta: Int) {
+        guard let idx = queueIndex else { return }
+        let target = idx + delta
+        guard target >= 0 && target < queue.count else { return }
+        currentSpecimenID = queue[target].id
+    }
+
+    private func confirmAndAdvance(_ specimen: Specimen) {
+        let nextID = queueIndex.flatMap { $0 + 1 < queue.count ? queue[$0 + 1].id : nil }
+        service.confirmModelTags(for: [specimen], fields: .all)
+        if let nextID {
+            currentSpecimenID = nextID
+        } else {
+            onClose()
         }
     }
 
@@ -850,66 +1074,112 @@ public struct SpecimenDetailSheet: View {
         }
     }
 
+    private func prefetchNeighborThumbnails(around id: UUID) {
+        guard let idx = queue.firstIndex(where: { $0.id == id }) else { return }
+        var neighborIDs: [String] = []
+        if idx > 0, let prevHero = queue[idx - 1].heroCapture?.localIdentifier {
+            neighborIDs.append(prevHero)
+        }
+        for offset in 1...3 where idx + offset < queue.count {
+            if let nextHero = queue[idx + offset].heroCapture?.localIdentifier {
+                neighborIDs.append(nextHero)
+            }
+        }
+        service.imageLoader.prefetchThumbnails(
+            localIdentifiers: neighborIDs,
+            allowNetworkAccess: service.allowNetworkDownload
+        )
+    }
+
+    private func seedCachedThumbnailIfAvailable(for specimen: Specimen) {
+        isHDLoaded = false
+        zoomScale = 1.0
+        panOffset = .zero
+        dragStartOffset = nil
+        gestureStartScale = nil
+
+        guard let heroID = specimen.heroCapture?.localIdentifier else {
+            sourceImage = nil
+            croppedImage = nil
+            loadedHeroID = nil
+            loadedEdgePx = 0
+            return
+        }
+
+        let thumbEdge = PhotoImageLoader.appThumbnailLongEdge
+        if let cached = service.imageLoader.cachedImage(localIdentifier: heroID, targetLongEdge: thumbEdge) {
+            sourceImage = cached
+            loadedHeroID = heroID
+            loadedEdgePx = thumbEdge
+            croppedImage = cached.dryCropping(normalizedCrop: specimen.framing.crop)
+            isLoading = false
+        } else {
+            sourceImage = nil
+            croppedImage = nil
+            loadedHeroID = nil
+            loadedEdgePx = 0
+        }
+    }
+
     private func loadAndRenderImages(for specimen: Specimen) async {
         guard let heroID = specimen.heroCapture?.localIdentifier else {
             sourceImage = nil
             loadedHeroID = nil
+            loadedEdgePx = 0
             croppedImage = nil
             return
         }
 
-        let needsSourceReload = loadedHeroID != heroID || sourceImage == nil
+        let desiredEdge = targetLoadEdge
+        let needsReload = loadedHeroID != heroID || loadedEdgePx < desiredEdge || sourceImage == nil
         let targetID = specimen.id
-        if needsSourceReload {
-            zoomScale = 1.0
-            panOffset = .zero
-            dragStartOffset = nil
-            gestureStartScale = nil
-            sourceImage = nil
-            croppedImage = nil
-            isLoading = true
-        }
 
         let loaded: CGImage?
-        if needsSourceReload {
+        if needsReload {
+            if sourceImage == nil {
+                isLoading = true
+            }
             loaded = await service.imageLoader.loadImage(
                 localIdentifier: heroID,
-                targetLongEdge: 2400,
+                targetLongEdge: desiredEdge,
                 allowNetworkAccess: service.allowNetworkDownload
             )
             isLoading = false
             guard !Task.isCancelled, currentSpecimenID == targetID else { return }
             sourceImage = loaded
             loadedHeroID = loaded == nil ? nil : heroID
+            loadedEdgePx = loaded == nil ? 0 : desiredEdge
         } else {
             loaded = sourceImage
         }
 
         guard let loaded else { return }
 
-        let imgW = Double(max(loaded.width, 1))
-        let imgH = Double(max(loaded.height, 1))
-        let lockedCrop = specimen.framing.crop.enforcingAspectRatio(
-            .fourByFive,
-            imageWidth: imgW,
-            imageHeight: imgH
-        )
-        let lockedFraming = FramingState(
-            crop: lockedCrop,
-            rotationDegrees: specimen.rotationDegrees,
-            aspectRatio: .fourByFive
-        )
-
-        let renderedCrop = await Task.detached(priority: .userInitiated) {
-            try? CropRenderer.renderCroppedCGImage(
-                sourceImage: loaded,
-                framing: lockedFraming,
-                maxLongEdgePx: 2400
+        if abs(specimen.rotationDegrees) <= 0.01 {
+            croppedImage = loaded.dryCropping(normalizedCrop: specimen.framing.crop)
+        } else {
+            let imgW = Double(max(loaded.width, 1))
+            let imgH = Double(max(loaded.height, 1))
+            let lockedCrop = specimen.framing.crop.enforcingAspectRatio(
+                .fourByFive,
+                imageWidth: imgW,
+                imageHeight: imgH
             )
-        }.value
-
-        guard !Task.isCancelled, currentSpecimenID == targetID else { return }
-        croppedImage = renderedCrop
+            let lockedFraming = FramingState(
+                crop: lockedCrop,
+                rotationDegrees: specimen.rotationDegrees,
+                aspectRatio: .fourByFive
+            )
+            let renderedCrop = await Task.detached(priority: .userInitiated) {
+                try? CropRenderer.renderCroppedCGImage(
+                    sourceImage: loaded,
+                    framing: lockedFraming,
+                    maxLongEdgePx: desiredEdge
+                )
+            }.value
+            guard !Task.isCancelled, currentSpecimenID == targetID else { return }
+            croppedImage = renderedCrop ?? loaded.dryCropping(normalizedCrop: specimen.framing.crop)
+        }
 
         await service.ensureBagMLPrediction(for: specimen)
     }

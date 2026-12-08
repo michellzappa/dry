@@ -984,6 +984,8 @@ function renderSpecimenHtml({
     <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
     <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/apple-icon.png">
     ${stylesheetLinks}
   </head>
   <body class="flex min-h-screen flex-col antialiased">

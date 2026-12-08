@@ -10,9 +10,11 @@ public struct EffectiveSpecimenTags: Sendable, Equatable {
     public let handLabeledBagOrigin: Bool
     public let bagColor: String?
     public let bagColorSource: BundleLabelSource?
+    public let bagColorConfidence: Double?
     public let dominantColorHex: String?
     public let bikeBrand: String?
     public let bikeBrandSource: BundleLabelSource?
+    public let bikeBrandConfidence: Double?
     public let ocrTokens: [String]
 
     public var hasAnyModelTag: Bool {
@@ -30,9 +32,11 @@ public struct EffectiveSpecimenTags: Sendable, Equatable {
         handLabeledBagOrigin: Bool,
         bagColor: String?,
         bagColorSource: BundleLabelSource?,
+        bagColorConfidence: Double? = nil,
         dominantColorHex: String?,
         bikeBrand: String?,
         bikeBrandSource: BundleLabelSource?,
+        bikeBrandConfidence: Double? = nil,
         ocrTokens: [String]
     ) {
         self.bagOrigin = bagOrigin
@@ -41,9 +45,11 @@ public struct EffectiveSpecimenTags: Sendable, Equatable {
         self.handLabeledBagOrigin = handLabeledBagOrigin
         self.bagColor = bagColor
         self.bagColorSource = bagColorSource
+        self.bagColorConfidence = bagColorConfidence
         self.dominantColorHex = dominantColorHex
         self.bikeBrand = bikeBrand
         self.bikeBrandSource = bikeBrandSource
+        self.bikeBrandConfidence = bikeBrandConfidence
         self.ocrTokens = ocrTokens
     }
 }
@@ -376,6 +382,7 @@ public enum WebPlateBuilder {
         prediction: BagMLPrediction?,
         colorPrediction: BagMLColorPrediction?,
         bikeBrandPrediction: String?,
+        bikeBrandConfidence: Double? = nil,
         ocrTokens: [String],
         isAutoAcceptedOrigin: Bool
     ) -> EffectiveSpecimenTags {
@@ -452,9 +459,11 @@ public enum WebPlateBuilder {
             handLabeledBagOrigin: handLabeledOrigin,
             bagColor: effectiveColor,
             bagColorSource: colorSource,
+            bagColorConfidence: colorSource == .model ? colorPrediction?.confidence : nil,
             dominantColorHex: colorPrediction?.hexColor,
             bikeBrand: effectiveBrand,
             bikeBrandSource: brandSource,
+            bikeBrandConfidence: brandSource == .model ? bikeBrandConfidence : nil,
             ocrTokens: ocrTokens
         )
     }

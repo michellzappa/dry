@@ -5,10 +5,11 @@ import ImageIO
 import os
 import Photos
 
-/// Loads PhotoKit thumbnails and full-resolution canvas images as Sendable CGImages.
+/// Loads PhotoKit thumbnails and canvas images as Sendable CGImages with a warm LRU thumbnail cache.
 @MainActor
 public final class PhotoImageLoader {
-    private static let maxThumbnailCount = 200
+    public static let appThumbnailLongEdge = 640
+    private static let maxThumbnailCount = 650
     private static let maxFullResCount = 20
 
     private var thumbnailCache: [String: CGImage] = [:]
@@ -19,10 +20,32 @@ public final class PhotoImageLoader {
     public init() {}
 
     public func cachedImage(localIdentifier: String, targetLongEdge: Int) -> CGImage? {
-        if targetLongEdge <= 600 {
+        if targetLongEdge <= 960 {
             return thumbnailCache[cacheKey(id: localIdentifier, longEdge: targetLongEdge)]
         }
         return fullResCache[cacheKey(id: localIdentifier, longEdge: targetLongEdge)]
+    }
+
+    public func prefetchThumbnails(
+        localIdentifiers: [String],
+        targetLongEdge: Int = PhotoImageLoader.appThumbnailLongEdge,
+        allowNetworkAccess: Bool = true
+    ) {
+        let missing = localIdentifiers.filter {
+            cachedImage(localIdentifier: $0, targetLongEdge: targetLongEdge) == nil
+        }
+        guard !missing.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for id in missing {
+                if Task.isCancelled { break }
+                _ = await self.loadImage(
+                    localIdentifier: id,
+                    targetLongEdge: targetLongEdge,
+                    allowNetworkAccess: allowNetworkAccess
+                )
+            }
+        }
     }
 
     public func loadImage(
@@ -31,7 +54,7 @@ public final class PhotoImageLoader {
         allowNetworkAccess: Bool = true
     ) async -> CGImage? {
         let key = cacheKey(id: localIdentifier, longEdge: targetLongEdge)
-        let isThumbnail = targetLongEdge <= 600
+        let isThumbnail = targetLongEdge <= 960
 
         if isThumbnail, let hit = thumbnailCache[key] {
             return hit

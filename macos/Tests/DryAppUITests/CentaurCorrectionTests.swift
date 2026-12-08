@@ -751,4 +751,115 @@ final class CentaurCorrectionTests: XCTestCase {
         silentService.writeStatusSnapshot()
         XCTAssertFalse(FileManager.default.fileExists(atPath: tempStatusURL.path))
     }
+
+    func testDebouncedRecomputeHandlesRapidBatchEditsAndUpdatesPredictions() async throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-debounce-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer {
+            testDefaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-debounce-ml-\(UUID().uuidString).plist")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-debounce-sync-\(UUID().uuidString).json")
+        let tempStatusURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-debounce-snap-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+            try? FileManager.default.removeItem(at: tempStatusURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "db-1",
+            slug: "dry-0001",
+            status: .curated,
+            capturedAt: now
+        )
+        let s2 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "db-2",
+            slug: "dry-0002",
+            status: .curated,
+            capturedAt: now.addingTimeInterval(30)
+        )
+        let s3 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "db-3",
+            slug: "dry-0003",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(60)
+        )
+        try context.save()
+
+        let hist = makeBlueHistogram()
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s1.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "db-1", framing: s1.framing),
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        )
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s2.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "db-2", framing: s2.framing),
+                featureVector: BagMLClassifier.l2Normalize([0, 1, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        )
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s3.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "db-3", framing: s3.framing),
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: hist,
+                ocrTokens: []
+            )
+        )
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults,
+            statusSnapshotURL: tempStatusURL,
+            recomputeDebounceDuration: .milliseconds(40),
+            backupDebounceDuration: .milliseconds(40)
+        )
+
+        // Rapid consecutive batch edits mutate state immediately without blocking.
+        service.setBagOrigin("hema", for: [s1])
+        service.setBagOrigin("jumbo", for: [s2])
+        service.setBagOrigin("dirk", for: [s1])
+        XCTAssertEqual(s1.bagOrigin, "dirk")
+        XCTAssertEqual(s2.bagOrigin, "jumbo")
+
+        try await Task.sleep(for: .milliseconds(250))
+
+        XCTAssertEqual(service.bagMLPredictions[s3.id]?.topCandidates.first?.label, "dirk")
+        XCTAssertEqual(service.effectiveTags(for: s3).bagOrigin, "dirk")
+        XCTAssertEqual(service.effectiveTags(for: s3).bagOriginSource, .model)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = try Data(contentsOf: tempStatusURL)
+        let snapshot = try decoder.decode(DryAppStatusSnapshot.self, from: data)
+        XCTAssertEqual(snapshot.handLabeledOriginCount, 2)
+        XCTAssertEqual(snapshot.distinctBrandsTrained, 2)
+    }
 }

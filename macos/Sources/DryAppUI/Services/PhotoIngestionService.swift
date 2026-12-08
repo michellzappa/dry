@@ -146,6 +146,30 @@ private struct UndoBatch {
     let snapshots: [UndoSnapshot]
 }
 
+private struct BagMLRecomputeInput: Sendable {
+    let recordsByID: [UUID: BagMLFeatureRecord]
+    let labeled: [(label: String, record: BagMLFeatureRecord)]
+    let labeledBagColors: [(label: String, record: BagMLFeatureRecord)]
+    let labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)]
+    let customLabels: [String]
+    let dupCandidates: [BagMLDuplicateCandidate]
+    let dismissedPairKeys: Set<String>
+    let needEmbeddings: Bool
+    let needDuplicates: Bool
+}
+
+private struct BagMLRecomputeOutput: Sendable {
+    let evaluation: BagMLEvaluationSummary
+    let predictions: [UUID: BagMLPrediction]
+    let colorPredictions: [UUID: BagMLColorPrediction]
+    let bikeBrandPredictions: [UUID: String]
+    let bikeBrandDetails: [UUID: BagMLBikeBrandPrediction]
+    let ocrTokens: [UUID: [String]]
+    let embeddings2D: [UUID: (x: Double, y: Double)]?
+    let duplicateSuspects: [BagMLDuplicatePair]?
+    let cachedCount: Int
+}
+
 /// Coordinates PhotoKit sync, clustering, GeoJSON lookup, Triage mutations, and backups.
 @MainActor
 @Observable
@@ -188,6 +212,8 @@ public final class PhotoIngestionService {
     private let enableBagML: Bool
     private let defaults: UserDefaults
     private let livePublishDebounceDuration: Duration
+    private let recomputeDebounceDuration: Duration
+    private let backupDebounceDuration: Duration
     private let publishTokenProvider: () -> String?
     private let statusSnapshotURL: URL?
 
@@ -255,6 +281,7 @@ public final class PhotoIngestionService {
     public var bagMLPredictions: [UUID: BagMLPrediction] = [:]
     public var bagMLColorPredictions: [UUID: BagMLColorPrediction] = [:]
     public var bagMLBikeBrandPredictions: [UUID: String] = [:]
+    public var bagMLBikeBrandDetails: [UUID: BagMLBikeBrandPrediction] = [:]
     public var bagMLOCRTokens: [UUID: [String]] = [:]
     public var bagMLEmbeddings2D: [UUID: (x: Double, y: Double)] = [:]
     public var duplicateSuspects: [BagMLDuplicatePair] = []
@@ -289,6 +316,11 @@ public final class PhotoIngestionService {
     private var redoStack: [UndoBatch] = []
     private var observerBridge: PhotoLibraryChangeBridge?
     private var livePublishDebounceTask: Task<Void, Never>?
+    private var bagMLRecomputeTask: Task<Void, Never>?
+    private var bagMLRecomputeGeneration: Int = 0
+    private var backupDebounceTask: Task<Void, Never>?
+    private var lastEmbeddingRecordsKey: String = ""
+    private var lastDuplicatesKey: String = ""
     private var bagMLScanTask: Task<Void, Never>?
     private var needsFollowUpLivePublish: Bool = false
     private var pendingForceFullLivePublish: Bool = false
@@ -306,7 +338,9 @@ public final class PhotoIngestionService {
         defaults: UserDefaults = .standard,
         livePublishDebounceDuration: Duration = .milliseconds(1200),
         publishTokenProvider: @escaping () -> String? = { KeychainStore.loadPublishToken() },
-        statusSnapshotURL: URL? = nil
+        statusSnapshotURL: URL? = nil,
+        recomputeDebounceDuration: Duration? = nil,
+        backupDebounceDuration: Duration? = nil
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
@@ -318,6 +352,10 @@ public final class PhotoIngestionService {
         self.enableBagML = enableBagML
         self.defaults = defaults
         self.livePublishDebounceDuration = livePublishDebounceDuration
+        self.recomputeDebounceDuration = recomputeDebounceDuration
+            ?? (defaults === UserDefaults.standard ? .milliseconds(350) : .zero)
+        self.backupDebounceDuration = backupDebounceDuration
+            ?? (defaults === UserDefaults.standard ? .milliseconds(1000) : .zero)
         self.publishTokenProvider = publishTokenProvider
         self.statusSnapshotURL = statusSnapshotURL
             ?? (defaults === UserDefaults.standard ? Self.defaultStatusSnapshotURL() : nil)
@@ -375,7 +413,10 @@ public final class PhotoIngestionService {
         refreshLivePublishStatus()
         if enableBagML {
             _ = bagMLService.loadCache()
-            recomputeBagMLPredictions()
+            recomputeBagMLPredictions(includeHeavyGeometry: self.recomputeDebounceDuration == .zero)
+            if self.recomputeDebounceDuration > .zero {
+                scheduleBagMLRecompute(immediate: true)
+            }
         }
         Self.logger.info("Initialized Dry service (authorized=\(self.isAuthorized, privacy: .public), cachedML=\(self.bagMLCachedCount, privacy: .public))")
         writeStatusSnapshot()
@@ -756,6 +797,7 @@ public final class PhotoIngestionService {
             prediction: bagMLPredictions[specimen.id],
             colorPrediction: bagMLColorPredictions[specimen.id],
             bikeBrandPrediction: bagMLBikeBrandPredictions[specimen.id],
+            bikeBrandConfidence: bagMLBikeBrandDetails[specimen.id]?.confidence,
             ocrTokens: bagMLOCRTokens[specimen.id] ?? [],
             isAutoAcceptedOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
         )
@@ -787,7 +829,7 @@ public final class PhotoIngestionService {
         }
         persistAndBackup()
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
     }
@@ -808,7 +850,7 @@ public final class PhotoIngestionService {
         syncGeneration += 1
         guard enableBagML else { return }
 
-        recomputeBagMLPredictions()
+        scheduleBagMLRecompute()
         if targets.count == 1, let single = targets.first {
             Task { @MainActor [weak self] in
                 await self?.ensureBagMLPrediction(for: single)
@@ -829,7 +871,7 @@ public final class PhotoIngestionService {
         }
         persistAndBackup()
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
     }
@@ -876,7 +918,7 @@ public final class PhotoIngestionService {
         }
         persistAndBackup()
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
     }
@@ -926,7 +968,7 @@ public final class PhotoIngestionService {
 
         persistAndBackup()
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
         return planned.count
@@ -1063,7 +1105,7 @@ public final class PhotoIngestionService {
         }
         persistAndBackup()
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
     }
@@ -1082,13 +1124,21 @@ public final class PhotoIngestionService {
         }
         persistAndBackup()
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
     }
 
     public func saveAndBackup() {
-        persistAndBackup()
+        backupDebounceTask?.cancel()
+        backupDebounceTask = nil
+        do {
+            try modelContext.save()
+        } catch {
+            errorMessage = "Save failed: \(error.localizedDescription)"
+        }
+        writeBackupAndStatusNow()
+        scheduleLivePublish()
     }
 
     public func customValues(for keyPath: KeyPath<Specimen, String?>) -> [String] {
@@ -1191,7 +1241,7 @@ public final class PhotoIngestionService {
         specimen.pendingSuggestionJSON = nil
         persistAndBackup()
         if enableBagML && specimen.bagOrigin != nil {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
         syncGeneration += 1
     }
@@ -1609,14 +1659,77 @@ public final class PhotoIngestionService {
     // MARK: - On-Device Trainable Bag ML
 
     public func recomputeBagMLPredictions() {
+        recomputeBagMLPredictions(includeHeavyGeometry: true)
+    }
+
+    private func recomputeBagMLPredictions(includeHeavyGeometry: Bool) {
         guard enableBagML else { return }
         let specimens = fetchAllSpecimens()
         let cached = bagMLService.allCachedRecords()
+        let built = buildBagMLRecomputeInput(
+            specimens: specimens,
+            cached: cached,
+            includeHeavyGeometry: includeHeavyGeometry
+        )
+        let output = Self.computeBagMLSnapshot(built.input)
+        applyBagMLRecomputeOutput(
+            output,
+            embeddingsKey: built.embeddingsKey,
+            duplicatesKey: built.duplicatesKey
+        )
+    }
 
+    private func scheduleBagMLRecompute(immediate: Bool = false) {
+        guard enableBagML else { return }
+        if recomputeDebounceDuration == .zero {
+            recomputeBagMLPredictions(includeHeavyGeometry: true)
+            return
+        }
+
+        bagMLRecomputeGeneration += 1
+        let gen = bagMLRecomputeGeneration
+        bagMLRecomputeTask?.cancel()
+        let delay = immediate ? .zero : recomputeDebounceDuration
+
+        bagMLRecomputeTask = Task { @MainActor [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled, let self, self.bagMLRecomputeGeneration == gen else { return }
+            self.bagMLRecomputeTask = nil
+
+            let specimens = self.fetchAllSpecimens()
+            let cached = self.bagMLService.allCachedRecords()
+            let built = self.buildBagMLRecomputeInput(
+                specimens: specimens,
+                cached: cached,
+                includeHeavyGeometry: true
+            )
+            let input = built.input
+            let output = await Task.detached(priority: .userInitiated) {
+                Self.computeBagMLSnapshot(input)
+            }.value
+
+            guard !Task.isCancelled, self.bagMLRecomputeGeneration == gen else { return }
+            self.applyBagMLRecomputeOutput(
+                output,
+                embeddingsKey: built.embeddingsKey,
+                duplicatesKey: built.duplicatesKey
+            )
+        }
+    }
+
+    private func buildBagMLRecomputeInput(
+        specimens: [Specimen],
+        cached: [UUID: BagMLFeatureRecord],
+        includeHeavyGeometry: Bool
+    ) -> (input: BagMLRecomputeInput, embeddingsKey: String, duplicatesKey: String) {
         var labeled: [(label: String, record: BagMLFeatureRecord)] = []
         var labeledBagColors: [(label: String, record: BagMLFeatureRecord)] = []
         var labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)] = []
         var customLabelsSet = Set<String>()
+        var dupCandidates: [BagMLDuplicateCandidate] = []
+
         for specimen in specimens {
             if let record = cached[specimen.id] {
                 if let color = specimen.bagColor?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1628,6 +1741,16 @@ public final class PhotoIngestionService {
                     labeledBikeBrands.append((brand, record))
                 }
             }
+            if specimen.status != .archived && !(specimen.heroCapture?.missingFromPhotos ?? true) {
+                dupCandidates.append(
+                    BagMLDuplicateCandidate(
+                        id: specimen.id,
+                        capturedAt: specimen.capturedAt,
+                        latitude: specimen.anchorLatitude,
+                        longitude: specimen.anchorLongitude
+                    )
+                )
+            }
             guard let raw = specimen.bagOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !raw.isEmpty else {
                 continue
@@ -1638,65 +1761,123 @@ public final class PhotoIngestionService {
                 labeled.append((raw, record))
             }
         }
-        let customLabels = Array(customLabelsSet).sorted()
 
-        bagMLEvaluation = BagMLClassifier.evaluateLeaveOneOut(
+        let customLabels = Array(customLabelsSet).sorted()
+        let embeddingsKey = cached
+            .sorted { $0.key.uuidString < $1.key.uuidString }
+            .map { "\($0.key.uuidString):\($0.value.imageFingerprint)" }
+            .joined(separator: "|")
+        let activeIDsKey = dupCandidates
+            .map(\.id.uuidString)
+            .sorted()
+            .joined(separator: "|")
+        let dismissedKey = dismissedDuplicatePairKeys.sorted().joined(separator: ",")
+        let duplicatesKey = "\(embeddingsKey)#\(activeIDsKey)#\(dismissedKey)"
+
+        let needEmbeddings = includeHeavyGeometry && !cached.isEmpty
+            && (embeddingsKey != lastEmbeddingRecordsKey || bagMLEmbeddings2D.isEmpty)
+        let needDuplicates = includeHeavyGeometry
+            && (duplicatesKey != lastDuplicatesKey)
+
+        let input = BagMLRecomputeInput(
+            recordsByID: cached,
             labeled: labeled,
-            customLabels: customLabels
+            labeledBagColors: labeledBagColors,
+            labeledBikeBrands: labeledBikeBrands,
+            customLabels: customLabels,
+            dupCandidates: dupCandidates,
+            dismissedPairKeys: dismissedDuplicatePairKeys,
+            needEmbeddings: needEmbeddings,
+            needDuplicates: needDuplicates
+        )
+        return (input, embeddingsKey, duplicatesKey)
+    }
+
+    nonisolated private static func computeBagMLSnapshot(_ input: BagMLRecomputeInput) -> BagMLRecomputeOutput {
+        let evaluation = BagMLClassifier.evaluateLeaveOneOut(
+            labeled: input.labeled,
+            customLabels: input.customLabels
         )
 
         var nextPredictions: [UUID: BagMLPrediction] = [:]
         var nextColorPredictions: [UUID: BagMLColorPrediction] = [:]
         var nextBikeBrandPredictions: [UUID: String] = [:]
+        var nextBikeBrandDetails: [UUID: BagMLBikeBrandPrediction] = [:]
         var nextOCRTokens: [UUID: [String]] = [:]
-        nextPredictions.reserveCapacity(specimens.count)
-        nextOCRTokens.reserveCapacity(specimens.count)
-        for specimen in specimens {
-            guard let record = cached[specimen.id] else { continue }
-            nextOCRTokens[specimen.id] = record.ocrTokens
-            nextPredictions[specimen.id] = BagMLClassifier.predict(
+        nextPredictions.reserveCapacity(input.recordsByID.count)
+        nextOCRTokens.reserveCapacity(input.recordsByID.count)
+
+        for (specimenID, record) in input.recordsByID {
+            nextOCRTokens[specimenID] = record.ocrTokens
+            nextPredictions[specimenID] = BagMLClassifier.predict(
                 target: record,
-                trainingSet: labeled,
-                customLabels: customLabels,
-                excludeSpecimenID: specimen.id
+                trainingSet: input.labeled,
+                customLabels: input.customLabels,
+                excludeSpecimenID: specimenID
             )
             if let colorPred = BagMLClassifier.predictBagColor(
                 from: record.colorHistogram,
-                labeledBagColors: labeledBagColors,
-                excludeSpecimenID: specimen.id
+                labeledBagColors: input.labeledBagColors,
+                excludeSpecimenID: specimenID
             ) {
-                nextColorPredictions[specimen.id] = colorPred
+                nextColorPredictions[specimenID] = colorPred
             }
-            if let brandPred = BagMLClassifier.predictBikeBrand(
+            if let brandDetail = BagMLClassifier.predictBikeBrandWithConfidence(
                 target: record,
-                labeledBikeBrands: labeledBikeBrands,
-                excludeSpecimenID: specimen.id
+                labeledBikeBrands: input.labeledBikeBrands,
+                excludeSpecimenID: specimenID
             ) {
-                nextBikeBrandPredictions[specimen.id] = brandPred
+                nextBikeBrandDetails[specimenID] = brandDetail
+                if brandDetail.meetsPublishThreshold {
+                    nextBikeBrandPredictions[specimenID] = brandDetail.brandID
+                }
             }
         }
-        bagMLPredictions = nextPredictions
-        bagMLColorPredictions = nextColorPredictions
-        bagMLBikeBrandPredictions = nextBikeBrandPredictions
-        bagMLOCRTokens = nextOCRTokens
-        bagMLEmbeddings2D = BagMLClassifier.projectEmbeddings2D(records: Array(cached.values))
-        bagMLCachedCount = cached.count
 
-        let dupCandidates: [BagMLDuplicateCandidate] = specimens
-            .filter { $0.status != .archived && !($0.heroCapture?.missingFromPhotos ?? true) }
-            .map {
-                BagMLDuplicateCandidate(
-                    id: $0.id,
-                    capturedAt: $0.capturedAt,
-                    latitude: $0.anchorLatitude,
-                    longitude: $0.anchorLongitude
-                )
-            }
-        duplicateSuspects = BagMLClassifier.findDuplicatePairs(
-            candidates: dupCandidates,
-            records: cached,
-            dismissedPairKeys: dismissedDuplicatePairKeys
+        let embeddings2D: [UUID: (x: Double, y: Double)]? = input.needEmbeddings
+            ? BagMLClassifier.projectEmbeddings2D(records: Array(input.recordsByID.values))
+            : nil
+        let duplicateSuspects: [BagMLDuplicatePair]? = input.needDuplicates
+            ? BagMLClassifier.findDuplicatePairs(
+                candidates: input.dupCandidates,
+                records: input.recordsByID,
+                dismissedPairKeys: input.dismissedPairKeys
+            )
+            : nil
+
+        return BagMLRecomputeOutput(
+            evaluation: evaluation,
+            predictions: nextPredictions,
+            colorPredictions: nextColorPredictions,
+            bikeBrandPredictions: nextBikeBrandPredictions,
+            bikeBrandDetails: nextBikeBrandDetails,
+            ocrTokens: nextOCRTokens,
+            embeddings2D: embeddings2D,
+            duplicateSuspects: duplicateSuspects,
+            cachedCount: input.recordsByID.count
         )
+    }
+
+    private func applyBagMLRecomputeOutput(
+        _ output: BagMLRecomputeOutput,
+        embeddingsKey: String,
+        duplicatesKey: String
+    ) {
+        bagMLEvaluation = output.evaluation
+        bagMLPredictions = output.predictions
+        bagMLColorPredictions = output.colorPredictions
+        bagMLBikeBrandPredictions = output.bikeBrandPredictions
+        bagMLBikeBrandDetails = output.bikeBrandDetails
+        bagMLOCRTokens = output.ocrTokens
+        if let embeddings2D = output.embeddings2D {
+            bagMLEmbeddings2D = embeddings2D
+            lastEmbeddingRecordsKey = embeddingsKey
+        }
+        if let duplicateSuspects = output.duplicateSuspects {
+            self.duplicateSuspects = duplicateSuspects
+            lastDuplicatesKey = duplicatesKey
+        }
+        bagMLCachedCount = output.cachedCount
         Self.logger.info("Recomputed Bag ML (trained=\(self.bagMLEvaluation.labeledCount, privacy: .public), brands=\(self.bagMLEvaluation.distinctBrands, privacy: .public), cached=\(self.bagMLCachedCount, privacy: .public))")
         writeStatusSnapshot()
     }
@@ -1704,6 +1885,7 @@ public final class PhotoIngestionService {
     public func dismissDuplicatePair(_ pair: BagMLDuplicatePair) {
         dismissedDuplicatePairKeys.insert(pair.id)
         duplicateSuspects.removeAll { $0.id == pair.id }
+        scheduleBagMLRecompute()
     }
 
     public func mergeDuplicatePair(_ pair: BagMLDuplicatePair) {
@@ -1750,7 +1932,7 @@ public final class PhotoIngestionService {
 
         duplicateSuspects.removeAll { $0.id == pair.id }
         if enableBagML {
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute()
         }
     }
 
@@ -1766,12 +1948,15 @@ public final class PhotoIngestionService {
             }
             trainingRecords.append((origin, record))
         }
+        let embeddings2D = (bagMLEmbeddings2D.isEmpty && !cached.isEmpty)
+            ? BagMLClassifier.projectEmbeddings2D(records: Array(cached.values))
+            : bagMLEmbeddings2D
         return WebPlateMLContext(
             predictions: bagMLPredictions,
             records: cached,
             colorPredictions: bagMLColorPredictions,
             bikeBrandPredictions: bagMLBikeBrandPredictions,
-            embeddings2D: bagMLEmbeddings2D,
+            embeddings2D: embeddings2D,
             autoAcceptedBagOriginIDs: autoAcceptedBagOriginIDs,
             evaluation: bagMLEvaluation,
             trainingRecords: trainingRecords,
@@ -1808,7 +1993,7 @@ public final class PhotoIngestionService {
 
         if bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp) != nil {
             if bagMLPredictions[specimen.id] == nil {
-                recomputeBagMLPredictions()
+                scheduleBagMLRecompute(immediate: true)
             }
             return
         }
@@ -1834,7 +2019,7 @@ public final class PhotoIngestionService {
             bagMLService.store(record)
             try? bagMLService.saveCache()
             bagMLError = nil
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute(immediate: true)
         } catch {
             bagMLError = error.localizedDescription
         }
@@ -1849,7 +2034,7 @@ public final class PhotoIngestionService {
         syncGeneration += 1
         guard enableBagML else { return }
 
-        recomputeBagMLPredictions()
+        scheduleBagMLRecompute()
         Task { @MainActor [weak self] in
             await self?.ensureBagMLPrediction(for: specimen)
         }
@@ -1890,7 +2075,7 @@ public final class PhotoIngestionService {
         autoAcceptedBagOriginIDs.formUnion(accepted)
         persistAndBackup()
         syncGeneration += 1
-        recomputeBagMLPredictions()
+        scheduleBagMLRecompute()
         return accepted.count
     }
 
@@ -1905,7 +2090,7 @@ public final class PhotoIngestionService {
         lastAutoAcceptBatch = [:]
         persistAndBackup()
         syncGeneration += 1
-        recomputeBagMLPredictions()
+        scheduleBagMLRecompute()
     }
 
     /// Marks an auto-accepted label as checked by mz, so it becomes training data.
@@ -1960,7 +2145,7 @@ public final class PhotoIngestionService {
         bagMLProgressTotal = jobs.count
         if jobs.isEmpty {
             isScanningBagML = false
-            recomputeBagMLPredictions()
+            scheduleBagMLRecompute(immediate: true)
             return
         }
         Self.logger.info("Starting Bag ML scan (jobs=\(jobs.count, privacy: .public))")
@@ -2018,17 +2203,17 @@ public final class PhotoIngestionService {
 
                 idx = end
                 self.bagMLProgressCompleted = idx
-                if idx % 24 == 0 || idx >= jobs.count {
+                if idx % 24 == 0 && idx < jobs.count {
                     Self.logger.info("Bag ML scan progress \(idx, privacy: .public)/\(jobs.count, privacy: .public)")
                     try? serviceRef.saveCache()
-                    self.recomputeBagMLPredictions()
+                    self.recomputeBagMLPredictions(includeHeavyGeometry: false)
                 }
             }
 
             try? serviceRef.saveCache()
             self.isScanningBagML = false
             self.bagMLScanTask = nil
-            self.recomputeBagMLPredictions()
+            self.scheduleBagMLRecompute(immediate: true)
             Self.logger.info("Bag ML scan completed (extracted=\(extractedCount, privacy: .public), jobs=\(jobs.count, privacy: .public))")
             if !Task.isCancelled && publishOnCompletion && extractedCount > 0 {
                 self.scheduleLivePublish()
@@ -2041,7 +2226,7 @@ public final class PhotoIngestionService {
         bagMLScanTask = nil
         isScanningBagML = false
         try? bagMLService.saveCache()
-        recomputeBagMLPredictions()
+        scheduleBagMLRecompute(immediate: true)
     }
 
     public func exportCreateMLDataset(to folderURL: URL) async throws -> Int {
@@ -2072,6 +2257,32 @@ public final class PhotoIngestionService {
     private func persistAndBackup() {
         do {
             try modelContext.save()
+        } catch {
+            errorMessage = "Save failed: \(error.localizedDescription)"
+        }
+        scheduleLivePublish()
+        if backupDebounceDuration == .zero {
+            writeBackupAndStatusNow()
+        } else {
+            scheduleBackupAndStatusWrite()
+        }
+    }
+
+    private func scheduleBackupAndStatusWrite() {
+        backupDebounceTask?.cancel()
+        let delay = backupDebounceDuration
+        backupDebounceTask = Task { @MainActor [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.backupDebounceTask = nil
+            self.writeBackupAndStatusNow()
+        }
+    }
+
+    private func writeBackupAndStatusNow() {
+        do {
             let backupURL = try backupService.writeBackup(
                 context: modelContext,
                 albumTitle: albumTitle
@@ -2080,7 +2291,6 @@ public final class PhotoIngestionService {
         } catch {
             errorMessage = "Save or backup failed: \(error.localizedDescription)"
         }
-        scheduleLivePublish()
         writeStatusSnapshot()
     }
 
