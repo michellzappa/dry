@@ -1,0 +1,41 @@
+{
+  "siteName": "Dry",
+  "siteUrl": "https://dry.michellzappa.com",
+  "authorName": "Michell Zappa",
+  "authorUrl": "https://michellzappa.com",
+  "repoUrl": "https://github.com/michellzappa/dry",
+  "plausibleDomain": "dry.michellzappa.com",
+  "footerLine": "An Amsterdam street archive by Michell Zappa.",
+  "home": {
+    "title": "Dry | An Amsterdam street archive by Michell Zappa",
+    "eyebrow": "FIELD ARCHIVE · AMSTERDAM · MICHELL ZAPPA",
+    "heading": "Expensive electric bikes, throwaway plastic bags.",
+    "intro": "Amsterdam is a rich, high-trust city where people leave multi-thousand-euro electric bikes parked along the canals with whatever plastic bag was on hand pulled over the saddle. This is my ongoing collection of those sightings, photographed on walks around town and sorted by a vision model I trained on my Mac.",
+    "description": "Expensive electric bikes left out in the rain under disposable plastic bags. My ongoing field archive from walks around Amsterdam, sorted by a vision system I trained on my Mac.",
+    "ogSectionLabel": "Exhibition archive",
+    "ogHeadline": "Expensive electric bikes, throwaway plastic bags.",
+    "ogFooterTagline": "Witnessed & trained in Amsterdam",
+    "ogAlt": "Dry exhibition card showing electric bikes in Amsterdam with plastic bags over their saddles"
+  },
+  "about": {
+    "title": "About | Dry",
+    "heading": "About Dry",
+    "description": "An exhibition and working field archive of expensive electric bikes under disposable plastic bags in Amsterdam, photographed and sorted by Michell Zappa.",
+    "lead": "Only in a rich, high-trust city like Amsterdam do people park a two- or three-thousand-euro electric bike along a canal and pull a grocery bag, a parcel mailer, or whatever piece of plastic was on hand over the saddle to keep it dry. The contrast stuck with me, so I started photographing every one I passed on walks around town.",
+    "system": "Dry is my personal exhibition and working catalog of those sightings. Sorting hundreds of saddles by hand breaks the rhythm of collecting, so I built a macOS curator and trained an on-device Apple Vision model to help. I tag a small set of bags myself; from those examples, the model compares new sightings visually, reads printed Dutch store names with OCR, and measures bag color. Every correction retrains the model locally and updates this archive.",
+    "ogSectionLabel": "System & witness",
+    "ogHeadline": "My sightings, my taxonomy, my Mac model.",
+    "ogFooterTagline": "An Amsterdam field system",
+    "ogAlt": "About Dry: personal exhibition notes and on-device Vision bag classifier"
+  },
+  "map": {
+    "title": "Map | Dry",
+    "heading": "Where I walk",
+    "description": "Mostly central Amsterdam, mapped from the routes I walk and cycle rather than an even survey of the city.",
+    "intro": "Mostly central Amsterdam, mapped from the routes I actually walk and cycle rather than an even survey of the city.",
+    "ogSectionLabel": "Field routes",
+    "ogHeadline": "Where I walk in central Amsterdam.",
+    "ogFooterTagline": "Kadaster PDOK street tiles",
+    "ogAlt": "Amsterdam map of covered electric bike saddle sightings photographed by Michell Zappa"
+  }
+}

@@ -50,9 +50,25 @@ async function runSingleCheckPass() {
       assert(mainMatch, `${route}: missing <main> in initial HTML`);
       const mainText = stripTags(mainMatch[1]);
       assert(!/[—–]/.test(mainText), `${route}: found em/en dash inside <main>`);
+      if (route === "/") {
+        assert(
+          html.includes('data-domain="dry.michellzappa.com"'),
+          "/: missing Plausible data-domain tag"
+        );
+        assert(html.includes('src="/api/script.js"'), "/: missing first-party Plausible script tag");
+      }
     } catch (err) {
       failures.push(err instanceof Error ? err.message : String(err));
     }
+  }
+
+  try {
+    const res = await fetchWithTimeout(`${origin}/api/script.js`);
+    assert(res.status === 200, `/api/script.js: expected 200, got ${res.status}`);
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
+    assert(ctype.includes("javascript"), `/api/script.js: unexpected Content-Type ${ctype}`);
+  } catch (err) {
+    failures.push(err instanceof Error ? err.message : String(err));
   }
 
   try {

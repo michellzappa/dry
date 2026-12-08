@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import siteCopy from "@/lib/site-copy.json";
 
 export function SiteFooter() {
   const { bundle } = useLiveArchive();
@@ -10,9 +11,21 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>Plastic bags pulled over electric bike saddles in Amsterdam.</p>
+        <p>{siteCopy.footerLine}</p>
         <div className="mono-meta flex items-center gap-4">
           <span>Updated {exportedDay}</span>
+          <a
+            href={siteCopy.authorUrl}
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            {siteCopy.authorName}
+          </a>
+          <a
+            href={siteCopy.repoUrl}
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            GitHub
+          </a>
           <Link
             href="/about"
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"

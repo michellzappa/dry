@@ -8,8 +8,10 @@ const webRoot = path.resolve(__dirname, "..");
 const outDir = path.join(webRoot, "out");
 const dataPath = path.join(webRoot, "data/specimens.json");
 const taxonomyPath = path.join(webRoot, "data/taxonomy.json");
+const siteCopyPath = path.join(webRoot, "lib/site-copy.json");
 
-const siteOrigin = (process.env.SITE_URL || "https://dry.michellzappa.com").replace(/\/+$/, "");
+const siteCopy = JSON.parse(fs.readFileSync(siteCopyPath, "utf8"));
+const siteOrigin = (process.env.SITE_URL || siteCopy.siteUrl).replace(/\/+$/, "");
 
 if (!fs.existsSync(outDir)) {
   console.error(`Missing Next.js export directory: ${outDir}`);
@@ -109,36 +111,42 @@ function stripTags(html) {
 
 function buildPageJsonLd(route) {
   const url = `${siteOrigin}${route === "/" ? "/" : route}`;
+  const creator = {
+    "@type": "Person",
+    name: siteCopy.authorName,
+    url: siteCopy.authorUrl,
+  };
+
   if (route === "/") {
     return {
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: "Dry | Covered electric bike saddles in Amsterdam",
-      description:
-        "Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
+      name: siteCopy.home.title,
+      description: siteCopy.home.description,
       url,
+      creator,
       isPartOf: {
         "@type": "WebSite",
-        name: "Dry",
+        name: siteCopy.siteName,
         url: `${siteOrigin}/`,
       },
     };
   }
 
-  const label = route === "/map" ? "Amsterdam map" : "About";
+  const label = route === "/map" ? siteCopy.map.heading : siteCopy.about.heading;
+  const name = route === "/map" ? siteCopy.map.title : siteCopy.about.title;
   const description =
-    route === "/map"
-      ? "Mostly central Amsterdam, mapped from wherever I walk."
-      : "Electric bikes in Amsterdam with plastic bags over their saddles.";
+    route === "/map" ? siteCopy.map.description : siteCopy.about.description;
 
   return {
     "@context": "https://schema.org",
     "@graph": [
       {
         "@type": "CollectionPage",
-        name: `${label} | Dry`,
+        name,
         description,
         url,
+        creator,
       },
       {
         "@type": "BreadcrumbList",
@@ -184,7 +192,7 @@ const publicRoutes = [
 ];
 
 // Generate 1200x630 share cards for exported static pages before verifying head tags.
-const cards = await generateShareCards({ webRoot, outDir, siteOrigin });
+const cards = await generateShareCards({ webRoot, outDir, siteOrigin, siteCopy });
 
 for (const route of topRoutes) {
   const htmlPath = findExportedHTML(route);
@@ -205,6 +213,7 @@ const requiredMetaPatterns = [
   /property=["']og:image:height["']/i,
   /property=["']og:image:alt["']/i,
   /name=["']twitter:card["']/i,
+  /src=["']\/api\/script\.js["']/i,
 ];
 
 for (const route of publicRoutes) {
@@ -233,7 +242,7 @@ for (const route of publicRoutes) {
     }
     for (const pattern of requiredMetaPatterns) {
       if (!pattern.test(html)) {
-        console.error(`Missing required SEO/OG tag (${pattern}) in ${htmlPath}`);
+        console.error(`Missing required SEO/OG/analytics tag (${pattern}) in ${htmlPath}`);
         process.exit(1);
       }
     }
@@ -292,7 +301,7 @@ fs.writeFileSync(path.join(outDir, "robots.txt"), robotsTxt);
 const indexMd = [
   "# Dry",
   "",
-  "Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
+  siteCopy.home.intro,
   "",
   `Total plates: ${specimens.length}`,
   "",
@@ -308,9 +317,9 @@ const indexMd = [
 fs.writeFileSync(path.join(outDir, "index.md"), indexMd);
 
 const mapMd = [
-  "# Dry: Amsterdam Map",
+  `# Dry: ${siteCopy.map.heading}`,
   "",
-  "Mostly central Amsterdam, mapped from wherever I walk.",
+  siteCopy.map.intro,
   "",
   `Plates: ${specimens.length}`,
   "",
@@ -318,11 +327,11 @@ const mapMd = [
 fs.writeFileSync(path.join(outDir, "map.md"), mapMd);
 
 const aboutMd = [
-  "# About Dry",
+  `# ${siteCopy.about.heading}`,
   "",
-  "Electric bikes in Amsterdam cost a small fortune and still end up wearing ten-cent supermarket bags to stay dry. Dry collects every sighting I photograph across the city.",
+  siteCopy.about.lead,
   "",
-  "Tagging hundreds of saddles by hand made no sense, so I trained a small vision model on my Mac instead. I label a small set of bags myself. From those examples, the model compares each new saddle visually, reads printed store text with OCR, and measures the bag color. Every time I correct a guess, it retrains locally and updates the site.",
+  siteCopy.about.system,
   "",
   `Plates: ${specimens.length}`,
   "",
@@ -372,13 +381,13 @@ for (const s of orderedSpecimens) {
 const llmsTxt = [
   "# Dry",
   "",
-  "> Electric bikes parked around Amsterdam with plastic supermarket bags pulled over their saddles.",
+  `> ${siteCopy.home.description}`,
   "",
   "## Pages",
   "",
   `- [Archive grid](${siteOrigin}/index.md): ${specimens.length} plates`,
-  `- [Amsterdam map](${siteOrigin}/map.md): Central Amsterdam sightings`,
-  `- [About](${siteOrigin}/about.md): Overview and counts`,
+  `- [Amsterdam map](${siteOrigin}/map.md): ${siteCopy.map.description}`,
+  `- [About](${siteOrigin}/about.md): ${siteCopy.about.description}`,
   "",
 ].join("\n");
 fs.writeFileSync(path.join(outDir, "llms.txt"), llmsTxt);
