@@ -441,6 +441,34 @@ public final class PhotoIngestionService {
         }
     }
 
+    public func startUp() async {
+        authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if authorizationStatus == .notDetermined {
+            authorizationStatus = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        if isAuthorized {
+            refreshAvailableAlbums()
+            await syncAlbum(retryPendingExif: false)
+            if enableBagML && !isScanningBagML && hasUnscannedBagMLSpecimens() {
+                scanAllForBagML(publishOnCompletion: true)
+            }
+        }
+        scheduleLivePublish()
+        writeStatusSnapshot()
+    }
+
+    public func hasUnscannedBagMLSpecimens() -> Bool {
+        for specimen in fetchAllSpecimens() {
+            guard let hero = specimen.heroCapture, !hero.missingFromPhotos else { continue }
+            let framing = lockedFourByFiveFraming(for: specimen)
+            let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: hero.localIdentifier, framing: framing)
+            if bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp) == nil {
+                return true
+            }
+        }
+        return false
+    }
+
     public func refreshAuthorizationAndAlbums() {
         authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         if isAuthorized {
@@ -729,7 +757,7 @@ public final class PhotoIngestionService {
         syncGeneration += 1
         Self.logger.info("Album sync completed: \(self.lastSyncSummary ?? "", privacy: .public)")
         writeStatusSnapshot()
-        if !unseenAssets.isEmpty && enableBagML && !isScanningBagML {
+        if enableBagML && !isScanningBagML && (!unseenAssets.isEmpty || hasUnscannedBagMLSpecimens()) {
             scanAllForBagML(publishOnCompletion: true)
         }
     }
@@ -2109,14 +2137,14 @@ public final class PhotoIngestionService {
         bagMLProgressCompleted = 0
 
         let allSpecimens = fetchAllSpecimens()
-        // Prioritize already-labeled specimens first so predictions learn immediately.
+        // Prioritize already-labeled specimens first, then newest unscanned captures at the top of the grid.
         let ordered = allSpecimens.sorted { lhs, rhs in
             let lhsLabeled = !(lhs.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let rhsLabeled = !(rhs.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if lhsLabeled != rhsLabeled {
                 return lhsLabeled && !rhsLabeled
             }
-            return lhs.capturedAt < rhs.capturedAt
+            return lhs.capturedAt > rhs.capturedAt
         }
 
         struct ScanJob: Sendable {
@@ -2203,7 +2231,7 @@ public final class PhotoIngestionService {
 
                 idx = end
                 self.bagMLProgressCompleted = idx
-                if idx % 24 == 0 && idx < jobs.count {
+                if idx % 8 == 0 && idx < jobs.count {
                     Self.logger.info("Bag ML scan progress \(idx, privacy: .public)/\(jobs.count, privacy: .public)")
                     try? serviceRef.saveCache()
                     self.recomputeBagMLPredictions(includeHeavyGeometry: false)

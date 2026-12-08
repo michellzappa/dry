@@ -1051,6 +1051,12 @@ private struct CatalogTileView: View {
         let bikeConfidence: Double? = bikeHuman ? nil : (effectiveTags.bikeBrandConfidence ?? brandDetail?.confidence)
         let bikeBelowThreshold = !bikeHuman && effectiveTags.bikeBrand == nil && brandDetail != nil
 
+        let isUnscanned = prediction == nil
+            && effectiveTags.bagColor == nil
+            && brandDetail == nil
+            && !specimen.hasMissingHero
+        let emptyPlaceholder = isUnscanned ? (service.isScanningBagML ? "Scanning..." : "Not scanned") : "Unset"
+
         VStack(alignment: .leading, spacing: 6) {
             Color.black.opacity(0.08)
                 .aspectRatio(4.0 / 5.0, contentMode: .fit)
@@ -1121,7 +1127,8 @@ private struct CatalogTileView: View {
                     value: bagLabel,
                     isHuman: bagHuman,
                     confidence: bagConfidence,
-                    isBelowThreshold: bagBelowThreshold
+                    isBelowThreshold: bagBelowThreshold,
+                    emptyPlaceholder: emptyPlaceholder
                 )
                 tileVariableRow(
                     name: "Color",
@@ -1176,7 +1183,8 @@ private struct CatalogTileView: View {
         isHuman: Bool,
         confidence: Double?,
         isBelowThreshold: Bool = false,
-        swatchHex: String? = nil
+        swatchHex: String? = nil,
+        emptyPlaceholder: String = "Unset"
     ) -> some View {
         HStack(spacing: 4) {
             Text(name)
@@ -1191,7 +1199,7 @@ private struct CatalogTileView: View {
                     .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.5))
             }
 
-            Text(verbatim: value ?? "Unset")
+            Text(verbatim: value ?? emptyPlaceholder)
                 .font(.caption2.weight(value != nil ? .medium : .regular))
                 .foregroundStyle(value != nil ? .primary : .tertiary)
                 .lineLimit(1)

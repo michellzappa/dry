@@ -1,12 +1,12 @@
 import AppKit
 import DryCore
+import Photos
 import SwiftData
 import SwiftUI
 
 /// Top-level window container hosting the single-screen Catalog workspace, Sync, Undo, Model, and Settings.
 public struct CuratorRootView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.openWindow) private var openWindow
 
     @Query(sort: \Specimen.capturedAt, order: .forward)
     private var allSpecimens: [Specimen]
@@ -36,35 +36,24 @@ public struct CuratorRootView: View {
             if service == nil {
                 let created = PhotoIngestionService(modelContext: modelContext)
                 service = created
-                if created.isAuthorized {
-                    await created.syncAlbum(retryPendingExif: false)
-                    if !created.isScanningBagML {
-                        created.scanAllForBagML(publishOnCompletion: true)
-                    }
-                }
-                created.scheduleLivePublish()
+                await created.startUp()
             }
         }
     }
 
     @ViewBuilder
     private func configuredBody(service: PhotoIngestionService) -> some View {
-        Group {
-            if service.isAuthorized {
-                VStack(spacing: 0) {
-                    CatalogView(
-                        service: service,
-                        specimens: allSpecimens,
-                        requestedOriginFilter: $requestedOriginFilter
-                    )
+        let authDenied = service.authorizationStatus == .denied || service.authorizationStatus == .restricted
+        VStack(spacing: 0) {
+            CatalogView(
+                service: service,
+                specimens: allSpecimens,
+                requestedOriginFilter: $requestedOriginFilter
+            )
 
-                    if service.isSyncing || service.lastSyncSummary != nil || service.errorMessage != nil {
-                        Divider()
-                        footerStatusBar(service: service)
-                    }
-                }
-            } else {
-                unauthorizedPrompt(service: service)
+            if authDenied || service.isSyncing || service.lastSyncSummary != nil || service.errorMessage != nil {
+                Divider()
+                footerStatusBar(service: service)
             }
         }
         .toolbar {
@@ -183,41 +172,13 @@ public struct CuratorRootView: View {
         }
     }
 
-    private func unauthorizedPrompt(service: PhotoIngestionService) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
-
-            Text("Apple Photos Access Required")
-                .font(.title2.weight(.semibold))
-
-            Text("Grant read access so Dry can watch your \(service.albumTitle) album without duplicating photos.")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-
-            HStack(spacing: 12) {
-                Button("Grant Apple Photos Access") {
-                    Task {
-                        await service.requestAccessAndSync()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-
-                Button("Open Phase 0 Spike") {
-                    openWindow(id: "spike")
-                }
-            }
-        }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     private func footerStatusBar(service: PhotoIngestionService) -> some View {
         HStack(spacing: 12) {
-            if service.isSyncing {
+            if service.authorizationStatus == .denied || service.authorizationStatus == .restricted {
+                Text("Apple Photos access is turned off in System Settings.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if service.isSyncing {
                 ProgressView(
                     value: Double(service.progressCompleted),
                     total: Double(max(service.progressTotal, 1))

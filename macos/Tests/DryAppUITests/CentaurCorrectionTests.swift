@@ -908,4 +908,51 @@ final class CentaurCorrectionTests: XCTestCase {
         XCTAssertEqual(preserveWithNilAnchor.selectedIDs, [a, b])
         XCTAssertEqual(preserveWithNilAnchor.anchorID, b)
     }
+
+    func testHasUnscannedBagMLSpecimensDetectsMissingCacheAndClearsOnceCached() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-unscanned-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let suitename = "dry-unscanned-test-\(UUID().uuidString)"
+        let testDefaults = try XCTUnwrap(UserDefaults(suiteName: suitename))
+        defer { testDefaults.removePersistentDomain(forName: suitename) }
+
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+
+        let s1 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "unscanned-1",
+            capturedAt: Date()
+        )
+        try context.save()
+
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempDir.appendingPathComponent("bag-ml.plist"))
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempDir.appendingPathComponent("live-state.json")),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults
+        )
+
+        XCTAssertTrue(service.hasUnscannedBagMLSpecimens())
+
+        let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "unscanned-1", framing: s1.framing)
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s1.id,
+                imageFingerprint: fp,
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: makeBlueHistogram(),
+                ocrTokens: []
+            )
+        )
+
+        XCTAssertFalse(service.hasUnscannedBagMLSpecimens())
+    }
 }

@@ -20,10 +20,5 @@ struct DryApp: App {
         }
         .modelContainer(container)
         .defaultSize(width: 1280, height: 820)
-
-        Window("Phase 0 Photos Spike", id: "spike") {
-            SpikeRootView()
-        }
-        .defaultSize(width: 1180, height: 760)
     }
 }
