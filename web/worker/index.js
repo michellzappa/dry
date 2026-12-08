@@ -1204,6 +1204,9 @@ function renderSpecimenHtml({
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f5f1">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a">
     <title>${escapeHtml(pageTitle)}</title>
     <meta name="description" content="${escapeHtml(description)}">
     <meta property="og:type" content="article">

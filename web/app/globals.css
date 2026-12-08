@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light dark;
   --bg-paper: #f6f5f1;
   --bg-surface: #ffffff;
   --ink-primary: #181816;
@@ -9,11 +10,30 @@
   --accent-blue: #1c4e80;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-paper: #0f172a;
+    --bg-surface: #172235;
+    --ink-primary: #f1f5f9;
+    --ink-muted: #94a3b8;
+    --line-hairline: #29374d;
+    --accent-blue: #60a5fa;
+  }
+}
+
 html,
 body {
   background-color: var(--bg-paper);
   color: var(--ink-primary);
   font-feature-settings: "tnum" 1;
+}
+
+@layer base {
+  select,
+  input,
+  textarea {
+    color: var(--ink-primary);
+  }
 }
 
 .mono-meta {
@@ -28,11 +48,46 @@ body {
 }
 
 .dry-map-dark .leaflet-container {
-  background-color: #181a1d;
+  background-color: #0f172a;
 }
 
 .dry-map-dark .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(1.06) saturate(0.7);
+}
+
+.dry-map-dark .leaflet-bar {
+  border-color: #29374d;
+}
+
+.dry-map-dark .leaflet-bar a {
+  background-color: #172235;
+  color: #f1f5f9;
+  border-bottom-color: #29374d;
+}
+
+.dry-map-dark .leaflet-bar a:hover {
+  background-color: #1e293b;
+  color: #f1f5f9;
+}
+
+.dry-map-dark .leaflet-control-attribution {
+  background-color: rgba(15, 23, 42, 0.85);
+  color: #94a3b8;
+}
+
+.dry-map-dark .leaflet-control-attribution a {
+  color: #93c5fd;
+}
+
+.dry-map-dark .leaflet-tooltip {
+  background-color: #172235;
+  color: #f1f5f9;
+  border-color: #29374d;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.45);
+}
+
+.dry-map-dark .leaflet-tooltip-top::before {
+  border-top-color: #29374d;
 }
 
 .leaflet-control-attribution {
