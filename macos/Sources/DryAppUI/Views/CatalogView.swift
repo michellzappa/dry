@@ -17,54 +17,57 @@ public enum CatalogDisplayMode: String, CaseIterable, Sendable {
     }
 }
 
+/// Primary Centaur review focus filter over the archive.
+public enum CatalogFocusFilter: String, CaseIterable, Sendable {
+    case live
+    case needsOrigin
+    case modelGuesses
+    case verified
+    case excluded
+
+    public var displayLabel: String {
+        switch self {
+        case .live: return "All Live"
+        case .needsOrigin: return "Needs Brand"
+        case .modelGuesses: return "Model Guesses"
+        case .verified: return "Hand-Verified"
+        case .excluded: return "Excluded"
+        }
+    }
+}
+
 /// Sort order for Catalog browsing.
 public enum CatalogSortOrder: String, CaseIterable, Sendable {
     case newest
     case oldest
-    case slug
+    case lowConfidence
     case neighborhood
 
     public var displayLabel: String {
         switch self {
         case .newest: return "Newest"
         case .oldest: return "Oldest"
-        case .slug: return "Slug"
+        case .lowConfidence: return "Low Confidence"
         case .neighborhood: return "Neighborhood"
         }
     }
 }
 
-/// Filter over whether displayed tags come from the on-device model or human confirmation.
-public enum CatalogTagSourceFilter: String, CaseIterable, Sendable {
-    case all
-    case modelOnly
-    case humanOnly
-
-    public var displayLabel: String {
-        switch self {
-        case .all: return "All Sources"
-        case .modelOnly: return "Model Guesses"
-        case .humanOnly: return "Hand-Verified"
-        }
-    }
-}
-
-private struct CatalogZoomSelection: Identifiable, Equatable {
+private struct CatalogDetailSelection: Identifiable, Equatable {
     let id: UUID
 }
 
-/// Grid and Amsterdam MapKit Centaur workspace for filtering effective tags and correcting exceptions in place.
+/// Single-screen Centaur workspace for scanning, filtering, batch correcting, and inspecting specimens.
 public struct CatalogView: View {
     private static let unassignedToken = "__unassigned__"
 
     @Bindable public var service: PhotoIngestionService
     public let specimens: [Specimen]
-    public let onOpenInTriage: (Specimen, [UUID]?, String?) -> Void
+    @Binding public var requestedOriginFilter: String?
 
     @State private var displayMode: CatalogDisplayMode = .grid
     @State private var sortOrder: CatalogSortOrder = .newest
-    @State private var statusFilter: TriageQueueFilter = .live
-    @State private var tagSourceFilter: CatalogTagSourceFilter = .all
+    @State private var focusFilter: CatalogFocusFilter = .live
     @State private var selectedNeighborhood: String = ""
     @State private var selectedBikeBrand: String = ""
     @State private var selectedBagOrigin: String = ""
@@ -73,13 +76,14 @@ public struct CatalogView: View {
     @State private var selectedCameraProfile: CameraProfile?
     @State private var onlyLowResolution: Bool = false
     @State private var onlyMissingFromPhotos: Bool = false
-    @State private var onlyHasMLPrediction: Bool = false
+    @State private var onlyHasOCR: Bool = false
     @State private var searchText: String = ""
 
     @State private var selectedIDs: Set<UUID> = []
     @State private var anchorSelectionID: UUID?
     @State private var mapSelectedSpecimenID: UUID?
-    @State private var zoomedSpecimenID: UUID?
+    @State private var inspectedSpecimenID: UUID?
+    @State private var showFiltersPopover: Bool = false
     @State private var isConfirmingVisibleML: Bool = false
 
     @FocusState private var isSearchFocused: Bool
@@ -95,11 +99,11 @@ public struct CatalogView: View {
     public init(
         service: PhotoIngestionService,
         specimens: [Specimen],
-        onOpenInTriage: @escaping (Specimen, [UUID]?, String?) -> Void
+        requestedOriginFilter: Binding<String?> = .constant(nil)
     ) {
         self.service = service
         self.specimens = specimens
-        self.onOpenInTriage = onOpenInTriage
+        self._requestedOriginFilter = requestedOriginFilter
     }
 
     private var originOptions: [TaxonomyOption] {
@@ -138,18 +142,21 @@ public struct CatalogView: View {
         return fields.isEmpty ? .all : fields
     }
 
+    private var secondaryFilterCount: Int {
+        (!selectedNeighborhood.isEmpty ? 1 : 0)
+            + (!selectedBikeBrand.isEmpty ? 1 : 0)
+            + (selectedIntegrity != nil ? 1 : 0)
+            + (selectedCameraProfile != nil ? 1 : 0)
+            + (onlyLowResolution ? 1 : 0)
+            + (onlyMissingFromPhotos ? 1 : 0)
+            + (onlyHasOCR ? 1 : 0)
+    }
+
     private var hasNonDefaultFilter: Bool {
-        statusFilter != .live
-            || tagSourceFilter != .all
-            || !selectedNeighborhood.isEmpty
-            || !selectedBikeBrand.isEmpty
+        focusFilter != .live
             || !selectedBagOrigin.isEmpty
             || !selectedBagColor.isEmpty
-            || selectedIntegrity != nil
-            || selectedCameraProfile != nil
-            || onlyLowResolution
-            || onlyMissingFromPhotos
-            || onlyHasMLPrediction
+            || secondaryFilterCount > 0
             || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -168,16 +175,15 @@ public struct CatalogView: View {
             filterToolbar(
                 filtered: filtered,
                 tagsByID: tagsByID,
-                confirmFields: confirmFields,
                 confirmableVisibleCount: confirmableVisibleCount
             )
             Divider()
 
             if filtered.isEmpty {
                 ContentUnavailableView(
-                    "No Matching Specimens",
+                    "No Matching Bikes",
                     systemImage: "photo.stack",
-                    description: Text("Adjust Catalog filters or sync new photos from BikeBags.")
+                    description: Text("Adjust filters or run Sync to import photos from \(service.albumTitle).")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -194,27 +200,28 @@ public struct CatalogView: View {
                 }
             }
         }
+        .onAppear {
+            applyRequestedOriginFilter()
+        }
+        .onChange(of: requestedOriginFilter) { _, _ in
+            applyRequestedOriginFilter()
+        }
         .sheet(
-            item: Binding<CatalogZoomSelection?>(
-                get: { zoomedSpecimenID.map(CatalogZoomSelection.init(id:)) },
-                set: { zoomedSpecimenID = $0?.id }
+            item: Binding<CatalogDetailSelection?>(
+                get: { inspectedSpecimenID.map(CatalogDetailSelection.init(id:)) },
+                set: { inspectedSpecimenID = $0?.id }
             )
         ) { selection in
-            BagMLZoomSheet(
+            SpecimenDetailSheet(
                 service: service,
                 specimens: specimens,
                 queue: filtered,
-                brandOptions: originOptions,
+                originOptions: originOptions,
                 colorOptions: colorOptions,
                 bikeBrandOptions: bikeBrandOptions,
-                advanceOnOriginEdit: false,
                 initialSpecimenID: selection.id,
                 onClose: {
-                    zoomedSpecimenID = nil
-                },
-                onOpenInTriage: { target in
-                    zoomedSpecimenID = nil
-                    openInScopedTriage(target, filtered: filtered)
+                    inspectedSpecimenID = nil
                 }
             )
         }
@@ -229,6 +236,13 @@ public struct CatalogView: View {
         } message: {
             Text(verbatim: "Promotes \(confirmScopeSummary(for: confirmFields)) guesses to hand-verified training tags. Undo restores all of them.")
         }
+    }
+
+    private func applyRequestedOriginFilter() {
+        guard let brand = requestedOriginFilter else { return }
+        selectedBagOrigin = brand
+        focusFilter = .live
+        requestedOriginFilter = nil
     }
 
     private func buildEffectiveTagsByID() -> [UUID: EffectiveSpecimenTags] {
@@ -271,29 +285,35 @@ public struct CatalogView: View {
         tagsByID: [UUID: EffectiveSpecimenTags]
     ) -> [Specimen] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let hasSpecificOrigin = !selectedBagOrigin.isEmpty && selectedBagOrigin != Self.unassignedToken
-        let hasSpecificColor = !selectedBagColor.isEmpty && selectedBagColor != Self.unassignedToken
-        let hasSpecificBrand = !selectedBikeBrand.isEmpty && selectedBikeBrand != Self.unassignedToken
 
         let filtered = specimens.filter { specimen in
-            switch statusFilter {
+            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
+
+            switch focusFilter {
             case .live:
                 guard specimen.status != .archived else { return false }
-            case .inbox:
-                guard specimen.status == .inbox else { return false }
-            case .curated:
-                guard specimen.status == .curated else { return false }
-            case .archived:
+            case .needsOrigin:
+                guard specimen.status != .archived else { return false }
+                let missingHumanOrigin = (specimen.bagOrigin ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let unconfirmedAuto = service.autoAcceptedBagOriginIDs.contains(specimen.id)
+                guard missingHumanOrigin || unconfirmedAuto else { return false }
+            case .modelGuesses:
+                guard specimen.status != .archived else { return false }
+                guard tags.bagOriginSource == .model || tags.bikeBrandSource == .model else {
+                    return false
+                }
+            case .verified:
+                guard specimen.status != .archived else { return false }
+                guard tags.bagOriginSource == .human || tags.bikeBrandSource == .human else {
+                    return false
+                }
+            case .excluded:
                 guard specimen.status == .archived else { return false }
-            case .all:
-                break
             }
 
             if !selectedNeighborhood.isEmpty && specimen.displayNeighborhood != selectedNeighborhood {
                 return false
             }
-
-            let tags = tagsByID[specimen.id] ?? service.effectiveTags(for: specimen)
 
             if selectedBikeBrand == Self.unassignedToken {
                 if tags.bikeBrand != nil { return false }
@@ -313,28 +333,6 @@ public struct CatalogView: View {
                 return false
             }
 
-            switch tagSourceFilter {
-            case .all:
-                break
-            case .modelOnly:
-                if hasSpecificOrigin || hasSpecificColor || hasSpecificBrand {
-                    let anyModel = (hasSpecificOrigin && tags.bagOriginSource == .model)
-                        || (hasSpecificColor && tags.bagColorSource == .model)
-                        || (hasSpecificBrand && tags.bikeBrandSource == .model)
-                    if !anyModel { return false }
-                } else if !tags.hasAnyModelTag {
-                    return false
-                }
-            case .humanOnly:
-                if hasSpecificOrigin || hasSpecificColor || hasSpecificBrand {
-                    if hasSpecificOrigin && tags.bagOriginSource != .human { return false }
-                    if hasSpecificColor && tags.bagColorSource != .human { return false }
-                    if hasSpecificBrand && tags.bikeBrandSource != .human { return false }
-                } else if !tags.hasAnyHumanTag {
-                    return false
-                }
-            }
-
             if let selectedIntegrity, specimen.integrity != selectedIntegrity {
                 return false
             }
@@ -348,9 +346,8 @@ public struct CatalogView: View {
             if onlyMissingFromPhotos && !specimen.hasMissingHero {
                 return false
             }
-            if onlyHasMLPrediction {
-                let hasML = !(service.bagMLPredictions[specimen.id]?.topCandidates.isEmpty ?? true)
-                if !hasML { return false }
+            if onlyHasOCR && tags.ocrTokens.isEmpty {
+                return false
             }
 
             if !query.isEmpty {
@@ -388,10 +385,10 @@ public struct CatalogView: View {
                 return lhs.capturedAt > rhs.capturedAt
             case .oldest:
                 return lhs.capturedAt < rhs.capturedAt
-            case .slug:
-                let ls = lhs.slug ?? "zzzz"
-                let rs = rhs.slug ?? "zzzz"
-                return ls == rs ? lhs.capturedAt < rhs.capturedAt : ls < rs
+            case .lowConfidence:
+                let lc = confidenceSortKey(for: lhs, tags: tagsByID[lhs.id])
+                let rc = confidenceSortKey(for: rhs, tags: tagsByID[rhs.id])
+                return lc == rc ? lhs.capturedAt > rhs.capturedAt : lc < rc
             case .neighborhood:
                 let ln = lhs.displayNeighborhood
                 let rn = rhs.displayNeighborhood
@@ -400,181 +397,173 @@ public struct CatalogView: View {
         }
     }
 
+    private func confidenceSortKey(for specimen: Specimen, tags: EffectiveSpecimenTags?) -> Double {
+        if tags?.bagOriginSource == .human {
+            return 2.0
+        }
+        return service.bagMLPredictions[specimen.id]?.topCandidates.first?.confidence ?? -1.0
+    }
+
     private func filterToolbar(
         filtered: [Specimen],
         tagsByID: [UUID: EffectiveSpecimenTags],
-        confirmFields: ConfirmMLFields,
         confirmableVisibleCount: Int
     ) -> some View {
         let origins = availableOrigins(tagsByID: tagsByID)
         let colors = availableColors(tagsByID: tagsByID)
         let brands = availableBrands(tagsByID: tagsByID)
+        let explicitSubsetActive = focusFilter == .modelGuesses
+            || !selectedBagOrigin.isEmpty
+            || !selectedBagColor.isEmpty
+            || !selectedBikeBrand.isEmpty
+            || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        return VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Picker(selection: $displayMode) {
-                    ForEach(CatalogDisplayMode.allCases, id: \.self) { mode in
-                        Text(mode.displayLabel).tag(mode)
-                    }
-                } label: {
-                    EmptyView()
+        return HStack(spacing: 8) {
+            Picker(selection: $displayMode) {
+                ForEach(CatalogDisplayMode.allCases, id: \.self) { mode in
+                    Text(mode.displayLabel).tag(mode)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+            } label: {
+                EmptyView()
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+
+            Picker(selection: $focusFilter) {
+                ForEach(CatalogFocusFilter.allCases, id: \.self) { focus in
+                    Text(focus.displayLabel).tag(focus)
+                }
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden()
+            .fixedSize()
+
+            Picker(selection: $selectedBagOrigin) {
+                Text("All Origins").tag("")
+                Text("Unassigned Origin").tag(Self.unassignedToken)
+                Divider()
+                ForEach(origins, id: \.self) { origin in
+                    Text(verbatim: service.taxonomy.label(for: origin, in: service.taxonomy.bagOrigin) ?? origin).tag(origin)
+                }
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden()
+            .fixedSize()
+
+            Picker(selection: $selectedBagColor) {
+                Text("All Colors").tag("")
+                Text("Unassigned Color").tag(Self.unassignedToken)
+                Divider()
+                ForEach(colors, id: \.self) { color in
+                    Text(verbatim: service.taxonomy.label(for: color, in: service.taxonomy.bagColor) ?? color).tag(color)
+                }
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden()
+            .fixedSize()
+
+            Picker(selection: $sortOrder) {
+                ForEach(CatalogSortOrder.allCases, id: \.self) { order in
+                    Text(verbatim: "Sort: \(order.displayLabel)").tag(order)
+                }
+            } label: {
+                EmptyView()
+            }
+            .labelsHidden()
+            .fixedSize()
+
+            TextField("Search tags, OCR, place...", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+                .focused($isSearchFocused)
+                .frame(minWidth: 130, maxWidth: 210)
+
+            Button {
+                showFiltersPopover.toggle()
+            } label: {
+                Label(
+                    secondaryFilterCount > 0 ? "Filters (\(secondaryFilterCount))" : "Filters",
+                    systemImage: "line.3.horizontal.decrease.circle"
+                )
+            }
+            .controlSize(.small)
+            .fixedSize()
+            .popover(isPresented: $showFiltersPopover) {
+                secondaryFiltersPopover(brands: brands)
+            }
+
+            Spacer(minLength: 8)
+
+            if confirmableVisibleCount > 0 && explicitSubsetActive {
+                Button("Confirm \(confirmableVisibleCount) ML") {
+                    isConfirmingVisibleML = true
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize()
+                .help("Mark visible model tags as hand-verified so the model trains on them")
+            }
+
+            Text(verbatim: "\(filtered.count) / \(specimens.count)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
                 .fixedSize()
 
-                Picker(selection: $statusFilter) {
-                    ForEach(TriageQueueFilter.allCases, id: \.self) { status in
-                        Text(status.displayLabel).tag(status)
-                    }
-                } label: {
-                    EmptyView()
-                }
-                .labelsHidden()
-                .fixedSize()
-
-                Picker(selection: $tagSourceFilter) {
-                    ForEach(CatalogTagSourceFilter.allCases, id: \.self) { source in
-                        Text(source.displayLabel).tag(source)
-                    }
-                } label: {
-                    EmptyView()
-                }
-                .labelsHidden()
-                .fixedSize()
-
-                Picker(selection: $sortOrder) {
-                    ForEach(CatalogSortOrder.allCases, id: \.self) { order in
-                        Text(verbatim: "Sort: \(order.displayLabel)").tag(order)
-                    }
-                } label: {
-                    EmptyView()
-                }
-                .labelsHidden()
-                .fixedSize()
-
-                TextField("Search tags, OCR, place...", text: $searchText)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isSearchFocused)
-                    .frame(minWidth: 150, maxWidth: 230)
-
-                Spacer(minLength: 8)
-
-                if confirmableVisibleCount > 0 {
-                    Button("Confirm \(confirmableVisibleCount) ML") {
-                        isConfirmingVisibleML = true
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .help("Mark visible model tags as hand-verified so the model trains on them")
-                }
-
-                if let target = activeSelection(in: filtered) ?? filtered.first {
-                    Button(hasNonDefaultFilter ? "Edit Filtered (\(filtered.count))" : "Open Triage") {
-                        openInScopedTriage(target, filtered: filtered)
-                    }
-                    .controlSize(.small)
-                    .fixedSize()
-                }
-
-                Text(verbatim: "\(filtered.count) / \(specimens.count)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-
+            if hasNonDefaultFilter {
                 Button("Reset") {
                     resetFilters()
                 }
                 .controlSize(.small)
                 .fixedSize()
             }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Picker(selection: $selectedNeighborhood) {
-                        Text("All Neighborhoods").tag("")
-                        ForEach(availableNeighborhoods, id: \.self) { name in
-                            Text(verbatim: name).tag(name)
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Picker(selection: $selectedBagOrigin) {
-                        Text("All Origins").tag("")
-                        Text("Unassigned Origin").tag(Self.unassignedToken)
-                        Divider()
-                        ForEach(origins, id: \.self) { origin in
-                            Text(verbatim: service.taxonomy.label(for: origin, in: service.taxonomy.bagOrigin) ?? origin).tag(origin)
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Picker(selection: $selectedBagColor) {
-                        Text("All Colors").tag("")
-                        Text("Unassigned Color").tag(Self.unassignedToken)
-                        Divider()
-                        ForEach(colors, id: \.self) { color in
-                            Text(verbatim: service.taxonomy.label(for: color, in: service.taxonomy.bagColor) ?? color).tag(color)
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Picker(selection: $selectedBikeBrand) {
-                        Text("All Brands").tag("")
-                        Text("Unassigned Brand").tag(Self.unassignedToken)
-                        Divider()
-                        ForEach(brands, id: \.self) { brand in
-                            Text(verbatim: service.taxonomy.label(for: brand, in: service.taxonomy.bikeBrand) ?? brand).tag(brand)
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Picker(selection: $selectedIntegrity) {
-                        Text("All Integrity").tag(Optional<BagIntegrity>.none)
-                        ForEach(BagIntegrity.allCases, id: \.self) { item in
-                            Text(item.displayLabel).tag(Optional(item))
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Picker(selection: $selectedCameraProfile) {
-                        Text("All Cameras").tag(Optional<CameraProfile>.none)
-                        ForEach(CameraProfile.allCases, id: \.self) { profile in
-                            Text(verbatim: profile.displayLabel).tag(Optional(profile))
-                        }
-                    } label: {
-                        EmptyView()
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-
-                    Toggle("Low Res", isOn: $onlyLowResolution)
-                        .fixedSize()
-                    Toggle("Missing", isOn: $onlyMissingFromPhotos)
-                        .fixedSize()
-                    Toggle("Has ML", isOn: $onlyHasMLPrediction)
-                        .fixedSize()
-                }
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private func secondaryFiltersPopover(brands: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Neighborhood", selection: $selectedNeighborhood) {
+                Text("All Neighborhoods").tag("")
+                ForEach(availableNeighborhoods, id: \.self) { name in
+                    Text(verbatim: name).tag(name)
+                }
+            }
+
+            Picker("Bike Brand", selection: $selectedBikeBrand) {
+                Text("All Brands").tag("")
+                Text("Unassigned Brand").tag(Self.unassignedToken)
+                Divider()
+                ForEach(brands, id: \.self) { brand in
+                    Text(verbatim: service.taxonomy.label(for: brand, in: service.taxonomy.bikeBrand) ?? brand).tag(brand)
+                }
+            }
+
+            Picker("Integrity", selection: $selectedIntegrity) {
+                Text("All Integrity").tag(Optional<BagIntegrity>.none)
+                ForEach(BagIntegrity.allCases, id: \.self) { item in
+                    Text(item.displayLabel).tag(Optional(item))
+                }
+            }
+
+            Picker("Camera", selection: $selectedCameraProfile) {
+                Text("All Cameras").tag(Optional<CameraProfile>.none)
+                ForEach(CameraProfile.allCases, id: \.self) { profile in
+                    Text(verbatim: profile.displayLabel).tag(Optional(profile))
+                }
+            }
+
+            Divider()
+
+            Toggle("Low Resolution", isOn: $onlyLowResolution)
+            Toggle("Missing from Photos", isOn: $onlyMissingFromPhotos)
+            Toggle("Has OCR Text", isOn: $onlyHasOCR)
+        }
+        .padding(14)
+        .frame(width: 280)
     }
 
     private func gridView(
@@ -593,15 +582,20 @@ public struct CatalogView: View {
                         specimen: specimen,
                         isSelected: selectedIDs.contains(specimen.id),
                         effectiveTags: tags,
+                        showColorLabel: tags.bagOrigin == nil
+                            || !selectedBagColor.isEmpty
+                            || tags.bagColorSource == .human,
                         service: service,
-                        onZoom: {
+                        onInspect: {
                             selectedIDs = [specimen.id]
                             anchorSelectionID = specimen.id
-                            zoomedSpecimenID = specimen.id
+                            inspectedSpecimenID = specimen.id
                         }
                     )
                     .onTapGesture(count: 2) {
-                        openInScopedTriage(specimen, filtered: filtered)
+                        selectedIDs = [specimen.id]
+                        anchorSelectionID = specimen.id
+                        inspectedSpecimenID = specimen.id
                     }
                     .onTapGesture {
                         handleTileTap(specimen, in: filtered)
@@ -610,7 +604,6 @@ public struct CatalogView: View {
                         tileContextMenu(
                             for: specimen,
                             targets: menuTargets,
-                            filtered: filtered,
                             tagsByID: tagsByID
                         )
                     }
@@ -630,7 +623,6 @@ public struct CatalogView: View {
     private func tileContextMenu(
         for specimen: Specimen,
         targets: [Specimen],
-        filtered: [Specimen],
         tagsByID: [UUID: EffectiveSpecimenTags]
     ) -> some View {
         let confirmable = countConfirmable(in: targets, tagsByID: tagsByID, fields: .all)
@@ -674,12 +666,8 @@ public struct CatalogView: View {
 
         Divider()
 
-        Button("Zoom & Quick Tag (Space)") {
-            zoomedSpecimenID = specimen.id
-        }
-
-        Button("Open in Triage (↩)") {
-            openInScopedTriage(specimen, filtered: filtered)
+        Button("Inspect & Crop (Space)") {
+            inspectedSpecimenID = specimen.id
         }
     }
 
@@ -727,17 +715,26 @@ public struct CatalogView: View {
             .controlSize(.small)
             .fixedSize()
 
-            Menu("Color") {
-                CentaurTaxonomyMenus.taxonomyMenuItems(options: colorOptions, clearTitle: "Clear Bag Color") { choice in
-                    service.setBagColor(choice, for: selected)
+            Menu("Brand") {
+                CentaurTaxonomyMenus.taxonomyMenuItems(options: bikeBrandOptions, clearTitle: "Clear Bike Brand") { choice in
+                    service.setBikeBrand(choice, for: selected)
                 }
             }
             .controlSize(.small)
             .fixedSize()
 
-            Menu("Brand") {
-                CentaurTaxonomyMenus.taxonomyMenuItems(options: bikeBrandOptions, clearTitle: "Clear Bike Brand") { choice in
-                    service.setBikeBrand(choice, for: selected)
+            Menu("More") {
+                Menu("Set Bag Color") {
+                    CentaurTaxonomyMenus.taxonomyMenuItems(options: colorOptions, clearTitle: "Clear Bag Color") { choice in
+                        service.setBagColor(choice, for: selected)
+                    }
+                }
+                Divider()
+                Button("Mark Refined") {
+                    service.setStatus(.curated, for: selected)
+                }
+                Button("Set Auto") {
+                    service.setStatus(.inbox, for: selected)
                 }
             }
             .controlSize(.small)
@@ -761,14 +758,8 @@ public struct CatalogView: View {
             .controlSize(.small)
             .fixedSize()
 
-            Button("Zoom") {
-                zoomedSpecimenID = first.id
-            }
-            .controlSize(.small)
-            .fixedSize()
-
-            Button("Triage") {
-                openInScopedTriage(first, filtered: filtered)
+            Button("Inspect") {
+                inspectedSpecimenID = first.id
             }
             .controlSize(.small)
             .fixedSize()
@@ -837,12 +828,8 @@ public struct CatalogView: View {
                         }
                     }
 
-                    Button("Zoom") {
-                        zoomedSpecimenID = specimen.id
-                    }
-
-                    Button("Open in Triage") {
-                        openInScopedTriage(specimen, filtered: filtered)
+                    Button("Inspect") {
+                        inspectedSpecimenID = specimen.id
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -898,14 +885,9 @@ public struct CatalogView: View {
         guard press.modifiers.isEmpty else { return .ignored }
 
         switch press.key {
-        case .space:
+        case .space, .return:
             if let target = activeSelection(in: filtered) ?? filtered.first {
-                zoomedSpecimenID = target.id
-                return .handled
-            }
-        case .return:
-            if let target = activeSelection(in: filtered) {
-                openInScopedTriage(target, filtered: filtered)
+                inspectedSpecimenID = target.id
                 return .handled
             }
         case .delete, .deleteForward:
@@ -977,59 +959,6 @@ public struct CatalogView: View {
         return names.isEmpty ? "all" : names.joined(separator: ", ")
     }
 
-    private func openInScopedTriage(_ specimen: Specimen, filtered: [Specimen]) {
-        guard hasNonDefaultFilter else {
-            onOpenInTriage(specimen, nil, nil)
-            return
-        }
-        let ids = filtered.map(\.id)
-        let label = activeScopeDescription(count: ids.count) ?? "\(ids.count) bikes"
-        onOpenInTriage(specimen, ids, label)
-    }
-
-    private func activeScopeDescription(count: Int) -> String? {
-        var parts: [String] = []
-        if statusFilter != .live {
-            parts.append(statusFilter.displayLabel)
-        }
-        if tagSourceFilter != .all {
-            parts.append(tagSourceFilter.displayLabel)
-        }
-        if !selectedNeighborhood.isEmpty {
-            parts.append(selectedNeighborhood)
-        }
-        if selectedBagOrigin == Self.unassignedToken {
-            parts.append("No Origin")
-        } else if !selectedBagOrigin.isEmpty {
-            parts.append(service.taxonomy.label(for: selectedBagOrigin, in: service.taxonomy.bagOrigin) ?? selectedBagOrigin)
-        }
-        if selectedBagColor == Self.unassignedToken {
-            parts.append("No Color")
-        } else if !selectedBagColor.isEmpty {
-            parts.append(service.taxonomy.label(for: selectedBagColor, in: service.taxonomy.bagColor) ?? selectedBagColor)
-        }
-        if selectedBikeBrand == Self.unassignedToken {
-            parts.append("No Brand")
-        } else if !selectedBikeBrand.isEmpty {
-            parts.append(service.taxonomy.label(for: selectedBikeBrand, in: service.taxonomy.bikeBrand) ?? selectedBikeBrand)
-        }
-        if let selectedIntegrity {
-            parts.append(selectedIntegrity.displayLabel)
-        }
-        if let selectedCameraProfile {
-            parts.append(selectedCameraProfile.displayLabel)
-        }
-        if onlyLowResolution { parts.append("Low Res") }
-        if onlyMissingFromPhotos { parts.append("Missing") }
-        if onlyHasMLPrediction { parts.append("Has ML") }
-        let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            parts.append("\"\(trimmed)\"")
-        }
-        guard !parts.isEmpty else { return nil }
-        return "\(parts.joined(separator: ", ")) (\(count))"
-    }
-
     private func pinColor(for specimen: Specimen) -> Color {
         switch specimen.status {
         case .curated: return .green
@@ -1039,8 +968,7 @@ public struct CatalogView: View {
     }
 
     private func resetFilters() {
-        statusFilter = .live
-        tagSourceFilter = .all
+        focusFilter = .live
         selectedNeighborhood = ""
         selectedBikeBrand = ""
         selectedBagOrigin = ""
@@ -1049,7 +977,7 @@ public struct CatalogView: View {
         selectedCameraProfile = nil
         onlyLowResolution = false
         onlyMissingFromPhotos = false
-        onlyHasMLPrediction = false
+        onlyHasOCR = false
         searchText = ""
         selectedIDs.removeAll()
         anchorSelectionID = nil
@@ -1060,8 +988,9 @@ private struct CatalogTileView: View {
     let specimen: Specimen
     let isSelected: Bool
     let effectiveTags: EffectiveSpecimenTags
+    let showColorLabel: Bool
     let service: PhotoIngestionService
-    let onZoom: () -> Void
+    let onInspect: () -> Void
 
     @State private var croppedPreview: CGImage?
 
@@ -1099,7 +1028,7 @@ private struct CatalogTileView: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    Button(action: onZoom) {
+                    Button(action: onInspect) {
                         Image(systemName: "magnifyingglass")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.white)
@@ -1108,18 +1037,23 @@ private struct CatalogTileView: View {
                     }
                     .buttonStyle(.plain)
                     .padding(6)
-                    .help("Zoom & Quick Tag (Space)")
+                    .help("Inspect & Crop (Space)")
                 }
 
-            HStack {
+            HStack(spacing: 6) {
                 Text(verbatim: specimen.displayNeighborhood)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text(specimen.status.displayLabel)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                if specimen.status == .archived {
+                    Text("Excluded")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.orange.opacity(0.14), in: Capsule())
+                        .fixedSize()
+                }
             }
 
             Text(specimen.capturedAt.formatted(date: .abbreviated, time: .omitted))
@@ -1128,6 +1062,13 @@ private struct CatalogTileView: View {
                 .lineLimit(1)
 
             HStack(spacing: 4) {
+                if let swatch = Color.dryFromHex(effectiveTags.dominantColorHex) {
+                    Circle()
+                        .fill(swatch)
+                        .frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.5))
+                }
+
                 if let origin = service.taxonomy.label(for: effectiveTags.bagOrigin, in: service.taxonomy.bagOrigin) {
                     let isModel = effectiveTags.bagOriginSource == .model
                     let pctText = effectiveTags.bagOriginConfidence.map { " \(Int(($0 * 100.0).rounded()))%" } ?? " ML"
@@ -1147,6 +1088,21 @@ private struct CatalogTileView: View {
                         )
                 }
 
+                if showColorLabel,
+                   let colorLabel = service.taxonomy.label(for: effectiveTags.bagColor, in: service.taxonomy.bagColor) {
+                    let isModel = effectiveTags.bagColorSource == .model
+                    Text(verbatim: isModel ? "\(colorLabel) · ML" : colorLabel)
+                        .font(.caption2)
+                        .lineLimit(1)
+                        .foregroundStyle(isModel ? .secondary : .primary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(
+                            isModel ? Color.secondary.opacity(0.10) : Color.secondary.opacity(0.15),
+                            in: RoundedRectangle(cornerRadius: 4)
+                        )
+                }
+
                 if let brand = service.taxonomy.label(for: effectiveTags.bikeBrand, in: service.taxonomy.bikeBrand) {
                     let isModel = effectiveTags.bikeBrandSource == .model
                     Text(verbatim: isModel ? "\(brand) · ML" : brand)
@@ -1159,33 +1115,6 @@ private struct CatalogTileView: View {
                             isModel ? Color.secondary.opacity(0.11) : Color.secondary.opacity(0.15),
                             in: RoundedRectangle(cornerRadius: 4)
                         )
-                }
-
-                Spacer(minLength: 0)
-            }
-            .frame(height: 18)
-
-            HStack(spacing: 4) {
-                if let colorLabel = service.taxonomy.label(for: effectiveTags.bagColor, in: service.taxonomy.bagColor) {
-                    let isModel = effectiveTags.bagColorSource == .model
-                    HStack(spacing: 4) {
-                        if let swatch = Color.fromHex(effectiveTags.dominantColorHex) {
-                            Circle()
-                                .fill(swatch)
-                                .frame(width: 7, height: 7)
-                                .overlay(Circle().stroke(Color.black.opacity(0.25), lineWidth: 0.5))
-                        }
-                        Text(verbatim: isModel ? "\(colorLabel) · ML" : colorLabel)
-                            .font(.caption2)
-                            .lineLimit(1)
-                            .foregroundStyle(isModel ? .secondary : .primary)
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(
-                        isModel ? Color.secondary.opacity(0.10) : Color.secondary.opacity(0.15),
-                        in: RoundedRectangle(cornerRadius: 4)
-                    )
                 }
 
                 if !effectiveTags.ocrTokens.isEmpty {
@@ -1210,7 +1139,7 @@ private struct CatalogTileView: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
         )
-        .task(id: "\(specimen.id)#\(specimen.heroCapture?.localIdentifier ?? "")#\(specimen.cropX)#\(specimen.cropY)#\(specimen.cropWidth)#\(specimen.cropHeight)") {
+        .task(id: "\(specimen.id)#\(specimen.heroCapture?.localIdentifier ?? "")#\(specimen.cropX)#\(specimen.cropY)#\(specimen.cropWidth)#\(specimen.cropHeight)#\(specimen.rotationDegrees)") {
             guard let heroID = specimen.heroCapture?.localIdentifier else {
                 croppedPreview = nil
                 return
@@ -1232,19 +1161,5 @@ private struct CatalogTileView: View {
             ).integral
             croppedPreview = full.cropping(to: cropRect) ?? full
         }
-    }
-}
-
-private extension Color {
-    static func fromHex(_ hex: String?) -> Color? {
-        guard let hex else { return nil }
-        let trimmed = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        guard trimmed.count == 6, let value = UInt64(trimmed, radix: 16) else {
-            return nil
-        }
-        let r = Double((value >> 16) & 0xFF) / 255.0
-        let g = Double((value >> 8) & 0xFF) / 255.0
-        let b = Double(value & 0xFF) / 255.0
-        return Color(red: r, green: g, blue: b)
     }
 }

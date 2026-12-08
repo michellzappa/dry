@@ -3,20 +3,7 @@ import DryCore
 import SwiftData
 import SwiftUI
 
-/// Primary workspace mode in Dry.
-public enum WorkspaceMode: String, CaseIterable, Sendable {
-    case triage
-    case catalog
-
-    public var displayLabel: String {
-        switch self {
-        case .triage: return "Triage"
-        case .catalog: return "Catalog"
-        }
-    }
-}
-
-/// Top-level window container hosting Triage, Catalog, Sync, Undo, and Settings.
+/// Top-level window container hosting the single-screen Catalog workspace, Sync, Undo, Model, and Settings.
 public struct CuratorRootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openWindow) private var openWindow
@@ -25,10 +12,7 @@ public struct CuratorRootView: View {
     private var allSpecimens: [Specimen]
 
     @State private var service: PhotoIngestionService?
-    @State private var workspaceMode: WorkspaceMode = .catalog
-    @State private var selectedSpecimenID: UUID?
-    @State private var triageScopedIDs: [UUID]?
-    @State private var triageScopeLabel: String?
+    @State private var requestedOriginFilter: String?
     @State private var showSettings: Bool = false
     @State private var showExportSheet: Bool = false
     @State private var showBagMLSheet: Bool = false
@@ -68,34 +52,11 @@ public struct CuratorRootView: View {
         Group {
             if service.isAuthorized {
                 VStack(spacing: 0) {
-                    switch workspaceMode {
-                    case .triage:
-                        TriageView(
-                            service: service,
-                            specimens: allSpecimens,
-                            selectedSpecimenID: $selectedSpecimenID,
-                            scopedSpecimenIDs: triageScopedIDs,
-                            scopeLabel: triageScopeLabel,
-                            onClearScope: {
-                                triageScopedIDs = nil
-                                triageScopeLabel = nil
-                            },
-                            onOpenBagML: {
-                                showBagMLSheet = true
-                            }
-                        )
-                    case .catalog:
-                        CatalogView(
-                            service: service,
-                            specimens: allSpecimens,
-                            onOpenInTriage: { specimen, scopedIDs, scopeLabel in
-                                selectedSpecimenID = specimen.id
-                                triageScopedIDs = scopedIDs
-                                triageScopeLabel = scopeLabel
-                                workspaceMode = .triage
-                            }
-                        )
-                    }
+                    CatalogView(
+                        service: service,
+                        specimens: allSpecimens,
+                        requestedOriginFilter: $requestedOriginFilter
+                    )
 
                     if service.isSyncing || service.lastSyncSummary != nil || service.errorMessage != nil {
                         Divider()
@@ -107,19 +68,6 @@ public struct CuratorRootView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Picker(selection: $workspaceMode) {
-                    ForEach(WorkspaceMode.allCases, id: \.self) { mode in
-                        Text(mode.displayLabel).tag(mode)
-                    }
-                } label: {
-                    EmptyView()
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-            }
-
             ToolbarItemGroup(placement: .automatic) {
                 Text(verbatim: "Bikes: \(liveCount)")
                     .font(.caption.monospacedDigit())
@@ -148,9 +96,9 @@ public struct CuratorRootView: View {
                 Button {
                     showBagMLSheet = true
                 } label: {
-                    Label("Bag ML", systemImage: "cpu")
+                    Label("Model", systemImage: "cpu")
                 }
-                .help("Train & Scan Bag Brands On-Device (⌘L)")
+                .help("Open Vision Model Studio (⌘L)")
                 .keyboardShortcut("l", modifiers: .command)
                 .fixedSize()
 
@@ -217,27 +165,18 @@ public struct CuratorRootView: View {
             BagMLSheet(
                 service: service,
                 specimens: allSpecimens,
-                onOpenInTriage: { specimen in
-                    selectedSpecimenID = specimen.id
-                    triageScopedIDs = nil
-                    triageScopeLabel = nil
-                    workspaceMode = .triage
+                onFilterOrigin: { brandID in
+                    requestedOriginFilter = brandID
                 }
             )
         }
         .background {
-            Group {
-                Button("") { workspaceMode = .triage }
-                    .keyboardShortcut("1", modifiers: .command)
-                Button("") { workspaceMode = .catalog }
-                    .keyboardShortcut("2", modifiers: .command)
-                Button("") {
-                    Task {
-                        await service.publishLiveNow(forceFullUpload: false)
-                    }
+            Button("") {
+                Task {
+                    await service.publishLiveNow(forceFullUpload: false)
                 }
-                .keyboardShortcut("p", modifiers: [.command, .shift])
             }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
             .opacity(0)
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)

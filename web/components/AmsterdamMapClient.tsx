@@ -296,34 +296,27 @@ export function AmsterdamMapClient({
     };
   }, []);
 
-  // Sync CARTO tile layer when ready or Light/Dark mode toggles.
+  // Attach Dutch Kadaster / PDOK basemap tiles once the Leaflet map is ready.
   useEffect(() => {
     const L = leafletRef.current;
     const map = mapRef.current;
-    if (!mapReady || !L || !map) return;
+    if (!mapReady || !L || !map || tileLayerRef.current) return;
 
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-      tileLayerRef.current = null;
-    }
-
-    const tileUrl =
-      basemapMode === "dark"
-        ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        : "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
-
-    tileLayerRef.current = L.tileLayer(tileUrl, {
-      attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-      subdomains: "abcd",
-      maxZoom: 19,
-      detectRetina: true,
-    }).addTo(map);
+    tileLayerRef.current = L.tileLayer(
+      "https://service.pdok.nl/brt/achtergrondkaart/wmts/v2_0/grijs/EPSG:3857/{z}/{x}/{y}.png",
+      {
+        attribution: "&copy; Kadaster / PDOK",
+        maxNativeZoom: 18,
+        maxZoom: 19,
+        detectRetina: true,
+      }
+    ).addTo(map);
 
     if (buurtLayerRef.current) {
       buurtLayerRef.current.bringToBack();
       tileLayerRef.current.bringToBack();
     }
-  }, [mapReady, basemapMode]);
+  }, [mapReady]);
 
   // Lazy-fetch optional neighborhood GeoJSON when toggled on.
   useEffect(() => {
@@ -654,7 +647,9 @@ export function AmsterdamMapClient({
           </div>
 
           <div
-            className="relative h-[520px] w-full overflow-hidden rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)]"
+            className={`relative h-[520px] w-full overflow-hidden rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] ${
+              basemapMode === "dark" ? "dry-map-dark" : ""
+            }`}
             role="region"
             aria-label="Central Amsterdam street map of electric bike sightings"
           >

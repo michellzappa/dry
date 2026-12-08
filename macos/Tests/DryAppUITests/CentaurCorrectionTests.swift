@@ -633,4 +633,122 @@ final class CentaurCorrectionTests: XCTestCase {
         XCTAssertEqual(summary.modelClassifiedBagColorCount, 2)
         XCTAssertEqual(summary.modelClassifiedBikeBrandCount, 1)
     }
+
+    func testStatusSnapshotWritesStructuredJSONWhenConfigured() throws {
+        let container = try DryModelContainer.makeContainer(inMemory: true)
+        let context = container.mainContext
+        let suiteName = "dry-status-\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw XCTSkip("Could not create isolated UserDefaults suite.")
+        }
+        defer {
+            testDefaults.removePersistentDomain(forName: suiteName)
+        }
+
+        let tempCacheURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-status-ml-\(UUID().uuidString).plist")
+        let tempStateURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-status-sync-\(UUID().uuidString).json")
+        let tempStatusURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dry-status-snap-\(UUID().uuidString).json")
+        defer {
+            try? FileManager.default.removeItem(at: tempCacheURL)
+            try? FileManager.default.removeItem(at: tempStateURL)
+            try? FileManager.default.removeItem(at: tempStatusURL)
+        }
+
+        let now = Date(timeIntervalSince1970: 1_765_200_000)
+        let s1 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "st-1",
+            slug: "dry-0001",
+            status: .curated,
+            capturedAt: now,
+            bagOrigin: "hema"
+        )
+        let s2 = makeSpecimenWithCapture(
+            in: context,
+            captureID: "st-2",
+            slug: "dry-0002",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(30)
+        )
+        _ = makeSpecimenWithCapture(
+            in: context,
+            captureID: "st-3",
+            slug: "dry-0003",
+            status: .archived,
+            capturedAt: now.addingTimeInterval(60)
+        )
+        _ = makeSpecimenWithCapture(
+            in: context,
+            captureID: "st-4",
+            slug: "dry-0004",
+            status: .inbox,
+            capturedAt: now.addingTimeInterval(90)
+        )
+        try context.save()
+
+        let bagMLService = OnDeviceBagMLService(cacheURL: tempCacheURL)
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s1.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "st-1", framing: s1.framing),
+                featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
+                colorHistogram: makeBlueHistogram(),
+                ocrTokens: ["HEMA"]
+            )
+        )
+        bagMLService.store(
+            BagMLFeatureRecord(
+                specimenID: s2.id,
+                imageFingerprint: LiveSyncEngine.imageFingerprint(heroLocalIdentifier: "st-2", framing: s2.framing),
+                featureVector: BagMLClassifier.l2Normalize([0, 1, 0]),
+                colorHistogram: makeBlueHistogram(),
+                ocrTokens: ["Jumbo"]
+            )
+        )
+
+        let service = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults,
+            statusSnapshotURL: tempStatusURL
+        )
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = try Data(contentsOf: tempStatusURL)
+        let snapshot = try decoder.decode(DryAppStatusSnapshot.self, from: data)
+        XCTAssertEqual(snapshot.totalSpecimens, 4)
+        XCTAssertEqual(snapshot.liveSpecimens, 3)
+        XCTAssertEqual(snapshot.excludedSpecimens, 1)
+        XCTAssertEqual(snapshot.handLabeledOriginCount, 1)
+        XCTAssertEqual(snapshot.scannedMLCount, 2)
+        XCTAssertEqual(snapshot.unscannedMLCount, 1)
+
+        service.setBagOrigin("jumbo", for: [s2])
+        let updatedData = try Data(contentsOf: tempStatusURL)
+        let updated = try decoder.decode(DryAppStatusSnapshot.self, from: updatedData)
+        XCTAssertEqual(updated.handLabeledOriginCount, 2)
+        XCTAssertEqual(updated.distinctBrandsTrained, 2)
+
+        try? FileManager.default.removeItem(at: tempStatusURL)
+        let silentService = PhotoIngestionService(
+            modelContext: context,
+            livePublishService: LivePublishService(stateURL: tempStateURL),
+            bagMLService: bagMLService,
+            observeLibraryChanges: false,
+            enableLivePublish: false,
+            enableBagML: true,
+            defaults: testDefaults,
+            statusSnapshotURL: nil
+        )
+        silentService.writeStatusSnapshot()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempStatusURL.path))
+    }
 }

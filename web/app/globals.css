@@ -22,8 +22,17 @@ body {
 }
 
 .leaflet-container {
+  background-color: #f1f1ed;
   font-family: inherit;
   z-index: 0;
+}
+
+.dry-map-dark .leaflet-container {
+  background-color: #181a1d;
+}
+
+.dry-map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(1.06) saturate(0.7);
 }
 
 .leaflet-control-attribution {

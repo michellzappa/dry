@@ -2,8 +2,83 @@ import CoreLocation
 import DryCore
 import Foundation
 import Observation
+import os
 import Photos
 import SwiftData
+
+/// Live diagnostic status snapshot written for local inspection and CLI monitoring.
+public struct DryAppStatusSnapshot: Codable, Equatable, Sendable {
+    public let updatedAt: Date
+    public let pid: Int32
+    public let isAuthorized: Bool
+    public let albumTitle: String
+    public let totalSpecimens: Int
+    public let liveSpecimens: Int
+    public let excludedSpecimens: Int
+    public let scannedMLCount: Int
+    public let unscannedMLCount: Int
+    public let isScanningBagML: Bool
+    public let bagMLProgressCompleted: Int
+    public let bagMLProgressTotal: Int
+    public let handLabeledOriginCount: Int
+    public let distinctBrandsTrained: Int
+    public let modelClassifiedOriginCount: Int
+    public let isSyncing: Bool
+    public let lastSyncSummary: String?
+    public let livePublishStatus: String
+    public let lastPublishedAt: Date?
+    public let errorMessage: String?
+    public let bagMLError: String?
+    public let livePublishError: String?
+
+    public init(
+        updatedAt: Date,
+        pid: Int32,
+        isAuthorized: Bool,
+        albumTitle: String,
+        totalSpecimens: Int,
+        liveSpecimens: Int,
+        excludedSpecimens: Int,
+        scannedMLCount: Int,
+        unscannedMLCount: Int,
+        isScanningBagML: Bool,
+        bagMLProgressCompleted: Int,
+        bagMLProgressTotal: Int,
+        handLabeledOriginCount: Int,
+        distinctBrandsTrained: Int,
+        modelClassifiedOriginCount: Int,
+        isSyncing: Bool,
+        lastSyncSummary: String?,
+        livePublishStatus: String,
+        lastPublishedAt: Date?,
+        errorMessage: String?,
+        bagMLError: String?,
+        livePublishError: String?
+    ) {
+        self.updatedAt = updatedAt
+        self.pid = pid
+        self.isAuthorized = isAuthorized
+        self.albumTitle = albumTitle
+        self.totalSpecimens = totalSpecimens
+        self.liveSpecimens = liveSpecimens
+        self.excludedSpecimens = excludedSpecimens
+        self.scannedMLCount = scannedMLCount
+        self.unscannedMLCount = unscannedMLCount
+        self.isScanningBagML = isScanningBagML
+        self.bagMLProgressCompleted = bagMLProgressCompleted
+        self.bagMLProgressTotal = bagMLProgressTotal
+        self.handLabeledOriginCount = handLabeledOriginCount
+        self.distinctBrandsTrained = distinctBrandsTrained
+        self.modelClassifiedOriginCount = modelClassifiedOriginCount
+        self.isSyncing = isSyncing
+        self.lastSyncSummary = lastSyncSummary
+        self.livePublishStatus = livePublishStatus
+        self.lastPublishedAt = lastPublishedAt
+        self.errorMessage = errorMessage
+        self.bagMLError = bagMLError
+        self.livePublishError = livePublishError
+    }
+}
 
 /// Non-actor observer bridge forwarding PhotoKit library notifications safely.
 private final class PhotoLibraryChangeBridge: NSObject, PHPhotoLibraryChangeObserver, Sendable {
@@ -94,6 +169,12 @@ public final class PhotoIngestionService {
 
     public static let defaultLiveEndpoint = "https://dry.michellzappa.com"
     private static let maxConcurrentExif = 4
+    private static let logger = Logger(subsystem: "com.centaurlabs.dry", category: "app")
+
+    public static func defaultStatusSnapshotURL() -> URL {
+        DryModelContainer.appSupportDirectory()
+            .appendingPathComponent("app-status.json")
+    }
 
     public let modelContext: ModelContext
     public let geoResolver: AmsterdamGeoResolver?
@@ -108,6 +189,7 @@ public final class PhotoIngestionService {
     private let defaults: UserDefaults
     private let livePublishDebounceDuration: Duration
     private let publishTokenProvider: () -> String?
+    private let statusSnapshotURL: URL?
 
     public var albumTitle: String {
         didSet { defaults.set(albumTitle, forKey: DefaultsKey.albumTitle) }
@@ -223,7 +305,8 @@ public final class PhotoIngestionService {
         enableBagML: Bool = true,
         defaults: UserDefaults = .standard,
         livePublishDebounceDuration: Duration = .milliseconds(1200),
-        publishTokenProvider: @escaping () -> String? = { KeychainStore.loadPublishToken() }
+        publishTokenProvider: @escaping () -> String? = { KeychainStore.loadPublishToken() },
+        statusSnapshotURL: URL? = nil
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
@@ -236,6 +319,8 @@ public final class PhotoIngestionService {
         self.defaults = defaults
         self.livePublishDebounceDuration = livePublishDebounceDuration
         self.publishTokenProvider = publishTokenProvider
+        self.statusSnapshotURL = statusSnapshotURL
+            ?? (defaults === UserDefaults.standard ? Self.defaultStatusSnapshotURL() : nil)
 
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
         self.maxTimeDelta = defaults.object(forKey: DefaultsKey.maxTimeDelta) as? Double ?? 90.0
@@ -292,6 +377,8 @@ public final class PhotoIngestionService {
             _ = bagMLService.loadCache()
             recomputeBagMLPredictions()
         }
+        Self.logger.info("Initialized Dry service (authorized=\(self.isAuthorized, privacy: .public), cachedML=\(self.bagMLCachedCount, privacy: .public))")
+        writeStatusSnapshot()
     }
 
     public var isAuthorized: Bool {
@@ -325,10 +412,17 @@ public final class PhotoIngestionService {
         authorizationStatus = status
         guard isAuthorized else {
             errorMessage = "Photo Library access is required to read the \(albumTitle) album."
+            Self.logger.error("Photos authorization denied (status=\(status.rawValue, privacy: .public))")
+            writeStatusSnapshot()
             return
         }
+        Self.logger.info("Photos authorization granted")
         refreshAvailableAlbums()
         await syncAlbum(retryPendingExif: true)
+        if enableBagML && !isScanningBagML {
+            scanAllForBagML(publishOnCompletion: true)
+        }
+        writeStatusSnapshot()
     }
 
     public func refreshAvailableAlbums() {
@@ -370,6 +464,8 @@ public final class PhotoIngestionService {
 
         guard let collection = fetchAlbum(named: albumTitle) else {
             errorMessage = "Album '\(albumTitle)' was not found in Apple Photos."
+            Self.logger.error("Photos album missing: \(self.albumTitle, privacy: .public)")
+            writeStatusSnapshot()
             return
         }
 
@@ -590,6 +686,8 @@ public final class PhotoIngestionService {
         persistAndBackup()
         lastSyncSummary = "Synced \(albumAssets.count) photos (\(unseenAssets.count) new, \(retryTargets.count) retried)."
         syncGeneration += 1
+        Self.logger.info("Album sync completed: \(self.lastSyncSummary ?? "", privacy: .public)")
+        writeStatusSnapshot()
         if !unseenAssets.isEmpty && enableBagML && !isScanningBagML {
             scanAllForBagML(publishOnCompletion: true)
         }
@@ -1411,6 +1509,7 @@ public final class PhotoIngestionService {
     private func runLivePublish(forceFullUpload: Bool) async {
         guard enableLivePublish else {
             livePublishStatus = .disabled
+            writeStatusSnapshot()
             return
         }
         if isLivePublishing {
@@ -1423,6 +1522,7 @@ public final class PhotoIngestionService {
 
         guard livePublishEnabled || forceFullUpload else {
             livePublishStatus = .disabled
+            writeStatusSnapshot()
             return
         }
         guard let token = publishTokenProvider(), !token.isEmpty else {
@@ -1430,12 +1530,15 @@ public final class PhotoIngestionService {
             if forceFullUpload {
                 livePublishError = LivePublishError.missingToken.localizedDescription
             }
+            writeStatusSnapshot()
             return
         }
 
         isLivePublishing = true
         livePublishError = nil
         livePublishStatus = .syncing(detail: "Checking changes...")
+        Self.logger.info("Starting live publish (forceFull=\(forceFullUpload, privacy: .public))")
+        writeStatusSnapshot()
 
         let allSpecimens = fetchAllSpecimens()
         let mlContext = enableBagML ? makeWebPlateMLContext(specimens: allSpecimens) : nil
@@ -1470,12 +1573,15 @@ public final class PhotoIngestionService {
                 syncedCount: result.publishedCount,
                 lastPublishedAt: lastLivePublishAt ?? result.publishedAt
             )
+            Self.logger.info("Live publish finished (count=\(result.publishedCount, privacy: .public), skipped=\(result.skippedNoChanges, privacy: .public))")
         } catch {
             livePublishError = error.localizedDescription
             livePublishStatus = .error(error.localizedDescription)
+            Self.logger.error("Live publish failed: \(error.localizedDescription, privacy: .public)")
         }
 
         isLivePublishing = false
+        writeStatusSnapshot()
         if needsFollowUpLivePublish {
             let followUpForce = pendingForceFullLivePublish
             needsFollowUpLivePublish = false
@@ -1591,6 +1697,8 @@ public final class PhotoIngestionService {
             records: cached,
             dismissedPairKeys: dismissedDuplicatePairKeys
         )
+        Self.logger.info("Recomputed Bag ML (trained=\(self.bagMLEvaluation.labeledCount, privacy: .public), brands=\(self.bagMLEvaluation.distinctBrands, privacy: .public), cached=\(self.bagMLCachedCount, privacy: .public))")
+        writeStatusSnapshot()
     }
 
     public func dismissDuplicatePair(_ pair: BagMLDuplicatePair) {
@@ -1851,10 +1959,12 @@ public final class PhotoIngestionService {
 
         bagMLProgressTotal = jobs.count
         if jobs.isEmpty {
-            recomputeBagMLPredictions()
             isScanningBagML = false
+            recomputeBagMLPredictions()
             return
         }
+        Self.logger.info("Starting Bag ML scan (jobs=\(jobs.count, privacy: .public))")
+        writeStatusSnapshot()
 
         let serviceRef = bagMLService
         let loader = imageLoader
@@ -1909,13 +2019,17 @@ public final class PhotoIngestionService {
                 idx = end
                 self.bagMLProgressCompleted = idx
                 if idx % 24 == 0 || idx >= jobs.count {
+                    Self.logger.info("Bag ML scan progress \(idx, privacy: .public)/\(jobs.count, privacy: .public)")
                     try? serviceRef.saveCache()
                     self.recomputeBagMLPredictions()
                 }
             }
 
             try? serviceRef.saveCache()
+            self.isScanningBagML = false
+            self.bagMLScanTask = nil
             self.recomputeBagMLPredictions()
+            Self.logger.info("Bag ML scan completed (extracted=\(extractedCount, privacy: .public), jobs=\(jobs.count, privacy: .public))")
             if !Task.isCancelled && publishOnCompletion && extractedCount > 0 {
                 self.scheduleLivePublish()
             }
@@ -1967,5 +2081,67 @@ public final class PhotoIngestionService {
             errorMessage = "Save or backup failed: \(error.localizedDescription)"
         }
         scheduleLivePublish()
+        writeStatusSnapshot()
+    }
+
+    private var livePublishStatusDescription: String {
+        switch livePublishStatus {
+        case .disabled: return "disabled"
+        case .missingToken: return "missing_token"
+        case .idle(let syncedCount, _): return "idle:\(syncedCount)"
+        case .syncing(let detail): return "syncing:\(detail)"
+        case .error(let msg): return "error:\(msg)"
+        }
+    }
+
+    public func writeStatusSnapshot() {
+        guard let statusSnapshotURL else { return }
+        let specimens = fetchAllSpecimens()
+        let liveCount = specimens.filter { $0.status != .archived }.count
+        let excludedCount = specimens.count - liveCount
+        let cachedKeys = Set(bagMLService.allCachedRecords().keys)
+        let unscannedCount = specimens.filter {
+            $0.status != .archived
+                && !($0.heroCapture?.missingFromPhotos ?? true)
+                && !cachedKeys.contains($0.id)
+        }.count
+        let modelOriginCount = specimens.filter {
+            effectiveTags(for: $0).bagOriginSource == .model
+        }.count
+
+        let snapshot = DryAppStatusSnapshot(
+            updatedAt: Date(),
+            pid: ProcessInfo.processInfo.processIdentifier,
+            isAuthorized: isAuthorized,
+            albumTitle: albumTitle,
+            totalSpecimens: specimens.count,
+            liveSpecimens: liveCount,
+            excludedSpecimens: excludedCount,
+            scannedMLCount: cachedKeys.count,
+            unscannedMLCount: unscannedCount,
+            isScanningBagML: isScanningBagML,
+            bagMLProgressCompleted: bagMLProgressCompleted,
+            bagMLProgressTotal: bagMLProgressTotal,
+            handLabeledOriginCount: bagMLEvaluation.labeledCount,
+            distinctBrandsTrained: bagMLEvaluation.distinctBrands,
+            modelClassifiedOriginCount: modelOriginCount,
+            isSyncing: isSyncing,
+            lastSyncSummary: lastSyncSummary,
+            livePublishStatus: livePublishStatusDescription,
+            lastPublishedAt: lastLivePublishAt,
+            errorMessage: errorMessage,
+            bagMLError: bagMLError,
+            livePublishError: livePublishError
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(snapshot) else { return }
+        try? FileManager.default.createDirectory(
+            at: statusSnapshotURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? data.write(to: statusSnapshotURL, options: .atomic)
     }
 }
