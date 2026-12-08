@@ -862,4 +862,50 @@ final class CentaurCorrectionTests: XCTestCase {
         XCTAssertEqual(snapshot.handLabeledOriginCount, 2)
         XCTAssertEqual(snapshot.distinctBrandsTrained, 2)
     }
+
+    func testRightClickSelectionSelectsUnselectedTileAndPreservesMultiSelection() {
+        let a = UUID()
+        let b = UUID()
+        let c = UUID()
+
+        let fromEmpty = CatalogSelectionBehavior.selectionAfterRightClick(
+            on: a,
+            currentSelection: [],
+            currentAnchor: nil
+        )
+        XCTAssertEqual(fromEmpty.selectedIDs, [a])
+        XCTAssertEqual(fromEmpty.anchorID, a)
+
+        let replaceSingle = CatalogSelectionBehavior.selectionAfterRightClick(
+            on: b,
+            currentSelection: [a],
+            currentAnchor: a
+        )
+        XCTAssertEqual(replaceSingle.selectedIDs, [b])
+        XCTAssertEqual(replaceSingle.anchorID, b)
+
+        let replaceMulti = CatalogSelectionBehavior.selectionAfterRightClick(
+            on: c,
+            currentSelection: [a, b],
+            currentAnchor: a
+        )
+        XCTAssertEqual(replaceMulti.selectedIDs, [c])
+        XCTAssertEqual(replaceMulti.anchorID, c)
+
+        let preserveMulti = CatalogSelectionBehavior.selectionAfterRightClick(
+            on: b,
+            currentSelection: [a, b],
+            currentAnchor: a
+        )
+        XCTAssertEqual(preserveMulti.selectedIDs, [a, b])
+        XCTAssertEqual(preserveMulti.anchorID, a)
+
+        let preserveWithNilAnchor = CatalogSelectionBehavior.selectionAfterRightClick(
+            on: b,
+            currentSelection: [a, b],
+            currentAnchor: nil
+        )
+        XCTAssertEqual(preserveWithNilAnchor.selectedIDs, [a, b])
+        XCTAssertEqual(preserveWithNilAnchor.anchorID, b)
+    }
 }

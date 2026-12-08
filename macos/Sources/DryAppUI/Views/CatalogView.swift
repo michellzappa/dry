@@ -57,6 +57,20 @@ private struct CatalogDetailSelection: Identifiable, Equatable {
     let id: UUID
 }
 
+/// Selection rules shared between interactive gestures and unit tests.
+public enum CatalogSelectionBehavior {
+    public static func selectionAfterRightClick(
+        on specimenID: UUID,
+        currentSelection: Set<UUID>,
+        currentAnchor: UUID?
+    ) -> (selectedIDs: Set<UUID>, anchorID: UUID) {
+        if currentSelection.contains(specimenID) {
+            return (currentSelection, currentAnchor ?? specimenID)
+        }
+        return ([specimenID], specimenID)
+    }
+}
+
 /// Single-screen Centaur workspace for scanning, filtering, batch correcting, and inspecting specimens.
 public struct CatalogView: View {
     private static let unassignedToken = "__unassigned__"
@@ -599,6 +613,11 @@ public struct CatalogView: View {
                             inspectedSpecimenID = specimen.id
                         }
                     )
+                    .background(
+                        RightClickObserver {
+                            handleTileRightClick(specimen)
+                        }
+                    )
                     .onTapGesture(count: 2) {
                         selectedIDs = [specimen.id]
                         anchorSelectionID = specimen.id
@@ -878,6 +897,17 @@ public struct CatalogView: View {
 
         selectedIDs = [specimen.id]
         anchorSelectionID = specimen.id
+    }
+
+    private func handleTileRightClick(_ specimen: Specimen) {
+        isGridFocused = true
+        let updated = CatalogSelectionBehavior.selectionAfterRightClick(
+            on: specimen.id,
+            currentSelection: selectedIDs,
+            currentAnchor: anchorSelectionID
+        )
+        selectedIDs = updated.selectedIDs
+        anchorSelectionID = updated.anchorID
     }
 
     private func handleGridKeyPress(_ press: KeyPress, filtered: [Specimen]) -> KeyPress.Result {
@@ -1186,5 +1216,98 @@ private struct CatalogTileView: View {
                     .fixedSize()
             }
         }
+    }
+}
+
+@MainActor
+private final class RightClickHitDispatcher {
+    static let shared = RightClickHitDispatcher()
+
+    private let anchors = NSHashTable<RightClickAnchorView>.weakObjects()
+    private var monitor: Any?
+
+    private init() {}
+
+    func register(_ view: RightClickAnchorView) {
+        if !anchors.contains(view) {
+            anchors.add(view)
+        }
+        installMonitorIfNeeded()
+    }
+
+    func unregister(_ view: RightClickAnchorView) {
+        anchors.remove(view)
+        if anchors.allObjects.isEmpty, let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+
+    private func installMonitorIfNeeded() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { event in
+            MainActor.assumeIsolated {
+                Self.shared.handle(event: event)
+            }
+            return event
+        }
+    }
+
+    private func handle(event: NSEvent) {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let isRightClick = event.type == .rightMouseDown
+        let isCtrlClick = event.type == .leftMouseDown
+            && flags.contains(.control)
+            && !flags.contains(.command)
+        guard isRightClick || isCtrlClick else { return }
+        guard let eventWindow = event.window, eventWindow.attachedSheet == nil else { return }
+
+        for anchor in anchors.allObjects {
+            guard anchor.window === eventWindow, !anchor.isHiddenOrHasHiddenAncestor else {
+                continue
+            }
+            let localPoint = anchor.convert(event.locationInWindow, from: nil)
+            if anchor.visibleRect.contains(localPoint) {
+                anchor.onRightClick?()
+                break
+            }
+        }
+    }
+}
+
+@MainActor
+private final class RightClickAnchorView: NSView {
+    var onRightClick: (() -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            RightClickHitDispatcher.shared.register(self)
+        } else {
+            RightClickHitDispatcher.shared.unregister(self)
+        }
+    }
+}
+
+private struct RightClickObserver: NSViewRepresentable {
+    let onRightClick: () -> Void
+
+    func makeNSView(context: Context) -> RightClickAnchorView {
+        let view = RightClickAnchorView()
+        view.onRightClick = onRightClick
+        return view
+    }
+
+    func updateNSView(_ nsView: RightClickAnchorView, context: Context) {
+        nsView.onRightClick = onRightClick
+    }
+
+    static func dismantleNSView(_ nsView: RightClickAnchorView, coordinator: ()) {
+        nsView.onRightClick = nil
+        RightClickHitDispatcher.shared.unregister(nsView)
     }
 }
