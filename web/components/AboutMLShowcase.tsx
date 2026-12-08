@@ -244,7 +244,7 @@ export function AboutMLShowcase({
                       className="inline-block h-6 w-6 shrink-0 rounded-full border border-[var(--line-hairline)]"
                       style={{
                         backgroundColor:
-                          exemplar.ml?.dominantColorHex || "#d6d4cc",
+                          exemplar.ml?.dominantColorHex || "var(--line-hairline)",
                       }}
                     />
                     <span className="font-medium text-[var(--ink-primary)]">
@@ -460,7 +460,7 @@ export function AboutMLShowcase({
                       const cy = (1 - (s.ml?.embeddingY ?? 0.5)) * 340 + 30;
                       const isHuman = s.ml?.bagOriginSource === "human";
                       const isSelected = activePoint?.id === s.id;
-                      const fill = s.ml?.dominantColorHex || "#63625c";
+                      const fill = s.ml?.dominantColorHex || "var(--ink-muted)";
                       return (
                         <circle
                           key={s.id}
@@ -468,7 +468,7 @@ export function AboutMLShowcase({
                           cy={cy}
                           r={isSelected ? 8 : isHuman ? 6 : 4.5}
                           fill={fill}
-                          stroke={isSelected ? "#d97706" : isHuman ? "#181816" : "#ffffff"}
+                          stroke={isSelected ? "#f59e0b" : isHuman ? "var(--ink-primary)" : "var(--bg-surface)"}
                           strokeWidth={isSelected ? 2.4 : isHuman ? 1.5 : 0.9}
                           className="cursor-pointer transition-all"
                           onMouseEnter={() => setSelectedId(s.id)}
@@ -558,7 +558,7 @@ export function AboutMLShowcase({
                       className="h-1.5 w-full"
                       style={{
                         backgroundColor:
-                          s.ml?.dominantColorHex || "#eceae2",
+                          s.ml?.dominantColorHex || "var(--line-hairline)",
                       }}
                     />
                   </a>

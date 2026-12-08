@@ -56,6 +56,12 @@ async function runSingleCheckPass() {
           "/: missing Plausible data-domain tag"
         );
         assert(html.includes('src="/api/script.js"'), "/: missing first-party Plausible script tag");
+        assert(
+          /<meta[^>]+name="color-scheme"[^>]+content="light dark"|<meta[^>]+content="light dark"[^>]+name="color-scheme"/i.test(
+            html
+          ),
+          "/: missing color-scheme light dark meta tag"
+        );
       }
     } catch (err) {
       failures.push(err instanceof Error ? err.message : String(err));

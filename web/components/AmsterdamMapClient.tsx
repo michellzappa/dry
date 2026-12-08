@@ -178,6 +178,7 @@ export function AmsterdamMapClient({
   const markerLayerRef = useRef<LeafletNS.LayerGroup | null>(null);
   const hasInitialAutoFitRef = useRef(false);
   const pendingPlateKeyRef = useRef<string | null>(null);
+  const manualBasemapOverrideRef = useRef(false);
 
   const districtSpecimens = useMemo(() => {
     if (!selectedDistrict) return specimens;
@@ -247,10 +248,19 @@ export function AmsterdamMapClient({
     let cancelled = false;
     let mapInstance: LeafletNS.Map | null = null;
 
-    const prefersDark =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches;
-    setBasemapMode(prefersDark ? "dark" : "light");
+    const mediaQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    if (mediaQuery) {
+      setBasemapMode(mediaQuery.matches ? "dark" : "light");
+    }
+    const onColorSchemeChange = (event: MediaQueryListEvent) => {
+      if (!manualBasemapOverrideRef.current) {
+        setBasemapMode(event.matches ? "dark" : "light");
+      }
+    };
+    mediaQuery?.addEventListener("change", onColorSchemeChange);
 
     if (typeof window !== "undefined") {
       const plateParam =
@@ -282,6 +292,7 @@ export function AmsterdamMapClient({
 
     return () => {
       cancelled = true;
+      mediaQuery?.removeEventListener("change", onColorSchemeChange);
       setMapReady(false);
       hasInitialAutoFitRef.current = false;
       tileLayerRef.current = null;
@@ -395,11 +406,12 @@ export function AmsterdamMapClient({
         const isSelected = selectedBuurtCode === code;
 
         if (isSelected) {
+          const activeColor = basemapMode === "dark" ? "#60a5fa" : "#1c4e80";
           return {
-            color: "#1c4e80",
+            color: activeColor,
             weight: 2,
             opacity: 0.95,
-            fillColor: "#1c4e80",
+            fillColor: activeColor,
             fillOpacity: 0.22,
           };
         }
@@ -409,13 +421,13 @@ export function AmsterdamMapClient({
             color: basemapMode === "dark" ? "#7ea8d8" : "#2f6ea6",
             weight: 1,
             opacity: 0.72,
-            fillColor: "#2f6ea6",
+            fillColor: basemapMode === "dark" ? "#60a5fa" : "#2f6ea6",
             fillOpacity: 0.14,
           };
         }
 
         return {
-          color: basemapMode === "dark" ? "#9ca3af" : "#78716c",
+          color: basemapMode === "dark" ? "#64748b" : "#78716c",
           weight: 0.65,
           opacity: 0.35,
           fillOpacity: 0,
@@ -472,12 +484,16 @@ export function AmsterdamMapClient({
 
     for (const item of mappedInView) {
       const isSelected = selectedKey === item.key;
-      const stroke = basemapMode === "dark" ? "#111315" : "#ffffff";
+      const stroke = basemapMode === "dark" ? "#0f172a" : "#ffffff";
       const fillColor = isSelected
-        ? "#d97706"
+        ? basemapMode === "dark"
+          ? "#f59e0b"
+          : "#d97706"
         : pinColorMode === "bag" && item.bagColorHex
           ? item.bagColorHex
-          : "#1c4e80";
+          : basemapMode === "dark"
+            ? "#60a5fa"
+            : "#1c4e80";
 
       const marker = L.circleMarker(
         [item.lat as number, item.lon as number],
@@ -566,7 +582,7 @@ export function AmsterdamMapClient({
                 onClick={() => handleSelectDistrict(null)}
                 className={`rounded-full border px-2.5 py-1 transition-colors ${
                   selectedDistrict === null
-                    ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-white"
+                    ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
                     : "border-[var(--line-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
                 }`}
               >
@@ -583,7 +599,7 @@ export function AmsterdamMapClient({
                     }
                     className={`rounded-full border px-2.5 py-1 transition-colors ${
                       active
-                        ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-white"
+                        ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
                         : "border-[var(--line-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
                     }`}
                   >
@@ -636,9 +652,10 @@ export function AmsterdamMapClient({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setBasemapMode((prev) => (prev === "light" ? "dark" : "light"))
-                }
+                onClick={() => {
+                  manualBasemapOverrideRef.current = true;
+                  setBasemapMode((prev) => (prev === "light" ? "dark" : "light"));
+                }}
                 className="rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-2 py-1 hover:border-[var(--ink-primary)]"
               >
                 {basemapMode === "light" ? "Dark map" : "Light map"}
