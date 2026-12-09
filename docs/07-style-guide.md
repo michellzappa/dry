@@ -79,6 +79,6 @@ Use the shared class or component. Never restyle a control inline with Tailwind 
 - Control labels are one or two words in sentence case. Mono caps come from CSS, never from typing in capitals.
 - Empty states and errors are one short sentence.
 
-## Open study
+## Decision record
 
-`/style` (noindex, not linked) renders the real archive with switchable color, mode, type, filter controls, plate frame, corners and grid density. The page shows a query string for the chosen combination. When mz picks one, move the winners into `globals.css` and this file, self-host the chosen fonts with `@fontsource`, and delete the study page. The study loads Google Fonts; the public pages never do.
+On 2026-12-09 mz compared four palettes, four type pairings, four filter styles, three plate frames, three corner radii and three grid densities on a live study page. mz chose the current defaults: Gallery neutral, system sans with system mono, index fields, thin-line plate frames, 2px corners, four plates across. The study page was then deleted. Do not reintroduce the rejected options (Newsprint red, Canal green, Safety orange, web fonts, sentence or chip filters) without a new ask from mz.
