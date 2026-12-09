@@ -12,7 +12,7 @@ Operational guide for every coding agent in this repository. `CLAUDE.md` imports
 
 Dry is a personal macOS curator app and live open-source web archive (`https://dry.michellzappa.com`) for electric bikes in Amsterdam wearing plastic bags over their saddles.
 
-Current status: Phase 1 Curator, Phase 2 Exporters, Phase 3 Web Archive, and Live R2 Auto-Sync are built. See [docs/06-roadmap.md](docs/06-roadmap.md) and [docs/MILESTONES.md](docs/MILESTONES.md).
+Current status: Phases 0 to 3, live R2 publishing and the on-device tagging model are built. The active milestone streamlines `Dry.app`. See [docs/MILESTONES.md](docs/MILESTONES.md) and [docs/06-roadmap.md](docs/06-roadmap.md).
 
 ## Running checks
 
@@ -25,7 +25,7 @@ Current status: Phase 1 Curator, Phase 2 Exporters, Phase 3 Web Archive, and Liv
 
 ## Where things live
 
-- [docs/](docs/00-overview.md) holds the product and technical specification, plus [docs/MILESTONES.md](docs/MILESTONES.md).
+- [docs/](docs/00-overview.md) holds the product and technical specification, plus [docs/MILESTONES.md](docs/MILESTONES.md). Start with [docs/03-architecture.md](docs/03-architecture.md) for the file map. [docs/learnings.md](docs/learnings.md) is blog source material, not a spec.
 - [adr/](adr/template.md) holds one numbered file per architecture decision. Never rewrite an accepted ADR. Copy [adr/template.md](adr/template.md) to the next number and supersede it.
 - [spec/taxonomy.json](spec/taxonomy.json) and [spec/bundle.schema.json](spec/bundle.schema.json) are the single source of truth shared by `macos/` and `web/`.
 - `macos/` holds the SwiftUI app generated from `macos/project.yml`.
@@ -39,9 +39,20 @@ Current status: Phase 1 Curator, Phase 2 Exporters, Phase 3 Web Archive, and Liv
 - Dry never modifies, writes to, or deletes assets in Apple Photos.
 - `macos/` and `web/` communicate only through [spec/taxonomy.json](spec/taxonomy.json) and exported bundles that pass [spec/bundle.schema.json](spec/bundle.schema.json).
 - Never commit exported image binaries, private library backups, or publish tokens to git. Curated metadata (`data/specimens.json`) and plates live in Cloudflare R2 (`dry-media`), uploaded by `Dry.app` using the Keychain and Worker `DRY_PUBLISH_TOKEN` secret boundary (fail-closed on the Worker if unset).
-- AI suggestions stay separated from human-verified labels until confirmed. Strip EXIF and GPS metadata from downscaled JPEG previews before upload.
+- Tag guesses run on the Mac only ([adr/0006](adr/0006-on-device-vision-model.md)). A human label always wins over a model guess. The model trains only on hand-verified labels, never on its own or auto-accepted guesses. Every published plate is EXIF-stripped.
 - Public web copy passes through `~/.claude/skills/humanizer`, uses no em dashes, and computes all counts dynamically from `/api/specimens.json`.
 - `macos/project.yml` is the source of truth for XcodeGen. Never edit `.xcodeproj` by hand.
 - Run heavy `xcodebuild` commands on `mz-mini` through `remote-build`. Do not run heavy Xcode builds on the laptop.
 - `web/` uses `pnpm`, Next.js App Router (`output: "export"`), React 19, TypeScript, Tailwind CSS, and Zod. Runtime scripts use Node built-ins; build-time share cards use `satori`, `@resvg/resvg-js`, `jpeg-js`, and `@fontsource/inter`.
 - `macos/` uses zero third-party Swift dependencies.
+
+## Traps
+
+- **Tests and live app data.** `Dry.app` keeps its store, backup, `bag-ml-cache.plist`, `live-sync-state.json` and `app-status.json` in `~/Library/Application Support/Dry/`. Tests must inject their own paths and `UserDefaults`. `PhotoIngestionService` detects XCTest and skips the default status path. Never let a test write next to the real library.
+- **Toy fixtures hide lag.** The real album has 600+ Specimens. Do not do per-tile SwiftData fetches, main-actor image decodes, or synchronous backup encodes in view bodies. Check performance claims against the real library size, not a two-record fixture.
+- **Subtract, do not add.** mz wants one screen. Do not add a new mode, sheet, review queue or approval step to fix an edge case. Fix it inside the Catalog or the Inspector, or remove the path that causes it.
+- **Publish by default.** Every non-excluded Specimen is live. Do not add a manual approval gate before publishing.
+- **Public IDs.** The site never shows `dry-0001` slugs or numbering. Public routes use the opaque 8-character ID; old slug URLs redirect with `301`.
+- **Faceted counts.** Filter option counts on Mac and web apply every other active filter. Keep both surfaces on the same rule when filters change.
+- **Effective tags are shared.** The Mac grid, the web filters and `specimens.json` all read `WebPlateBuilder.resolveEffectiveTags`. Change the publish thresholds there, nowhere else.
+- **Swift 6.0 CI type-checker.** The macOS CI job (`macos-15`, `swift test`) uses an older toolchain than the laptop. Long chained expressions can time out its type-checker. Split them into named intermediate values.

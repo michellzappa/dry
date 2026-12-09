@@ -2,13 +2,14 @@
 
 ## Web Archive Bundle (`web` target)
 
-`WebBundleExporter` writes a self-contained Bundle folder matching [spec/bundle.schema.json](../spec/bundle.schema.json). `macos/` and `web/` share no code and communicate only through this Bundle.
+`LivePublishService` (live, to R2) and `WebBundleExporter` (offline folder) both build the Bundle through `WebPlateBuilder`, so both match [spec/bundle.schema.json](../spec/bundle.schema.json). `macos/` and `web/` share no code and communicate only through this Bundle.
 
 ### Inclusion and slug stability
 
 - Publish every non-excluded Specimen (`status != .archived`, covering both `Auto` and `Refined` states) by default.
 - Allocate an immutable internal `slug` (`dry-0001`, `dry-0002`, ...) on first publish as the stable R2 media storage key and backup key. The public website does not show catalog numbering; it identifies plates by neighborhood and capture date and routes public pages by opaque 8-character specimen IDs with `301` redirects from legacy slugs.
-- Include optional `mlSummary` at the manifest root and optional `ml` metadata per Specimen (`bagOriginSource`, `bagColorSource`, `bikeBrandSource`, `dominantColorHex`, 2D PCA coordinates, and OCR tokens) to power `/about` without separate endpoints.
+- Publish effective tags. The per-Specimen `ml` object records the source (`human` or `model`) of `bagOrigin`, `bagColor` and `bikeBrand`, and the confidence of a model `bagOrigin`.
+- Include optional `mlSummary` at the manifest root and optional `ml` metadata per Specimen (`bagOriginSource`, `bagOriginConfidence`, `bagColorSource`, `bikeBrandSource`, `dominantColorHex`, 2D PCA coordinates, and OCR tokens) to power `/about` without separate endpoints.
 
 ### Media variants
 
@@ -48,19 +49,21 @@ The public site runs on `https://dry.michellzappa.com`:
 - **Framework**: Next.js App Router with `output: "export"`, React 19, TypeScript, Tailwind CSS, Zod, and `pnpm`.
 - **Hosting**: Cloudflare Worker (`dry-archive`) with static shell assets (`assets.directory` pointing to `web/out`), custom domain route `dry.michellzappa.com`, and `workers_dev: false`.
 - **Live R2 sync**: Cloudflare R2 bucket (`dry-media`, bound as `MEDIA`) holds live `data/specimens.json` and `images/<slug>/{master,1600,800}.jpg`. `Dry.app` (`LivePublishService`) debounces changes (1.2s), uploads changed plates concurrently in batches of 4 with checkpoints every 20 plates, skips isolated missing assets cleanly in multi-plate batches, and writes `specimens.json` to authenticated `/api/publish/*` routes using the Keychain/Worker `DRY_PUBLISH_TOKEN` secret (fail-closed if unset).
+- **Analytics**: cookieless Plausible through first-party Worker routes `/api/script.js` and `/api/event` (see [analytics.md](analytics.md)).
+- **Appearance**: light and dark themes follow `prefers-color-scheme`, including the Leaflet map.
 - **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[id]` (with `301` redirects from legacy `/specimen/dry-0001` links), Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2. Offline export (`pnpm import:bundle`, `pnpm media:sync`) remains supported.
 
 ### Routes
 
 | Route | Purpose |
 |---|---|
-| `/` | Typological grid reading live `/api/specimens.json` with filter controls (neighborhood, bike brand, bag origin, color, integrity, camera profile) and sort |
+| `/` | Typological grid reading live `/api/specimens.json`, with faceted filter counts (bag origin, color, bike brand, neighborhood, time of day, bike state, facing, integrity, camera profile) and sort |
 | `/map` | Interactive central Amsterdam street-and-canal map with live sighting markers, district filters, and optional neighborhood outlines |
-| `/specimen/[id]` | Worker-rendered plate view with high-res image, full taxonomy metadata table, camera specs, and previous/next navigation |
+| `/specimen/[id]` | Plate view with high-res image, taxonomy table with tag provenance, camera specs, and previous/next navigation. The Worker renders it from live R2 data; the static build only prerenders the fallback Bundle |
 | `/about` | Project colophon, methodology note, and live aggregate counts computed from `/api/specimens.json` |
 
 ### Static build and live checks
 
-- Shell routes (`/`, `/map`, `/about`) render full HTML inside `<main>` without requiring client JavaScript for initial layout and methodology text, while `postbuild.mjs` verifies `<main>` and zero em/en dashes and exports `_shell-assets.json` + `_taxonomy.json` for Worker SSR.
+- Shell routes (`/`, `/map`, `/about`) render full HTML inside `<main>` without requiring client JavaScript for initial layout and methodology text, while `postbuild.mjs` verifies `<main>` and zero em/en dashes, renders share cards through `og-cards.mjs` (satori and resvg), and exports `_shell-assets.json` + `_taxonomy.json` for Worker SSR.
 - `pnpm exec wrangler deploy` deploys the Worker and custom domain route; `pnpm check:live` verifies live HTTP responses, headers, twins, and unauthenticated `401` on `/api/publish/*`.
 - Run all human-facing prose in `web/` through `~/.claude/skills/humanizer` and ensure zero em dashes appear in rendered text.
