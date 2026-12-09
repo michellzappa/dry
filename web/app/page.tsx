@@ -40,7 +40,7 @@ export default function ArchivePage() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-2 border-b border-[var(--line-hairline)] pb-5">
+      <section className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           {siteCopy.home.heading}
         </h1>
