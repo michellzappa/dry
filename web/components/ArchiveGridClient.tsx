@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { IndexSelect } from "@/components/ui/IndexSelect";
 import {
+  type FacetAxis,
+  buildFacetPath,
+  facetSlug,
+  facetValuesFromQuery,
+  parseFacetPath,
+} from "@/lib/facet-path";
+import {
   BIKE_STATE_FALLBACK_OPTIONS,
   SADDLE_FACING_FALLBACK_OPTIONS,
   TIME_OF_DAY_OPTIONS,
@@ -27,17 +34,7 @@ const SORT_OPTIONS: { value: SortMode; label: string }[] = [
   { value: "neighborhood", label: "Neighborhood" },
 ];
 
-type FilterAxis =
-  | "neighborhood"
-  | "origin"
-  | "type"
-  | "color"
-  | "brand"
-  | "integrity"
-  | "state"
-  | "facing"
-  | "time"
-  | "camera";
+type FilterAxis = FacetAxis;
 
 interface FacetOption {
   value: string;
@@ -48,6 +45,32 @@ interface FacetOption {
 interface FacetGroup {
   total: number;
   options: FacetOption[];
+}
+
+/** The value a specimen has on one filter axis, as the filters compare it. */
+function facetValueFor(s: BundleSpecimen, axis: FacetAxis): string | null {
+  switch (axis) {
+    case "neighborhood":
+      return formatNeighborhood(s);
+    case "origin":
+      return s.taxonomy.bagOrigin?.trim() || null;
+    case "type":
+      return s.taxonomy.bagType?.trim() || null;
+    case "color":
+      return s.taxonomy.bagColor?.trim() || null;
+    case "brand":
+      return s.taxonomy.bikeBrand?.trim() || null;
+    case "integrity":
+      return s.taxonomy.integrity?.trim() || null;
+    case "state":
+      return s.taxonomy.bikeState?.trim() || null;
+    case "facing":
+      return s.taxonomy.saddleFacing?.trim() || null;
+    case "time":
+      return timeOfDayFor(s.capturedAt);
+    case "camera":
+      return s.camera.profile?.trim() || null;
+  }
 }
 
 function ProgressivePlateImage({
@@ -122,53 +145,59 @@ export function ArchiveGridClient({
   const [filtersHydrated, setFiltersHydrated] = useState(false);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const n = params.get("neighborhood") || "";
-    const o = params.get("origin") || "";
-    const t = params.get("type") || "";
-    const c = params.get("color") || "";
-    const b = params.get("brand") || "";
-    const i = params.get("integrity") || "";
-    const st = params.get("state") || "";
-    const fac = params.get("facing") || "";
-    const tm = params.get("time") || "";
-    const cam = params.get("camera") || "";
-    const s = params.get("sort") || "";
+  const setters: Record<FacetAxis, (value: string) => void> = {
+    neighborhood: setNeighborhoodFilter,
+    origin: setBagOriginFilter,
+    type: setBagTypeFilter,
+    color: setBagColorFilter,
+    brand: setBikeBrandFilter,
+    integrity: setIntegrityFilter,
+    state: setBikeStateFilter,
+    facing: setSaddleFacingFilter,
+    time: setTimeFilter,
+    camera: setCameraFilter,
+  };
 
-    if (n) setNeighborhoodFilter(n);
-    if (o) setBagOriginFilter(o);
-    if (t) setBagTypeFilter(t);
-    if (c) setBagColorFilter(c);
-    if (b) setBikeBrandFilter(b);
-    if (i) setIntegrityFilter(i);
-    if (st) setBikeStateFilter(st);
-    if (fac) setSaddleFacingFilter(fac);
-    if (tm) setTimeFilter(tm);
-    if (cam) setCameraFilter(cam);
+  // Read filters from the clean path (/origin/albert-heijn) once the archive
+  // has loaded, so a slug can be matched back to its value.
+  useEffect(() => {
+    if (filtersHydrated) return;
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get("sort") || "";
     if (s === "newest" || s === "oldest" || s === "neighborhood") {
       setSortMode(s);
     }
+    const slugs = parseFacetPath(window.location.pathname) || {};
+    const legacy = facetValuesFromQuery(params) || {};
+    const wanted = { ...legacy, ...slugs };
+    const axes = Object.keys(wanted) as FacetAxis[];
+    if (axes.length > 0 && specimens.length === 0) return;
+    for (const axis of axes) {
+      const slug = facetSlug(wanted[axis] || "");
+      const match = specimens
+        .map((sp) => facetValueFor(sp, axis))
+        .find((v): v is string => Boolean(v) && facetSlug(v as string) === slug);
+      if (match) setters[axis](match);
+    }
     setFiltersHydrated(true);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersHydrated, specimens]);
 
   useEffect(() => {
     if (!filtersHydrated) return;
-    const params = new URLSearchParams();
-    if (neighborhoodFilter) params.set("neighborhood", neighborhoodFilter);
-    if (bagOriginFilter) params.set("origin", bagOriginFilter);
-    if (bagTypeFilter) params.set("type", bagTypeFilter);
-    if (bagColorFilter) params.set("color", bagColorFilter);
-    if (bikeBrandFilter) params.set("brand", bikeBrandFilter);
-    if (integrityFilter) params.set("integrity", integrityFilter);
-    if (bikeStateFilter) params.set("state", bikeStateFilter);
-    if (saddleFacingFilter) params.set("facing", saddleFacingFilter);
-    if (timeFilter) params.set("time", timeFilter);
-    if (cameraFilter) params.set("camera", cameraFilter);
-    if (sortMode !== "newest") params.set("sort", sortMode);
-
-    const qs = params.toString();
-    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    const path = buildFacetPath({
+      neighborhood: neighborhoodFilter,
+      origin: bagOriginFilter,
+      type: bagTypeFilter,
+      color: bagColorFilter,
+      brand: bikeBrandFilter,
+      integrity: integrityFilter,
+      state: bikeStateFilter,
+      facing: saddleFacingFilter,
+      time: timeFilter,
+      camera: cameraFilter,
+    });
+    const nextUrl = sortMode !== "newest" ? `${path}?sort=${sortMode}` : path;
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     if (nextUrl !== currentUrl) {
       window.history.replaceState(null, "", nextUrl);

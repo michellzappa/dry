@@ -16,6 +16,7 @@ import {
   sortSpecimensNewest,
   timeOfDayFor,
 } from "@/lib/archive";
+import { buildFacetPath } from "@/lib/facet-path";
 import siteCopy from "@/lib/site-copy.json";
 
 export function generateStaticParams() {
@@ -203,7 +204,7 @@ export default async function SpecimenPage({
             label: "Time of day",
             content: (
               <Link
-                href={`/?time=${encodeURIComponent(timeOfDayBucket)}`}
+                href={buildFacetPath({ time: timeOfDayBucket })}
                 className={filterLinkClass}
               >
                 {timeOfDayLabel}
@@ -229,7 +230,7 @@ export default async function SpecimenPage({
       label: "Bike brand",
       content: specimen.taxonomy.bikeBrand ? (
         <Link
-          href={`/?brand=${encodeURIComponent(specimen.taxonomy.bikeBrand)}`}
+          href={buildFacetPath({ brand: specimen.taxonomy.bikeBrand })}
           className={filterLinkClass}
         >
           {brand}
@@ -242,7 +243,7 @@ export default async function SpecimenPage({
       label: "Bag origin",
       content: specimen.taxonomy.bagOrigin ? (
         <Link
-          href={`/?origin=${encodeURIComponent(specimen.taxonomy.bagOrigin)}`}
+          href={buildFacetPath({ origin: specimen.taxonomy.bagOrigin })}
           className={filterLinkClass}
         >
           {origin}
@@ -265,7 +266,7 @@ export default async function SpecimenPage({
           )}
           {specimen.taxonomy.bagColor ? (
             <Link
-              href={`/?color=${encodeURIComponent(specimen.taxonomy.bagColor)}`}
+              href={buildFacetPath({ color: specimen.taxonomy.bagColor })}
               className={filterLinkClass}
             >
               {bagColor}
@@ -283,7 +284,7 @@ export default async function SpecimenPage({
             label: "Bike state",
             content: (
               <Link
-                href={`/?state=${encodeURIComponent(specimen.taxonomy.bikeState)}`}
+                href={buildFacetPath({ state: specimen.taxonomy.bikeState })}
                 className={filterLinkClass}
               >
                 {bikeState}
@@ -298,7 +299,7 @@ export default async function SpecimenPage({
             label: "Facing",
             content: (
               <Link
-                href={`/?facing=${encodeURIComponent(specimen.taxonomy.saddleFacing)}`}
+                href={buildFacetPath({ facing: specimen.taxonomy.saddleFacing })}
                 className={filterLinkClass}
               >
                 {saddleFacing}

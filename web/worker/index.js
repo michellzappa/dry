@@ -1,4 +1,5 @@
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
+import { buildFacetPath, facetValuesFromQuery, parseFacetPath } from "../lib/facet-path.ts";
 
 const PLAUSIBLE_DOMAIN = siteCopy.plausibleDomain;
 const PLAUSIBLE_SCRIPT_URL = "https://plausible.io/js/script.js";
@@ -1124,15 +1125,15 @@ function renderSpecimenHtml({
     : escapeHtml(neighborhoodText);
 
   const brandHtml = specimen.taxonomy?.bikeBrand
-    ? `<a href="/?brand=${escapeHtml(encodeURIComponent(specimen.taxonomy.bikeBrand))}" class="${filterLinkClass}">${escapeHtml(brandLabel)}</a>`
+    ? `<a href="${escapeHtml(buildFacetPath({ brand: specimen.taxonomy.bikeBrand }))}" class="${filterLinkClass}">${escapeHtml(brandLabel)}</a>`
     : escapeHtml(brandLabel);
 
   const originHtml = specimen.taxonomy?.bagOrigin
-    ? `<a href="/?origin=${escapeHtml(encodeURIComponent(specimen.taxonomy.bagOrigin))}" class="${filterLinkClass}">${escapeHtml(originLabel)}</a>`
+    ? `<a href="${escapeHtml(buildFacetPath({ origin: specimen.taxonomy.bagOrigin }))}" class="${filterLinkClass}">${escapeHtml(originLabel)}</a>`
     : escapeHtml(originLabel);
 
   const colorTextHtml = specimen.taxonomy?.bagColor
-    ? `<a href="/?color=${escapeHtml(encodeURIComponent(specimen.taxonomy.bagColor))}" class="${filterLinkClass}">${escapeHtml(bagColorLabel)}</a>`
+    ? `<a href="${escapeHtml(buildFacetPath({ color: specimen.taxonomy.bagColor }))}" class="${filterLinkClass}">${escapeHtml(bagColorLabel)}</a>`
     : `<span>${escapeHtml(bagColorLabel)}</span>`;
   const colorSwatchHtml = validColorHex
     ? `<span aria-hidden="true" class="inline-block h-2 w-2 rounded-full border border-[var(--line-hairline)]" style="background-color:${escapeHtml(validColorHex)}"></span>`
@@ -1141,16 +1142,16 @@ function renderSpecimenHtml({
 
   const bikeStateHtml =
     specimen.taxonomy?.bikeState && bikeStateLabel
-      ? `<a href="/?state=${escapeHtml(encodeURIComponent(specimen.taxonomy.bikeState))}" class="${filterLinkClass}">${escapeHtml(bikeStateLabel)}</a>`
+      ? `<a href="${escapeHtml(buildFacetPath({ state: specimen.taxonomy.bikeState }))}" class="${filterLinkClass}">${escapeHtml(bikeStateLabel)}</a>`
       : null;
 
   const saddleFacingHtml =
     specimen.taxonomy?.saddleFacing && saddleFacingLabel
-      ? `<a href="/?facing=${escapeHtml(encodeURIComponent(specimen.taxonomy.saddleFacing))}" class="${filterLinkClass}">${escapeHtml(saddleFacingLabel)}</a>`
+      ? `<a href="${escapeHtml(buildFacetPath({ facing: specimen.taxonomy.saddleFacing }))}" class="${filterLinkClass}">${escapeHtml(saddleFacingLabel)}</a>`
       : null;
 
   const timeHtml = timeBucket
-    ? `<a href="/?time=${escapeHtml(encodeURIComponent(timeBucket))}" class="${filterLinkClass}">${escapeHtml(TIME_OF_DAY_LABELS[timeBucket])}</a>`
+    ? `<a href="${escapeHtml(buildFacetPath({ time: timeBucket }))}" class="${filterLinkClass}">${escapeHtml(TIME_OF_DAY_LABELS[timeBucket])}</a>`
     : null;
 
   const rows = [
@@ -1792,6 +1793,22 @@ export default {
         200,
         { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
       );
+    }
+
+    // Clean filter URLs: /origin/albert-heijn serves the archive shell; the
+    // grid reads its filters from the path. Old /?origin=… links redirect.
+    if (isReadMethod && cleaned === "/") {
+      const legacy = facetValuesFromQuery(url.searchParams);
+      if (legacy) {
+        const sort = url.searchParams.get("sort");
+        const target = buildFacetPath(legacy) + (sort ? `?sort=${encodeURIComponent(sort)}` : "");
+        return redirectPermanent(`${url.origin}${target}`);
+      }
+    }
+    if (isReadMethod && parseFacetPath(cleaned)) {
+      const shellUrl = new URL("/", url.origin);
+      const shellRes = await env.ASSETS.fetch(new Request(shellUrl.toString(), { method: request.method }));
+      return withSecurityHeaders(shellRes, { includeVaryAccept: false });
     }
 
     // Static assets shell fallback.
