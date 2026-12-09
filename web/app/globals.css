@@ -130,6 +130,13 @@ h3 {
     color: var(--ink-muted);
   }
 
+  /* Index fields share one row when they fit and wrap evenly when they do not. */
+  .index-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+    gap: 1rem 1.5rem;
+  }
+
   /* Index field: a catalog index entry, label over a value on a hairline rule. */
   .index-field {
     display: flex;

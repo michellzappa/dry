@@ -59,7 +59,7 @@ Use the shared class or component. Never restyle a control inline with Tailwind 
 - The empty option reads `All (count)`. The label names the axis, so options never repeat it ("All", not "All neighborhoods").
 - Idle value is muted. A field with a filter set is ink with an accent rule, so active filters show at a glance.
 - Keep the native element. It gives keyboard, screen reader and mobile picker behavior for free.
-- Fields sit in a grid (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`) between two hairlines, with the result count and Clear filters on one line below.
+- Fields sit in `.index-grid`, one row on desktop (each field at least 7rem wide, wrapping evenly on narrow screens), between two hairlines, with the result count and Clear filters on one line below.
 
 ### States
 
