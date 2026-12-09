@@ -96,3 +96,17 @@ struct RightClickObserver: NSViewRepresentable {
         RightClickHitDispatcher.shared.unregister(nsView)
     }
 }
+
+/// The grid tile under the pointer. A plain reference, not observed, so hover moves never redraw the grid.
+@MainActor
+final class HoveredTileTracker {
+    private(set) var id: UUID?
+
+    func update(_ tileID: UUID, inside: Bool) {
+        if inside {
+            id = tileID
+        } else if id == tileID {
+            id = nil
+        }
+    }
+}

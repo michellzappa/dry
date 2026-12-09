@@ -190,6 +190,7 @@ public struct CatalogView: View {
     @State var showFiltersPopover: Bool = false
     @State var isConfirmingVisibleML: Bool = false
     @State var snapshotCache = CatalogSnapshotCache()
+    @State var hoveredTile = HoveredTileTracker()
 
     @FocusState var isSearchFocused: Bool
     @FocusState var isGridFocused: Bool

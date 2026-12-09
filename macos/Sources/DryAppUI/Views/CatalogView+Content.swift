@@ -108,11 +108,9 @@ extension CatalogView {
                             }
                         )
                         .equatable()
-                        .background(
-                            RightClickObserver {
-                                handleTileRightClick(specimen)
-                            }
-                        )
+                        .onHover { inside in
+                            hoveredTile.update(specimen.id, inside: inside)
+                        }
                         .onTapGesture(count: 2) {
                             selectedIDs = [specimen.id]
                             anchorSelectionID = specimen.id
@@ -132,6 +130,15 @@ extension CatalogView {
             }
             .padding(16)
         }
+        .background(
+            // One observer for the whole grid. It selects the tile under the pointer,
+            // which SwiftUI hover tracks exactly; per-tile frame checks picked a neighbour.
+            RightClickObserver {
+                if let id = hoveredTile.id, let specimen = filtered.first(where: { $0.id == id }) {
+                    handleTileRightClick(specimen)
+                }
+            }
+        )
         .focusable()
         .focused($isGridFocused)
         .focusEffectDisabled()
