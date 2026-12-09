@@ -39,9 +39,6 @@ export default function MapPage() {
   return (
     <div className="space-y-6">
       <section className="space-y-2">
-        <p className="eyebrow">
-          {siteCopy.home.eyebrow}
-        </p>
         <h1 className="text-2xl font-semibold tracking-tight">
           {siteCopy.map.heading}
         </h1>

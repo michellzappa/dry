@@ -484,7 +484,7 @@ export function AmsterdamMapClient({
 
     for (const item of mappedInView) {
       const isSelected = selectedKey === item.key;
-      const stroke = basemapMode === "dark" ? "#0f172a" : "#ffffff";
+      const stroke = basemapMode === "dark" ? "#0b0b0b" : "#ffffff";
       const fillColor = isSelected
         ? basemapMode === "dark"
           ? "#f59e0b"

@@ -7,8 +7,8 @@ The tokens and component classes live in [web/app/globals.css](../web/app/global
 ## Principles
 
 1. **Paper, ink, hairline.** The page is paper (`--bg-paper`), text is ink, and structure is a 1px hairline (`--line-hairline`). No shadows, no gradients, no pills. Corner radius is 0, or 2px (`rounded-sm`) on plates and their frames.
-2. **The bags carry the color.** The interface stays neutral so the photographs and bag swatches stand out. `--accent-blue` marks focus rings and links only, never a fill.
-3. **Two voices.** Inter (system sans) speaks for names, headings and prose. Mono caps speak for metadata, labels, counts and commands, like a wall label.
+2. **The bags carry the color.** The interface has no hue: neutral greys, black and white. The photographs and bag swatches are the only color on the page. `--accent` marks active state and focus.
+3. **Two voices.** The system sans speaks for names, headings and prose. Mono caps speak for metadata, labels, counts and commands, like a wall label.
 4. **Controls read like a catalog index, not a web form.** A label sits over a value on a rule. No boxed inputs, no system chevrons, no filled buttons.
 5. **State is a rule or a mark, not a fill.** An active filter darkens its rule. A chosen option gets a rule under it. An on toggle fills its square.
 6. **Numbers are tabular.** Counts and dates use `mono-meta` so columns line up.
@@ -17,25 +17,29 @@ The tokens and component classes live in [web/app/globals.css](../web/app/global
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `--bg-paper` | `#f6f5f1` | `#0f172a` | Page ground |
-| `--bg-surface` | `#ffffff` | `#172235` | Plate frames, panels, menus |
-| `--ink-primary` | `#181816` | `#f1f5f9` | Text, active rules |
-| `--ink-muted` | `#63625c` | `#94a3b8` | Secondary text, labels, idle controls |
-| `--line-hairline` | `#e3e1d9` | `#29374d` | Every rule and frame |
-| `--accent-blue` | `#1c4e80` | `#60a5fa` | Focus ring, links |
+| `--bg-paper` | `#fafafa` | `#0b0b0b` | Page ground |
+| `--bg-surface` | `#ffffff` | `#161616` | Plate frames, panels, menus |
+| `--ink-primary` | `#111111` | `#ededed` | Text |
+| `--ink-muted` | `#6b6b6b` | `#8a8a8a` | Secondary text, labels, idle controls |
+| `--line-hairline` | `#e2e2e2` | `#2a2a2a` | Every rule and frame |
+| `--accent` | `#111111` | `#ededed` | Active filter rule, chosen option, toggle mark, focus ring |
 
-Never add a color next to these. A new need is a new token in both modes.
+Never add a color next to these. A new need is a new token in both modes. No warm paper or blue-slate tones: mz rejected both.
+
+Fonts come through `--font-body`, `--font-display` and `--font-mono`. When unset they fall back to the system sans and system mono.
 
 ## Type
 
 | Role | Class | Spec |
 | --- | --- | --- |
 | Page title | `text-2xl sm:text-3xl font-semibold tracking-tight` | One per page |
-| Eyebrow | `.eyebrow` | Mono caps, 11px, 0.14em tracking, muted. Above a title or a stat |
+| Meta label | `.meta-label` | Mono caps, 11px, 0.14em tracking, muted. Names a stat or a control group, never sits above a page title |
 | Section title | `.section-title` | Sans caps, 14px semibold, muted |
 | Body | `text-sm leading-relaxed` | Muted for intros, ink for content |
 | Caption | `text-xs` | Plate captions; name in ink, rest muted |
 | Metadata | `.mono-meta` | Dates, counts, IDs |
+
+No eyebrows. A page title stands alone, with no kicker line above it.
 
 ## Controls
 
@@ -53,14 +57,14 @@ Use the shared class or component. Never restyle a control inline with Tailwind 
 
 - A mono caps label (`.index-label`) over a native `<select>` on a hairline rule, with a thin custom caret.
 - The empty option reads `All (count)`. The label names the axis, so options never repeat it ("All", not "All neighborhoods").
-- Idle value is muted. A field with a filter set is ink with an ink rule, so active filters show at a glance.
+- Idle value is muted. A field with a filter set is ink with an accent rule, so active filters show at a glance.
 - Keep the native element. It gives keyboard, screen reader and mobile picker behavior for free.
 - Fields sit in a grid (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-6`) between two hairlines, with the result count and Clear filters on one line below.
 
 ### States
 
 - Hover: rule or border goes to ink.
-- Focus: 2px `--accent-blue` outline, 3px offset, on every control.
+- Focus: 2px `--accent` outline, 3px offset, on every control.
 - Disabled: do not show the control. Hide a facet with no values.
 
 ## Surfaces
@@ -74,3 +78,7 @@ Use the shared class or component. Never restyle a control inline with Tailwind 
 - Public copy goes through `~/.claude/skills/humanizer`, uses no em dashes, and takes every count from the bundle.
 - Control labels are one or two words in sentence case. Mono caps come from CSS, never from typing in capitals.
 - Empty states and errors are one short sentence.
+
+## Open study
+
+`/style` (noindex, not linked) renders the real archive with switchable color, mode, type, filter controls, plate frame, corners and grid density. The page shows a query string for the chosen combination. When mz picks one, move the winners into `globals.css` and this file, self-host the chosen fonts with `@fontsource`, and delete the study page. The study loads Google Fonts; the public pages never do.

@@ -39,9 +39,6 @@ export default function AboutPage() {
   return (
     <div className="space-y-6">
       <section className="max-w-2xl space-y-4">
-        <p className="eyebrow">
-          {siteCopy.home.eyebrow}
-        </p>
         <h1 className="text-2xl font-semibold tracking-tight">
           {siteCopy.about.heading}
         </h1>

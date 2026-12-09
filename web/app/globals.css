@@ -2,22 +2,22 @@
 
 :root {
   color-scheme: light dark;
-  --bg-paper: #f6f5f1;
+  --bg-paper: #fafafa;
   --bg-surface: #ffffff;
-  --ink-primary: #181816;
-  --ink-muted: #63625c;
-  --line-hairline: #e3e1d9;
-  --accent-blue: #1c4e80;
+  --ink-primary: #111111;
+  --ink-muted: #6b6b6b;
+  --line-hairline: #e2e2e2;
+  --accent: #111111;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-paper: #0f172a;
-    --bg-surface: #172235;
-    --ink-primary: #f1f5f9;
-    --ink-muted: #94a3b8;
-    --line-hairline: #29374d;
-    --accent-blue: #60a5fa;
+    --bg-paper: #0b0b0b;
+    --bg-surface: #161616;
+    --ink-primary: #ededed;
+    --ink-muted: #8a8a8a;
+    --line-hairline: #2a2a2a;
+    --accent: #ededed;
   }
 }
 
@@ -25,7 +25,14 @@ html,
 body {
   background-color: var(--bg-paper);
   color: var(--ink-primary);
+  font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif);
   font-feature-settings: "tnum" 1;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display, inherit);
 }
 
 @layer base {
@@ -37,57 +44,57 @@ body {
 }
 
 .mono-meta {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-variant-numeric: tabular-nums;
 }
 
 .leaflet-container {
-  background-color: #f1f1ed;
+  background-color: var(--bg-surface);
   font-family: inherit;
   z-index: 0;
 }
 
 .dry-map-dark .leaflet-container {
-  background-color: #0f172a;
+  background-color: var(--bg-paper);
 }
 
 .dry-map-dark .leaflet-tile-pane {
-  filter: invert(1) hue-rotate(180deg) brightness(0.88) contrast(1.06) saturate(0.7);
+  filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(1.05) grayscale(1);
 }
 
 .dry-map-dark .leaflet-bar {
-  border-color: #29374d;
+  border-color: var(--line-hairline);
 }
 
 .dry-map-dark .leaflet-bar a {
-  background-color: #172235;
-  color: #f1f5f9;
-  border-bottom-color: #29374d;
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  border-bottom-color: var(--line-hairline);
 }
 
 .dry-map-dark .leaflet-bar a:hover {
-  background-color: #1e293b;
-  color: #f1f5f9;
+  background-color: var(--line-hairline);
+  color: var(--ink-primary);
 }
 
 .dry-map-dark .leaflet-control-attribution {
-  background-color: rgba(15, 23, 42, 0.85);
-  color: #94a3b8;
+  background-color: color-mix(in srgb, var(--bg-paper) 85%, transparent);
+  color: var(--ink-muted);
 }
 
 .dry-map-dark .leaflet-control-attribution a {
-  color: #93c5fd;
+  color: var(--ink-primary);
 }
 
 .dry-map-dark .leaflet-tooltip {
-  background-color: #172235;
-  color: #f1f5f9;
-  border-color: #29374d;
-  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.45);
+  background-color: var(--bg-surface);
+  color: var(--ink-primary);
+  border-color: var(--line-hairline);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
 .dry-map-dark .leaflet-tooltip-top::before {
-  border-top-color: #29374d;
+  border-top-color: var(--line-hairline);
 }
 
 .leaflet-control-attribution {
@@ -99,17 +106,17 @@ body {
  * Plain CSS so the Worker-rendered specimen pages can use the same classes.
  */
 @layer components {
-  .eyebrow,
+  .meta-label,
   .index-label,
   .action,
   .text-action,
   .toggle {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     font-variant-numeric: tabular-nums;
     text-transform: uppercase;
   }
 
-  .eyebrow {
+  .meta-label {
     font-size: 11px;
     letter-spacing: 0.14em;
     color: var(--ink-muted);
@@ -169,12 +176,12 @@ body {
   }
 
   .index-select[data-active="true"] {
-    border-bottom-color: var(--ink-primary);
+    border-bottom-color: var(--accent);
     color: var(--ink-primary);
   }
 
   .index-select:focus-visible {
-    outline: 2px solid var(--accent-blue);
+    outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
 
@@ -218,7 +225,7 @@ body {
   .text-action:focus-visible,
   .toggle:focus-visible,
   .choice:focus-visible {
-    outline: 2px solid var(--accent-blue);
+    outline: 2px solid var(--accent);
     outline-offset: 3px;
   }
 
@@ -257,12 +264,12 @@ body {
   }
 
   .choice[aria-pressed="true"] {
-    border-bottom-color: var(--ink-primary);
+    border-bottom-color: var(--accent);
     color: var(--ink-primary);
   }
 
   .choice-count {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
     font-variant-numeric: tabular-nums;
     font-size: 11px;
     color: var(--ink-muted);
@@ -292,6 +299,7 @@ body {
   }
 
   .toggle[aria-pressed="true"]::before {
-    background-color: currentColor;
+    border-color: var(--accent);
+    background-color: var(--accent);
   }
 }
