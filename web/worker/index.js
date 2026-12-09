@@ -1371,6 +1371,10 @@ async function handlePublishApi(request, env, pathname) {
     if (validationError) {
       return jsonResponse({ error: validationError }, 400);
     }
+    // Public coordinates are never exact (adr/0004). Refuse a leak even if a client asks for one.
+    if (parsed.gpsPolicy === "exact") {
+      return jsonResponse({ error: "gpsPolicy exact is not allowed on the public archive." }, 422);
+    }
 
     const encoded = JSON.stringify(parsed, null, 2);
     await env.MEDIA.put("data/specimens.json", encoded, {

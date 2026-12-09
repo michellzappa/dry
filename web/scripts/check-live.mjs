@@ -98,6 +98,7 @@ async function runSingleCheckPass() {
     const data = await res.json();
     assert(data.schemaVersion === 1, `/api/specimens.json: expected schemaVersion 1`);
     assert(Array.isArray(data.specimens), `/api/specimens.json: specimens is not an array`);
+    assert(data.gpsPolicy !== "exact", `/api/specimens.json: gpsPolicy is exact; public coordinates must be coarsened`);
   } catch (err) {
     failures.push(err instanceof Error ? err.message : String(err));
   }

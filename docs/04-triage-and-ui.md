@@ -4,7 +4,7 @@
 
 ## Window structure
 
-- **Toolbar**: `Bikes: N` (live count, `status != .archived`), the live sync status menu, Bag ML scan progress, `Model` (`⌘L`), Undo (`⌘Z`), Redo (`⇧⌘Z`), Save & Backup (`⌘S`), Sync (`⇧⌘R`), Settings (`⌘,`), and Export (`⌘E`).
+- **Toolbar**: `Bikes: N` (live count, `status != .archived`), the live sync status menu, `Model` (`⌘L`, shows scan progress while the model scans), Undo (`⌘Z`), Redo (`⇧⌘Z`), Settings (`⌘,`), and `Print Pack` (`⌘E`). The app saves and backs up on its own.
 - **Catalog**: the grid or map of sightings with the filter bar ([Catalog](#catalog)).
 - **Footer**: shows only while something needs attention: Photos access denied, sync progress, the last sync summary, or an error.
 
@@ -45,8 +45,7 @@ Single-key shortcuts do nothing while a text field has focus.
 | Window | `⇧⌘R` | Sync the Album now |
 | Window | `⇧⌘P` | Publish to the live site now |
 | Window | `⌘Z` / `⇧⌘Z` | Undo / Redo (Framing, Hero pick, status, tags, bulk edits) |
-| Window | `⌘S` | Save and write `dry-library-backup.json` |
-| Window | `⌘E` | Open the Export sheet |
+| Window | `⌘E` | Open the Print Pack sheet |
 | Window | `⌘,` | Open Settings |
 | Grid | `Space` or `↩` | Open the Inspector on the selection |
 | Grid | `⌫` | Exclude the selected bikes |
@@ -69,7 +68,6 @@ Single-key shortcuts do nothing while a text field has focus.
 - **Status**: model state, leave-one-out accuracy, `Scan Unscanned`, `Stop`, and `Export CreateML...` (writes a Create ML image dataset from hand-verified labels).
 - **Training distribution**: hand-verified examples per brand. Tag three to five examples per common brand before bulk confirming, so that one brand does not dominate the guesses.
 - **Auto-accept**: see [Bag ML auto-accept](#bag-ml-auto-accept).
-- **Duplicates**: the same groups as the Catalog `Duplicates` toggle, with `Keep All` and `Keep & Merge Others`.
 
 ## Bag ML auto-accept
 
@@ -85,7 +83,7 @@ The Model sheet can set Bag Origin on many untagged bikes at once, so mz only re
 
 `BagMLClassifier.findDuplicatePairs` flags two sightings as likely duplicates when they look alike in both the saddle crop and the full frame. A short time gap and a short distance raise the score, and matching tags raise it too. A conflict in bag origin or bag color rejects a pair unless the images are almost identical. Overlapping pairs join into connected groups.
 
-- `Keep This One` (Catalog) or `Keep & Merge Others` (Model sheet) merges the other Specimens' Captures into the kept one and sets `clusterLocked = true`.
+- `Keep This One` merges the other Specimens' Captures into the kept one and sets `clusterLocked = true`.
 - `Keep All` dismisses the group. Dismissed pairs live in `UserDefaults` (`dry.dismissedDuplicatePairs`) and do not show again.
 
 ## Two-camera calibration and resolution floor
@@ -106,7 +104,7 @@ Dry handles shots from two distinct optical setups:
 
 ### Effective optical resolution math
 
-Check the print resolution floor (`1600px` long edge by default, set in Settings) against effective optical pixels rather than upscaled file pixels:
+Check the resolution floor (`1600px` long edge, fixed in code) against effective optical pixels rather than upscaled file pixels:
 
 1. Compute rendered crop pixel width and height in oriented Hero Capture space, reduced by the inward scale margin required to keep straighten rotation corners inside the frame.
 2. When `digitalZoomRatio > 1.0`, compute optical-equivalent dimension as `croppedLongEdgePx / digitalZoomRatio`.

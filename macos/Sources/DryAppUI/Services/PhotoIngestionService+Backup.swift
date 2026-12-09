@@ -151,19 +151,16 @@ extension PhotoIngestionService {
 
         if let err = outcome.errorMessage {
             errorMessage = err
-        } else if let path = outcome.savedPath {
-            lastBackupPath = path
         }
     }
 
     func writeBackupAndStatusNow() {
         if backupService.customBackupURL != nil || (defaults === UserDefaults.standard && !Self.isRunningUnderXCTest) {
             do {
-                let backupURL = try backupService.writeBackup(
+                _ = try backupService.writeBackup(
                     context: modelContext,
                     albumTitle: albumTitle
                 )
-                lastBackupPath = backupURL.path
             } catch {
                 errorMessage = "Save or backup failed: \(error.localizedDescription)"
             }

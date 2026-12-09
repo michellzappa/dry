@@ -39,6 +39,7 @@ Run `./scripts/verify --all` (or `./scripts/verify --changed`) to check shared c
 - [0004. Public GPS coarsening](adr/0004-public-gps-coarsening.md)
 - [0005. Live R2 publish and Worker archive](adr/0005-live-r2-publish-and-worker-archive.md)
 - [0006. On-device Vision model for tagging](adr/0006-on-device-vision-model.md)
+- [0007. Fixed curation settings and print-only export](adr/0007-fixed-settings-and-print-only-export.md)
 
 ## License
 

@@ -6,8 +6,6 @@
     "typecheck": "tsc --noEmit",
     "sync:geo": "node scripts/sync-geo.mjs",
     "validate": "node scripts/validate-bundle.mjs",
-    "import:bundle": "node scripts/import-bundle.mjs",
-    "media:sync": "node scripts/media-sync.mjs",
     "postbuild": "node scripts/postbuild.mjs",
     "build": "node scripts/validate-bundle.mjs && next build --webpack && node scripts/postbuild.mjs",
     "deploy": "pnpm build && wrangler deploy",

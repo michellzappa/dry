@@ -331,7 +331,7 @@ public final class Capture {
     }
 }
 
-/// Reusable export preset for Web Archive Bundle and Print Pack targets.
+/// Reusable Print Pack export preset. `target` stays for store compatibility; only `.print` is used.
 @Model
 public final class ExportPreset {
     @Attribute(.unique) public var id: UUID
@@ -430,19 +430,7 @@ public enum DryModelContainer {
     @MainActor
     public static func seedDefaultPresetsIfEmpty(in context: ModelContext) throws {
         let existing = try context.fetch(FetchDescriptor<ExportPreset>())
-        guard existing.isEmpty else { return }
-
-        let webDefault = ExportPreset(
-            name: "Web Archive Default",
-            target: .web,
-            aspectRatio: .fourByFive,
-            longEdgePx: 1600,
-            bleedMm: 0.0,
-            dpi: 72,
-            colorSpace: .srgb,
-            format: .jpeg,
-            gpsPolicy: .coarsen150m
-        )
+        guard !existing.contains(where: { $0.target == .print }) else { return }
 
         let printDefault = ExportPreset(
             name: "A5 Zine 3mm Bleed",
@@ -456,7 +444,6 @@ public enum DryModelContainer {
             gpsPolicy: .omit
         )
 
-        context.insert(webDefault)
         context.insert(printDefault)
         try context.save()
     }

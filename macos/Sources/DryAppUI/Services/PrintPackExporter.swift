@@ -5,6 +5,18 @@ import Foundation
 /// Exports bleed-aware color-managed plates, indesign-merge.csv, and print-report.txt.
 @MainActor
 public final class PrintPackExporter {
+    public struct ExportProgress: Sendable {
+        public let completed: Int
+        public let total: Int
+        public let currentSlug: String
+
+        public init(completed: Int, total: Int, currentSlug: String) {
+            self.completed = completed
+            self.total = total
+            self.currentSlug = currentSlug
+        }
+    }
+
     public struct PrintExportResult: Sendable {
         public let outputDirectory: URL
         public let csvURL: URL
@@ -66,7 +78,7 @@ public final class PrintPackExporter {
         resolutionFloorPx: Int = 1600,
         allowNetworkDownload: Bool,
         mlContext: WebPlateMLContext? = nil,
-        onProgress: @MainActor (WebBundleExporter.ExportProgress) -> Void
+        onProgress: @MainActor (ExportProgress) -> Void
     ) async throws -> PrintExportResult {
         let curated = specimens
             .filter { $0.status != .archived }
@@ -164,7 +176,7 @@ public final class PrintPackExporter {
 
         for (index, job) in jobs.enumerated() {
             onProgress(
-                WebBundleExporter.ExportProgress(
+                ExportProgress(
                     completed: index,
                     total: jobs.count,
                     currentSlug: job.slug
@@ -240,7 +252,7 @@ public final class PrintPackExporter {
             }
         }
 
-        onProgress(WebBundleExporter.ExportProgress(completed: jobs.count, total: jobs.count, currentSlug: ""))
+        onProgress(ExportProgress(completed: jobs.count, total: jobs.count, currentSlug: ""))
 
         let csvURL = destinationDirectory.appendingPathComponent("indesign-merge.csv")
         let csvContent = PrintPackFormatter.encodeInDesignCSV(rows: rows)

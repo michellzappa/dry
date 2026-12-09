@@ -52,6 +52,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - **Tests and live app data.** `Dry.app` keeps its store, backup, `bag-ml-cache.plist`, `live-sync-state.json` and `app-status.json` in `~/Library/Application Support/Dry/`. Tests must inject their own paths and `UserDefaults`. `PhotoIngestionService` detects XCTest and skips the default status path. Never let a test write next to the real library.
 - **Toy fixtures hide lag.** The real album has 600+ Specimens. Do not do per-tile SwiftData fetches, main-actor image decodes, or synchronous backup encodes in view bodies. Check performance claims against the real library size, not a two-record fixture.
 - **Subtract, do not add.** mz wants one screen. Do not add a new mode, sheet, review queue or approval step to fix an edge case. Fix it inside the Catalog or the Inspector, or remove the path that causes it.
+- **Never exact coordinates in public.** The public GPS policy is the constant `coarsen150m`. Do not add a setting for it. The Worker refuses `gpsPolicy: "exact"`.
 - **Publish by default.** Every non-excluded Specimen is live. Do not add a manual approval gate before publishing.
 - **Public IDs.** The site never shows `dry-0001` slugs or numbering. Public routes use the opaque 8-character ID; old slug URLs redirect with `301`.
 - **Faceted counts.** Filter option counts on Mac and web apply every other active filter. Keep both surfaces on the same rule when filters change.

@@ -8,7 +8,7 @@ Phases 0 through 3 are built, plus live R2 publishing and the on-device tagging 
 |---|---|---|
 | **0: Calibration and geo data** | Real EXIF fixtures from both phones; `scripts/fetch-amsterdam-geo.mjs`; taxonomy checked against real sightings | Done |
 | **1: macOS curator** | XcodeGen project, SwiftData store and JSON backup, PhotoKit watcher, EXIF extraction with iCloud retry, `ClusterEngine`, `AmsterdamGeoResolver`, Catalog and Inspector | Done. The first Triage and Catalog modes merged into one Catalog screen on 2026-12-08 |
-| **2: Exporters and tagging** | `WebBundleExporter`, `PrintPackExporter`, on-device tagging model with auto-accept and duplicate grouping | Done. The planned cloud AI assist was replaced by the on-device model ([0006](../adr/0006-on-device-vision-model.md)) |
+| **2: Exporters and tagging** | `PrintPackExporter`, on-device tagging model with auto-accept and duplicate grouping | Done. The planned cloud AI assist was replaced by the on-device model ([0006](../adr/0006-on-device-vision-model.md)) |
 | **3: Public web archive** | Next.js shell, Worker, R2 live publish, `/`, `/map`, `/specimen/[id]`, `/about`, share cards, Markdown twins, `/llms.txt`, Plausible proxy, dark mode | Done |
 | **4: v1 refinements** | Weather enrichment (Open-Meteo), repeat-sighting links, `PHCloudIdentifier` relinking, print trim presets | Not started |
 
