@@ -333,6 +333,8 @@ const aboutMd = [
   "",
   siteCopy.about.system,
   "",
+  `[${siteCopy.about.storyLink}](${siteCopy.about.storyUrl})`,
+  "",
   `Plates: ${specimens.length}`,
   "",
 ].join("\n");

@@ -50,6 +50,14 @@ export default function AboutPage() {
         <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
           {siteCopy.about.system}
         </p>
+        <p className="text-sm">
+          <a
+            href={siteCopy.about.storyUrl}
+            className="underline underline-offset-4 hover:text-[var(--ink-muted)]"
+          >
+            {siteCopy.about.storyLink}
+          </a>
+        </p>
         <div className="mono-meta flex flex-wrap items-center gap-4 pt-1 text-xs text-[var(--ink-muted)]">
           <a
             href={siteCopy.authorUrl}
