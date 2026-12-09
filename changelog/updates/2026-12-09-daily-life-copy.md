@@ -6,4 +6,4 @@ platforms: [web]
 refs: []
 ---
 
-**The archive no longer says the photos come from walks or that the bikes stand chained along canals.** The home intro, the About page and the map say the sightings come from daily life in town, and that many bikes are not even locked.
+**The archive no longer says the photos come from walks or that the bikes stand chained along canals.** The home intro, the About page and the map say the sightings come from daily life in town, and that many of the bikes are not even locked.
