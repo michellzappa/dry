@@ -477,20 +477,6 @@ extension PhotoIngestionService {
         return specimens.compactMap { $0[keyPath: keyPath] }
     }
 
-    public func refreshGeoForAllSpecimens() {
-        guard let geoResolver else { return }
-        let specimens = fetchAllSpecimens()
-        for specimen in specimens where specimen.geoStatus != .manualOverride {
-            if let anchor = specimen.anchorCapture {
-                specimen.applyGeoResolution(
-                    geoResolver.resolve(latitude: anchor.latitude, longitude: anchor.longitude)
-                )
-            }
-        }
-        persistAndBackup()
-        syncGeneration += 1
-    }
-
     func isBlank(_ value: String?) -> Bool {
         value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
     }

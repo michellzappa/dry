@@ -60,7 +60,7 @@ enum CentaurTaxonomyMenus {
     }
 }
 
-/// Focused on-device Vision model studio: scan status, training distribution, auto-accept, and duplicate merge.
+/// Model sheet: scan status, training distribution, and auto-accept. Duplicates live in the Catalog.
 public struct BagMLSheet: View {
     @Bindable public var service: PhotoIngestionService
     public let specimens: [Specimen]
@@ -110,9 +110,8 @@ public struct BagMLSheet: View {
             Divider()
 
             autoAcceptSection
-            Divider()
 
-            duplicatesSection
+            Spacer(minLength: 0)
 
             if let exportMessage {
                 Divider()
@@ -126,7 +125,7 @@ public struct BagMLSheet: View {
                 .padding(.vertical, 8)
             }
         }
-        .frame(minWidth: 640, idealWidth: 700, minHeight: 460, idealHeight: 540)
+        .frame(minWidth: 640, idealWidth: 700, minHeight: 360, idealHeight: 420)
     }
 
     private var headerSummaryBar: some View {
@@ -310,51 +309,6 @@ public struct BagMLSheet: View {
         .padding(.vertical, 12)
     }
 
-    private var duplicatesSection: some View {
-        let byID = Dictionary(specimens.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(verbatim: "Suspected Duplicate Groups (\(service.duplicateGroups.count))")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-
-            if service.duplicateGroups.isEmpty {
-                Text("No suspected duplicates.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(service.duplicateGroups) { group in
-                            let members = group.memberIDs.compactMap { byID[$0] }
-                            if members.count >= 2 {
-                                BagMLDuplicateGroupRow(
-                                    group: group,
-                                    members: members,
-                                    imageLoader: service.imageLoader,
-                                    allowNetworkDownload: service.allowNetworkDownload,
-                                    onKeepSpecimen: { targetID in
-                                        service.keepSpecimen(targetID, mergingGroup: group)
-                                    },
-                                    onKeepAll: {
-                                        service.dismissDuplicateGroup(group)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
     private func exportCreateMLFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -375,99 +329,5 @@ public struct BagMLSheet: View {
             }
             isExportingDataset = false
         }
-    }
-}
-
-private struct BagMLDuplicateGroupRow: View {
-    let group: BagMLDuplicateGroup
-    let members: [Specimen]
-    let imageLoader: PhotoImageLoader
-    let allowNetworkDownload: Bool
-    let onKeepSpecimen: (UUID) -> Void
-    let onKeepAll: () -> Void
-
-    @State private var thumbsByID: [UUID: CGImage] = [:]
-
-    var body: some View {
-        let simPct = Int((group.maxSimilarity * 100.0).rounded())
-        let distText = group.minDistanceMeters.map { "\(Int($0.rounded()))m apart" } ?? "no GPS"
-        let minutes = Int((group.maxTimeDeltaSeconds / 60.0).rounded())
-        let timeText = minutes < 60 ? "\(minutes)m span" : "\(minutes / 60)h span"
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(verbatim: "\(members.count) photos · Similarity \(simPct)% · \(distText) · \(timeText)")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Button("Keep All") {
-                    onKeepAll()
-                }
-                .controlSize(.small)
-                .fixedSize()
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(members) { member in
-                        VStack(alignment: .leading, spacing: 4) {
-                            duplicateThumb(thumb: thumbsByID[member.id], rotation: member.rotationDegrees)
-                            Text(verbatim: member.displayNeighborhood)
-                                .font(.caption2.weight(.medium))
-                                .lineLimit(1)
-                            Text(member.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Button("Keep & Merge Others") {
-                                onKeepSpecimen(member.id)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.mini)
-                            .fixedSize()
-                        }
-                        .frame(width: 120, alignment: .leading)
-                    }
-                }
-            }
-        }
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .task(id: group.id) {
-            var next: [UUID: CGImage] = [:]
-            for member in members {
-                if let thumb = await loadCroppedThumb(for: member) {
-                    next[member.id] = thumb
-                }
-            }
-            thumbsByID = next
-        }
-    }
-
-    private func duplicateThumb(thumb: CGImage?, rotation: Double) -> some View {
-        Color.black.opacity(0.08)
-            .frame(width: 64, height: 80)
-            .overlay {
-                if let thumb {
-                    Image(decorative: thumb, scale: 1.0)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .rotationEffect(.degrees(rotation))
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-    }
-
-    private func loadCroppedThumb(for specimen: Specimen) async -> CGImage? {
-        guard let heroID = specimen.heroCapture?.localIdentifier else {
-            return nil
-        }
-        return await imageLoader.loadCroppedThumbnail(
-            localIdentifier: heroID,
-            crop: specimen.framing.crop,
-            targetLongEdge: PhotoImageLoader.gridThumbnailLongEdge,
-            allowNetworkAccess: allowNetworkDownload
-        )
     }
 }

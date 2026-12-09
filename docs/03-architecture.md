@@ -29,7 +29,7 @@ dry/
     ├── components/        # LiveArchiveProvider, ArchiveGridClient, AmsterdamMapClient, AboutStatsClient, AboutMLShowcase, SiteHeader, SiteFooter
     ├── data/              # Fallback specimens.json, taxonomy.json, amsterdam-buurten.json
     ├── lib/               # Zod schemas, archive loaders, formatting, site-copy.json
-    ├── scripts/           # validate-bundle, import-bundle, media-sync, postbuild, og-cards, sync-geo, check-live
+    ├── scripts/           # validate-bundle, postbuild, og-cards, sync-geo, check-live
     ├── worker/index.js    # Cloudflare Worker: R2 live API and media, publish API, SSR specimen pages, Markdown twins, analytics proxy
     └── wrangler.jsonc
 ```
@@ -71,9 +71,9 @@ dry/
   - `+Backup.swift`: SwiftData saves, `dry-library-backup.json`, and `app-status.json`.
 - **`Services/PhotoImageLoader.swift`**: PhotoKit thumbnails and canvas images with a RAM and disk thumbnail cache.
 - **`Services/OnDeviceBagMLService.swift`**: Vision feature print, saddle HSV histogram and OCR extraction, `bag-ml-cache.plist`, saliency crop, and Create ML export.
-- **`Services/WebPlateBuilder.swift`**: Shared by live publish and Bundle export. Builds plate jobs, resolves effective tags (human or model), builds the ML summary, and renders the three JPEG variants.
+- **`Services/WebPlateBuilder.swift`**: Used by live publish and the Print Pack. Builds plate jobs, resolves effective tags (human or model), builds the ML summary, and renders the three JPEG variants.
 - **`Services/LivePublishService.swift`**: Applies the `LiveSyncEngine` plan. Uploads changed plates in batches of 4 with checkpoints every 20, then `specimens.json`, to `/api/publish/*` with the Keychain bearer token.
-- **`Services/WebBundleExporter.swift`**, **`Services/PrintPackExporter.swift`**: Offline exports from the Export sheet.
+- **`Services/PrintPackExporter.swift`**: The Print Pack export from the Print Pack sheet.
 - **`Services/LibraryBackupService.swift`**: Writes and imports `dry-library-backup.json` with atomic replacement.
 - **`Services/KeychainStore.swift`**: Live publish token.
 - **`Services/ExifExtractor.swift`**: Reads image headers through PhotoKit and ImageIO, with iCloud retry state.
@@ -90,7 +90,7 @@ All files live in `~/Library/Application Support/Dry/`.
 | `bag-ml-cache.plist` | `OnDeviceBagMLService` | Feature records per Specimen, keyed by plate fingerprint |
 | `live-sync-state.json` | `LivePublishService` | Fingerprint and dimensions of each published plate, manifest hash |
 | `app-status.json` | `PhotoIngestionService` | Status snapshot for agents and scripts |
-| `UserDefaults` `dry.*` | `PhotoIngestionService` | Album title, cluster thresholds, resolution floor, live publish settings, auto-accept level and IDs, dismissed duplicate pairs |
+| `UserDefaults` `dry.*` | `PhotoIngestionService` | Album title, auto-accept level and IDs, dismissed duplicate pairs. Every other rule is a constant ([0007](../adr/0007-fixed-settings-and-print-only-export.md)) |
 | Keychain `com.centaurlabs.dry.publish` | `KeychainStore` | Live publish bearer token |
 
 Tests must never write to these paths. `PhotoIngestionService` detects XCTest and tests inject their own backup and status paths.
@@ -101,7 +101,7 @@ See [0006. On-device Vision model](../adr/0006-on-device-vision-model.md).
 
 1. A new or changed Specimen gets a feature record (`OnDeviceBagMLService.extractFeatures`), cached by plate fingerprint.
 2. `recomputeBagMLPredictions` runs `BagMLClassifier` off the main actor over every record, with hand-verified labels as training data.
-3. `resolveEffectiveTags` picks the human label when one exists. Otherwise it picks a confident model guess: a bag origin needs OCR support or confidence `>= 0.72` with a lead of `>= 0.15`. A bike brand needs at least two examples and the same thresholds.
+3. `resolveEffectiveTags` picks the human label when one exists. Otherwise it picks a confident model guess: a bag origin needs OCR support or confidence `>= 0.65` with a lead of `>= 0.15` (`WebPlateBuilder.originPublishConfidence`, set from a leave-one-out check). A bike brand needs at least two examples, confidence `>= 0.72` and the same lead.
 4. A tag change schedules a recompute and a live publish (1.2 s debounce).
 
 ## Amsterdam GeoJSON pipeline

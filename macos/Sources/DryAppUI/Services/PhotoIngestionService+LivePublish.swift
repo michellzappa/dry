@@ -15,10 +15,6 @@ extension PhotoIngestionService {
             livePublishStatus = .disabled
             return
         }
-        guard livePublishEnabled else {
-            livePublishStatus = .disabled
-            return
-        }
         guard publishTokenProvider() != nil else {
             livePublishStatus = .missingToken
             return
@@ -35,7 +31,7 @@ extension PhotoIngestionService {
     }
 
     public func scheduleLivePublish() {
-        guard enableLivePublish, livePublishEnabled else { return }
+        guard enableLivePublish else { return }
         if isLivePublishing {
             needsFollowUpLivePublish = true
             return
@@ -85,11 +81,6 @@ extension PhotoIngestionService {
             return
         }
 
-        guard livePublishEnabled || forceFullUpload else {
-            livePublishStatus = .disabled
-            writeStatusSnapshot()
-            return
-        }
         guard let token = publishTokenProvider(), !token.isEmpty else {
             livePublishStatus = .missingToken
             if forceFullUpload {

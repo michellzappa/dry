@@ -2,7 +2,7 @@ import AppKit
 import DryCore
 import SwiftUI
 
-/// Settings sheet for watched album, clustering thresholds, resolution floor, backup, and live web sync.
+/// Settings sheet: the watched album and the live site publish token.
 public struct SettingsView: View {
     @Bindable public var service: PhotoIngestionService
     @Environment(\.dismiss) private var dismiss
@@ -32,81 +32,15 @@ public struct SettingsView: View {
                     }
                 }
 
-                Toggle("Download headers and images from iCloud", isOn: $service.allowNetworkDownload)
-
-                HStack {
-                    Button("Sync & Retry Pending EXIF") {
-                        Task {
-                            await service.syncAlbum(retryPendingExif: true)
-                        }
-                    }
-                    .disabled(service.isSyncing)
-
-                    Button("Re-run Amsterdam Geo Lookup") {
-                        service.refreshGeoForAllSpecimens()
+                Button("Sync Album (⇧⌘R)") {
+                    Task {
+                        await service.syncAlbum(retryPendingExif: true)
                     }
                 }
+                .disabled(service.isSyncing)
             }
 
-            Section("Clustering Thresholds") {
-                HStack {
-                    Text("Max Time Delta (s)")
-                    Spacer()
-                    TextField("90", value: $service.maxTimeDelta, format: .number)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                }
-
-                HStack {
-                    Text("Max Distance (m)")
-                    Spacer()
-                    TextField("15", value: $service.maxDistanceMeters, format: .number)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                }
-
-                HStack {
-                    Text("Missing GPS Window (s)")
-                    Spacer()
-                    TextField("15", value: $service.missingGPSTimeDelta, format: .number)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
-
-            Section("Print Resolution Floor") {
-                HStack {
-                    Text("Min Optical Long Edge (px)")
-                    Spacer()
-                    TextField("1600", value: $service.resolutionFloorPx, format: .number)
-                        .frame(width: 90)
-                        .multilineTextAlignment(.trailing)
-                }
-            }
-
-            Section("Portable Curation Backup") {
-                LabeledContent("Backup File") {
-                    Text(verbatim: LibraryBackupService.defaultBackupURL().path)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                }
-
-                Button("Write Backup Now") {
-                    service.saveAndBackup()
-                }
-            }
-
-            Section("Live Web Archive") {
-                Toggle("Auto-publish non-excluded bikes", isOn: $service.livePublishEnabled)
-
-                TextField("Endpoint URL", text: $service.livePublishEndpoint)
-
-                Picker("Public GPS Policy", selection: $service.livePublishGPSPolicy) {
-                    ForEach(GPSPolicy.allCases, id: \.self) { policy in
-                        Text(policy.displayLabel).tag(policy)
-                    }
-                }
-
+            Section("Live Site") {
                 HStack {
                     SecureField(
                         hasPublishToken ? "Saved in Keychain (enter to replace)" : "Paste publish token",
@@ -124,14 +58,8 @@ public struct SettingsView: View {
                     }
                 }
 
-                if hasPublishToken {
-                    Label("Publish token is saved in Keychain", systemImage: "checkmark.shield")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                }
-
                 HStack {
-                    Button("Sync Now") {
+                    Button("Publish Now (⇧⌘P)") {
                         Task {
                             await service.publishLiveNow(forceFullUpload: false)
                         }
@@ -148,8 +76,7 @@ public struct SettingsView: View {
                     .disabled(isTestingLiveConnection || !hasPublishToken)
 
                     Button("Open Live Site") {
-                        let trimmed = service.livePublishEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if let url = URL(string: trimmed) {
+                        if let url = URL(string: service.livePublishEndpoint) {
                             NSWorkspace.shared.open(url)
                         }
                     }
@@ -167,7 +94,7 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 680)
+        .frame(width: 520, height: 320)
         .onAppear {
             refreshTokenStatus()
         }

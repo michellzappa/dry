@@ -3,7 +3,7 @@ import DryCore
 import SwiftData
 import SwiftUI
 
-/// Sheet for exporting Web Archive Bundles and Print / Zine Packs.
+/// Sheet for exporting a Print / Zine Pack. The web archive publishes live instead.
 public struct ExportSheet: View {
     @Bindable public var service: PhotoIngestionService
     public let specimens: [Specimen]
@@ -11,10 +11,8 @@ public struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \ExportPreset.name, order: .forward) private var presets: [ExportPreset]
 
-    @State private var target: ExportTarget = .web
     @State private var selectedPresetId: UUID?
 
-    @State private var gpsPolicy: GPSPolicy = .coarsen150m
     @State private var printFormat: ExportImageFormat = .tiff
     @State private var printColorSpace: ExportColorSpace = .displayP3
     @State private var printBleedMm: Double = 3.0
@@ -51,20 +49,14 @@ public struct ExportSheet: View {
     }
 
     private var filteredPresets: [ExportPreset] {
-        presets.filter { $0.target == target }
+        presets.filter { $0.target == .print }
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Export Target") {
-                    Picker("Target", selection: $target) {
-                        Text("Web Archive Bundle").tag(ExportTarget.web)
-                        Text("Print / Zine Pack").tag(ExportTarget.print)
-                    }
-                    .pickerStyle(.segmented)
-
-                    if !filteredPresets.isEmpty {
+                if filteredPresets.count > 1 {
+                    Section("Preset") {
                         Picker("Preset", selection: $selectedPresetId) {
                             ForEach(filteredPresets) { preset in
                                 Text(preset.name).tag(Optional(preset.id))
@@ -74,46 +66,38 @@ public struct ExportSheet: View {
                 }
 
                 Section("Options") {
-                    if target == .web {
-                        Picker("Public GPS Policy", selection: $gpsPolicy) {
-                            ForEach(GPSPolicy.allCases, id: \.self) { policy in
-                                Text(policy.displayLabel).tag(policy)
-                            }
-                        }
-                    } else {
-                        Picker("Image Format", selection: $printFormat) {
-                            Text("TIFF (LZW)").tag(ExportImageFormat.tiff)
-                            Text("JPEG (Max Quality)").tag(ExportImageFormat.jpeg)
-                        }
+                    Picker("Image Format", selection: $printFormat) {
+                        Text("TIFF (LZW)").tag(ExportImageFormat.tiff)
+                        Text("JPEG (Max Quality)").tag(ExportImageFormat.jpeg)
+                    }
 
-                        Picker("Color Space", selection: $printColorSpace) {
-                            Text("Display P3").tag(ExportColorSpace.displayP3)
-                            Text("sRGB").tag(ExportColorSpace.srgb)
-                        }
+                    Picker("Color Space", selection: $printColorSpace) {
+                        Text("Display P3").tag(ExportColorSpace.displayP3)
+                        Text("sRGB").tag(ExportColorSpace.srgb)
+                    }
 
-                        HStack {
-                            Text("Bleed (mm)")
-                            Spacer()
-                            TextField("3.0", value: $printBleedMm, format: .number)
-                                .frame(width: 80)
-                                .multilineTextAlignment(.trailing)
-                        }
+                    HStack {
+                        Text("Bleed (mm)")
+                        Spacer()
+                        TextField("3.0", value: $printBleedMm, format: .number)
+                            .frame(width: 80)
+                            .multilineTextAlignment(.trailing)
+                    }
 
-                        HStack {
-                            Text("DPI")
-                            Spacer()
-                            TextField("300", value: $printDpi, format: .number)
-                                .frame(width: 80)
-                                .multilineTextAlignment(.trailing)
-                        }
+                    HStack {
+                        Text("DPI")
+                        Spacer()
+                        TextField("300", value: $printDpi, format: .number)
+                            .frame(width: 80)
+                            .multilineTextAlignment(.trailing)
+                    }
 
-                        HStack {
-                            Text("Trim Short Edge (mm)")
-                            Spacer()
-                            TextField("148", value: $printTrimShortEdgeMm, format: .number)
-                                .frame(width: 80)
-                                .multilineTextAlignment(.trailing)
-                        }
+                    HStack {
+                        Text("Trim Short Edge (mm)")
+                        Spacer()
+                        TextField("148", value: $printTrimShortEdgeMm, format: .number)
+                            .frame(width: 80)
+                            .multilineTextAlignment(.trailing)
                     }
 
                     HStack {
@@ -187,10 +171,7 @@ public struct ExportSheet: View {
         }
         .frame(width: 540, height: 560)
         .onAppear {
-            applyDefaultsForTarget()
-        }
-        .onChange(of: target) { _, _ in
-            applyDefaultsForTarget()
+            applyDefaults()
         }
         .onChange(of: selectedPresetId) { _, newID in
             if let preset = presets.first(where: { $0.id == newID }) {
@@ -199,18 +180,14 @@ public struct ExportSheet: View {
         }
     }
 
-    private func applyDefaultsForTarget() {
+    private func applyDefaults() {
         let exportsRoot = URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent("Dev/dry/exports", isDirectory: true)
 
-        if target == .web {
-            outputFolderPath = exportsRoot.appendingPathComponent("web-bundle").path
-        } else {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyyMMdd"
-            let stamp = formatter.string(from: Date())
-            outputFolderPath = exportsRoot.appendingPathComponent("print-pack-\(stamp)").path
-        }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd"
+        let stamp = formatter.string(from: Date())
+        outputFolderPath = exportsRoot.appendingPathComponent("print-pack-\(stamp)").path
 
         if let first = filteredPresets.first {
             selectedPresetId = first.id
@@ -219,7 +196,6 @@ public struct ExportSheet: View {
     }
 
     private func applyPreset(_ preset: ExportPreset) {
-        gpsPolicy = preset.gpsPolicy
         printFormat = preset.format
         printColorSpace = preset.colorSpace
         printBleedMm = preset.bleedMm
@@ -249,53 +225,31 @@ public struct ExportSheet: View {
         let mlContext = service.makeWebPlateMLContext(specimens: specimens)
 
         do {
-            if target == .web {
-                let exporter = WebBundleExporter()
-                let result = try await exporter.export(
-                    specimens: specimens,
-                    taxonomy: service.taxonomy,
-                    geoResolver: service.geoResolver,
-                    imageLoader: service.imageLoader,
-                    destinationDirectory: destURL,
-                    gpsPolicy: gpsPolicy,
-                    resolutionFloorPx: service.resolutionFloorPx,
-                    allowNetworkDownload: service.allowNetworkDownload,
-                    mlContext: mlContext
-                ) { progress in
-                    progressCompleted = progress.completed
-                    progressTotal = progress.total
-                    currentSlug = progress.currentSlug
-                }
-                service.saveAndBackup()
-                exportedArtifactURL = result.manifestURL
-                resultSummary = "Exported \(result.exportedCount) specimens to \(result.manifestURL.lastPathComponent) (skipped missing: \(result.skippedMissingCount), below floor: \(result.belowFloorCount))."
-            } else {
-                let exporter = PrintPackExporter()
-                let presetName = presets.first(where: { $0.id == selectedPresetId })?.name ?? "Custom Print"
-                let result = try await exporter.export(
-                    specimens: specimens,
-                    presetName: presetName,
-                    bleedMm: printBleedMm,
-                    dpi: printDpi,
-                    colorSpace: printColorSpace,
-                    format: printFormat,
-                    longEdgePx: printLongEdgePx,
-                    taxonomy: service.taxonomy,
-                    imageLoader: service.imageLoader,
-                    destinationDirectory: destURL,
-                    trimShortEdgeMm: printTrimShortEdgeMm,
-                    resolutionFloorPx: service.resolutionFloorPx,
-                    allowNetworkDownload: service.allowNetworkDownload,
-                    mlContext: mlContext
-                ) { progress in
-                    progressCompleted = progress.completed
-                    progressTotal = progress.total
-                    currentSlug = progress.currentSlug
-                }
-                service.saveAndBackup()
-                exportedArtifactURL = result.csvURL
-                resultSummary = "Exported \(result.summary.plateCount) plates with \(result.summary.warnings.count) warnings (skipped missing: \(result.skippedMissingCount))."
+            let exporter = PrintPackExporter()
+            let presetName = presets.first(where: { $0.id == selectedPresetId })?.name ?? "Custom Print"
+            let result = try await exporter.export(
+                specimens: specimens,
+                presetName: presetName,
+                bleedMm: printBleedMm,
+                dpi: printDpi,
+                colorSpace: printColorSpace,
+                format: printFormat,
+                longEdgePx: printLongEdgePx,
+                taxonomy: service.taxonomy,
+                imageLoader: service.imageLoader,
+                destinationDirectory: destURL,
+                trimShortEdgeMm: printTrimShortEdgeMm,
+                resolutionFloorPx: service.resolutionFloorPx,
+                allowNetworkDownload: service.allowNetworkDownload,
+                mlContext: mlContext
+            ) { progress in
+                progressCompleted = progress.completed
+                progressTotal = progress.total
+                currentSlug = progress.currentSlug
             }
+            service.saveAndBackup()
+            exportedArtifactURL = result.csvURL
+            resultSummary = "Exported \(result.summary.plateCount) plates with \(result.summary.warnings.count) warnings (skipped missing: \(result.skippedMissingCount))."
         } catch {
             errorMessage = error.localizedDescription
         }

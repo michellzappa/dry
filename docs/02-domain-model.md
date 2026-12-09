@@ -72,7 +72,7 @@ A Capture corresponds 1:1 to a `PHAsset` in the watched Album.
 
 ### ExportPreset
 
-ExportPreset stores reusable export settings for Bundle and Print Pack targets.
+ExportPreset stores reusable Print Pack settings. `targetRaw` and `gpsPolicyRaw` stay for store compatibility; the app uses only `print` presets.
 
 | Field | Type | Purpose |
 |---|---|---|

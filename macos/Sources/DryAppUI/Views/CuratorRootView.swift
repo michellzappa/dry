@@ -66,19 +66,10 @@ public struct CuratorRootView: View {
                     showSettings: $showSettings
                 )
 
-                CuratorBagMLProgressButton(
+                CuratorModelButton(
                     service: service,
                     showBagMLSheet: $showBagMLSheet
                 )
-
-                Button {
-                    showBagMLSheet = true
-                } label: {
-                    Label("Model", systemImage: "cpu")
-                }
-                .help("Open Vision Model Studio (⌘L)")
-                .keyboardShortcut("l", modifiers: .command)
-                .fixedSize()
 
                 CuratorActionToolbarButtons(
                     service: service,
@@ -109,6 +100,16 @@ public struct CuratorRootView: View {
                 }
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+
+            Button("") {
+                Task {
+                    await service.syncAlbum(retryPendingExif: true)
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
             .opacity(0)
             .frame(width: 0, height: 0)
             .allowsHitTesting(false)
@@ -148,14 +149,6 @@ private struct CuratorFooterBar: View {
                 }
 
                 Spacer()
-
-                if let backupPath = service.lastBackupPath {
-                    Text(verbatim: "Backup: \(backupPath)")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -163,25 +156,29 @@ private struct CuratorFooterBar: View {
     }
 }
 
-private struct CuratorBagMLProgressButton: View {
+/// Opens the Model sheet. Shows scan progress while the on-device model scans new photos.
+private struct CuratorModelButton: View {
     let service: PhotoIngestionService
     @Binding var showBagMLSheet: Bool
 
     var body: some View {
-        if service.isScanningBagML {
-            Button {
-                showBagMLSheet = true
-            } label: {
-                Text(verbatim: "ML \(service.bagMLProgressCompleted)/\(max(service.bagMLProgressTotal, 1))")
-                    .font(.caption.monospacedDigit())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary, in: Capsule())
+        Button {
+            showBagMLSheet = true
+        } label: {
+            if service.isScanningBagML {
+                Label {
+                    Text(verbatim: "Model \(service.bagMLProgressCompleted)/\(max(service.bagMLProgressTotal, 1))")
+                        .monospacedDigit()
+                } icon: {
+                    Image(systemName: "cpu")
+                }
+            } else {
+                Label("Model", systemImage: "cpu")
             }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .help("Scanning photos with Apple Vision on-device")
         }
+        .help("Open the Model sheet (⌘L)")
+        .keyboardShortcut("l", modifiers: .command)
+        .fixedSize()
     }
 }
 
@@ -210,24 +207,6 @@ private struct CuratorActionToolbarButtons: View {
         .keyboardShortcut("z", modifiers: [.command, .shift])
 
         Button {
-            service.saveAndBackup()
-        } label: {
-            Image(systemName: "externaldrive.badge.checkmark")
-        }
-        .help("Save & Backup (⌘S)")
-        .keyboardShortcut("s", modifiers: .command)
-
-        Button {
-            Task {
-                await service.syncAlbum(retryPendingExif: true)
-            }
-        } label: {
-            Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-        }
-        .disabled(service.isSyncing)
-        .keyboardShortcut("r", modifiers: [.command, .shift])
-
-        Button {
             showSettings = true
         } label: {
             Image(systemName: "gearshape")
@@ -238,9 +217,9 @@ private struct CuratorActionToolbarButtons: View {
         Button {
             showExportSheet = true
         } label: {
-            Label("Export", systemImage: "square.and.arrow.up")
+            Label("Print Pack", systemImage: "printer")
         }
-        .help("Export Web Bundle or Print Pack (⌘E)")
+        .help("Export a Print Pack for the zine (⌘E)")
         .keyboardShortcut("e", modifiers: .command)
     }
 }

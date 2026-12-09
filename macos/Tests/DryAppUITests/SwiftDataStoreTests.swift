@@ -11,8 +11,8 @@ final class SwiftDataStoreTests: XCTestCase {
         let presets = try container.mainContext.fetch(
             FetchDescriptor<ExportPreset>(sortBy: [SortDescriptor(\.name)])
         )
-        XCTAssertEqual(presets.count, 2)
-        XCTAssertEqual(presets.map(\.name), ["A5 Zine 3mm Bleed", "Web Archive Default"])
+        XCTAssertEqual(presets.map(\.name), ["A5 Zine 3mm Bleed"])
+        XCTAssertEqual(presets.first?.target, .print)
     }
 
     func testSafeMergeWithNullifyAndSplitLock() throws {

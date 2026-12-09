@@ -90,14 +90,6 @@ struct BagMLRecomputeOutput: Sendable {
 public final class PhotoIngestionService {
     enum DefaultsKey {
         static let albumTitle = "dry.albumTitle"
-        static let maxTimeDelta = "dry.maxTimeDelta"
-        static let maxDistanceMeters = "dry.maxDistanceMeters"
-        static let missingGPSTimeDelta = "dry.missingGPSTimeDelta"
-        static let resolutionFloorPx = "dry.resolutionFloorPx"
-        static let allowNetworkDownload = "dry.allowNetworkDownload"
-        static let livePublishEnabled = "dry.livePublishEnabled"
-        static let livePublishEndpoint = "dry.livePublishEndpoint"
-        static let livePublishGPSPolicy = "dry.livePublishGPSPolicy"
         static let bagMLAutoAcceptThreshold = "dry.bagMLAutoAcceptThreshold"
         static let bagMLAutoAcceptedIDs = "dry.bagMLAutoAcceptedIDs"
         static let dismissedDuplicatePairs = "dry.dismissedDuplicatePairs"
@@ -136,42 +128,13 @@ public final class PhotoIngestionService {
     public var albumTitle: String {
         didSet { defaults.set(albumTitle, forKey: DefaultsKey.albumTitle) }
     }
-    public var maxTimeDelta: Double {
-        didSet { defaults.set(maxTimeDelta, forKey: DefaultsKey.maxTimeDelta) }
-    }
-    public var maxDistanceMeters: Double {
-        didSet { defaults.set(maxDistanceMeters, forKey: DefaultsKey.maxDistanceMeters) }
-    }
-    public var missingGPSTimeDelta: Double {
-        didSet { defaults.set(missingGPSTimeDelta, forKey: DefaultsKey.missingGPSTimeDelta) }
-    }
-    public var resolutionFloorPx: Int {
-        didSet { defaults.set(resolutionFloorPx, forKey: DefaultsKey.resolutionFloorPx) }
-    }
-    public var allowNetworkDownload: Bool {
-        didSet { defaults.set(allowNetworkDownload, forKey: DefaultsKey.allowNetworkDownload) }
-    }
-    public var livePublishEnabled: Bool {
-        didSet {
-            defaults.set(livePublishEnabled, forKey: DefaultsKey.livePublishEnabled)
-            refreshLivePublishStatus()
-            if livePublishEnabled {
-                scheduleLivePublish()
-            }
-        }
-    }
-    public var livePublishEndpoint: String {
-        didSet {
-            defaults.set(livePublishEndpoint, forKey: DefaultsKey.livePublishEndpoint)
-            refreshLivePublishStatus()
-        }
-    }
-    public var livePublishGPSPolicy: GPSPolicy {
-        didSet {
-            defaults.set(livePublishGPSPolicy.rawValue, forKey: DefaultsKey.livePublishGPSPolicy)
-            scheduleLivePublish()
-        }
-    }
+    /// Fixed curation rules. They were settings once; nobody changed them, so they live here.
+    public let clusterConfig = ClusterConfig()
+    public let resolutionFloorPx = 1600
+    public let allowNetworkDownload = true
+    /// Public coordinates are always snapped to a ~150 m grid (ADR 0004).
+    public let livePublishGPSPolicy: GPSPolicy = .coarsen150m
+    public let livePublishEndpoint = PhotoIngestionService.defaultLiveEndpoint
 
     public var authorizationStatus: PHAuthorizationStatus = .notDetermined
     public var availableAlbums: [AlbumOption] = []
@@ -180,7 +143,6 @@ public final class PhotoIngestionService {
     public var progressTotal: Int = 0
     public var lastSyncSummary: String?
     public var errorMessage: String?
-    public var lastBackupPath: String?
     public var syncGeneration: Int = 0
     public var livePublishStatus: LivePublishStatus = .idle(syncedCount: 0, lastPublishedAt: nil)
     public var lastLivePublishAt: Date?
@@ -269,18 +231,7 @@ public final class PhotoIngestionService {
             ?? ((defaults === UserDefaults.standard && !Self.isRunningUnderXCTest) ? Self.defaultStatusSnapshotURL() : nil)
 
         self.albumTitle = defaults.string(forKey: DefaultsKey.albumTitle) ?? "BikeBags"
-        self.maxTimeDelta = defaults.object(forKey: DefaultsKey.maxTimeDelta) as? Double ?? 90.0
-        self.maxDistanceMeters = defaults.object(forKey: DefaultsKey.maxDistanceMeters) as? Double ?? 15.0
-        self.missingGPSTimeDelta = defaults.object(forKey: DefaultsKey.missingGPSTimeDelta) as? Double ?? 15.0
-        let savedFloor = defaults.integer(forKey: DefaultsKey.resolutionFloorPx)
-        self.resolutionFloorPx = savedFloor > 0 ? savedFloor : 1600
-        self.allowNetworkDownload = defaults.object(forKey: DefaultsKey.allowNetworkDownload) as? Bool ?? true
 
-        self.livePublishEnabled = defaults.object(forKey: DefaultsKey.livePublishEnabled) as? Bool ?? true
-        let savedEndpoint = defaults.string(forKey: DefaultsKey.livePublishEndpoint)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.livePublishEndpoint = (savedEndpoint?.isEmpty == false) ? savedEndpoint! : Self.defaultLiveEndpoint
-        let savedGPSPolicy = defaults.string(forKey: DefaultsKey.livePublishGPSPolicy).flatMap(GPSPolicy.init(rawValue:)) ?? .coarsen150m
-        self.livePublishGPSPolicy = savedGPSPolicy
         let savedThreshold = defaults.double(forKey: DefaultsKey.bagMLAutoAcceptThreshold)
         self.bagMLAutoAcceptThreshold = savedThreshold > 0 ? savedThreshold : 0.90
         self.autoAcceptedBagOriginIDs = Set(
@@ -708,11 +659,6 @@ public final class PhotoIngestionService {
         for capture: Capture,
         in specimens: [Specimen]
     ) -> Specimen? {
-        let config = ClusterConfig(
-            maxTimeDelta: maxTimeDelta,
-            maxDistanceMeters: maxDistanceMeters,
-            missingGPSTimeDelta: missingGPSTimeDelta
-        )
         let anchors: [ClusterPoint?] = specimens.map { specimen in
             guard !specimen.clusterLocked, let anchor = specimen.anchorCapture else { return nil }
             return anchor.clusterPoint
@@ -720,7 +666,7 @@ public final class PhotoIngestionService {
         return ClusterEngine.matchingAnchorIndex(
             for: capture.clusterPoint,
             anchors: anchors,
-            config: config
+            config: clusterConfig
         ).map { specimens[$0] }
     }
 

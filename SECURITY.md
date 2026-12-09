@@ -12,7 +12,8 @@ issue for an unpatched vulnerability or exposed credential.
   by reference and never modifies or deletes assets in Photos.
 - **Public privacy:** Images uploaded to R2 (`dry-media`) have EXIF and GPS
   metadata stripped before upload. Coordinates published in `specimens.json`
-  are snapped onto a 150-metre grid.
+  are snapped onto a 150-metre grid. The policy is fixed in `Dry.app`, and the
+  Worker refuses a manifest with `gpsPolicy: "exact"`.
 - **Publish authentication:** Write routes under `/api/publish/*` require a
   bearer token verified in `web/worker/index.js` using constant-time SHA-256
   comparison against `DRY_PUBLISH_TOKEN`. The Worker fails closed (`503`) if the

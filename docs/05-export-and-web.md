@@ -2,7 +2,7 @@
 
 ## Web Archive Bundle (`web` target)
 
-`LivePublishService` (live, to R2) and `WebBundleExporter` (offline folder) both build the Bundle through `WebPlateBuilder`, so both match [spec/bundle.schema.json](../spec/bundle.schema.json). `macos/` and `web/` share no code and communicate only through this Bundle.
+`LivePublishService` builds the Bundle through `WebPlateBuilder` and publishes it live to R2. It matches [spec/bundle.schema.json](../spec/bundle.schema.json). `macos/` and `web/` share no code and communicate only through this Bundle.
 
 ### Inclusion and slug stability
 
@@ -25,12 +25,9 @@ For each curated Specimen, `CropRenderer` renders the straightened, cropped Hero
 
 ### Public GPS policy
 
-Public Bundle exports default to `coarsen150m` so exact street addresses near private residences are not published (see [0004. Public GPS coarsening](../adr/0004-public-gps-coarsening.md)). Supported `gpsPolicy` settings in `ExportPreset`:
+The live archive always publishes `coarsen150m`: a deterministic snap to a ~150-meter grid cell in Amsterdam (~`0.00135` degrees latitude, ~`0.0022` degrees longitude), so exact street addresses near homes are not published (see [0004](../adr/0004-public-gps-coarsening.md) and [0007](../adr/0007-fixed-settings-and-print-only-export.md)). The policy is a constant in `Dry.app`, not a setting. The Worker refuses a manifest with `gpsPolicy: "exact"`, and `pnpm check:live` fails if the live manifest is exact.
 
-- `coarsen150m` (default): Deterministic snap to a ~150-meter grid cell in Amsterdam (~`0.00135` degrees latitude, `~0.0022` degrees longitude).
-- `buurtCentroid`: Emit the center coordinate of the resolved `Buurt` polygon.
-- `omit`: Strip `latitude` and `longitude`, keeping administrative names (`buurt`, `wijk`, `stadsdeel`) only.
-- `exact`: Emit raw WGS84 coordinates (disabled by default; intended only for private archive backups).
+The schema still lists `buurtCentroid`, `omit` and `exact` so that older Bundles validate.
 
 ## Print / Zine Pack (`print` target)
 
@@ -51,7 +48,7 @@ The public site runs on `https://dry.michellzappa.com`:
 - **Live R2 sync**: Cloudflare R2 bucket (`dry-media`, bound as `MEDIA`) holds live `data/specimens.json` and `images/<slug>/{master,1600,800}.jpg`. `Dry.app` (`LivePublishService`) debounces changes (1.2s), uploads changed plates concurrently in batches of 4 with checkpoints every 20 plates, skips isolated missing assets cleanly in multi-plate batches, and writes `specimens.json` to authenticated `/api/publish/*` routes using the Keychain/Worker `DRY_PUBLISH_TOKEN` secret (fail-closed if unset).
 - **Analytics**: cookieless Plausible through first-party Worker routes `/api/script.js` and `/api/event` (see [analytics.md](analytics.md)).
 - **Appearance**: light and dark themes follow `prefers-color-scheme`, including the Leaflet map.
-- **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[id]` (with `301` redirects from legacy `/specimen/dry-0001` links), Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2. Offline export (`pnpm import:bundle`, `pnpm media:sync`) remains supported.
+- **Live client & Worker routes**: `LiveArchiveProvider` fetches `/api/specimens.json` on load and window focus, updating `/`, `/map`, and `/about` without site rebuilds. The Worker serves `/specimen/[id]` (with `301` redirects from legacy `/specimen/dry-0001` links), Markdown twins (`<route>.md`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, and `/llms-full.txt` directly from R2.
 
 ### Routes
 

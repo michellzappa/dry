@@ -134,7 +134,7 @@ public struct RenderedWebVariants: Sendable {
     public let w800: CropRenderResult
 }
 
-/// Shared job builder, manifest mapper, and CoreGraphics plate renderer for WebBundleExporter and LivePublishService.
+/// Shared job builder, manifest mapper, and CoreGraphics plate renderer for LivePublishService and the Print Pack ML context.
 public enum WebPlateBuilder {
     @MainActor
     public static func buildJobs(
@@ -382,6 +382,12 @@ public enum WebPlateBuilder {
         return withRecord.first ?? jobs.first
     }
 
+    /// A visual origin guess publishes at this confidence with this lead over the runner-up.
+    /// Leave-one-out on 87 hand labels (2026-12-09): 0.65 kept 95% precision and covered
+    /// 40 of 87 bikes, where 0.72 covered 20. Re-check before you lower it again.
+    public static let originPublishConfidence = 0.65
+    public static let originPublishLead = 0.15
+
     @MainActor
     public static func resolveEffectiveTags(
         specimen: Specimen,
@@ -414,7 +420,7 @@ public enum WebPlateBuilder {
             }
         } else if let top = prediction?.topCandidates.first {
             let runnerUp = prediction?.topCandidates.dropFirst().first?.confidence ?? 0.0
-            let clearVisualLead = top.confidence >= 0.72 && (top.confidence - runnerUp) >= 0.15
+            let clearVisualLead = top.confidence >= originPublishConfidence && (top.confidence - runnerUp) >= originPublishLead
             if top.source == .ocr || top.source == .combined || clearVisualLead {
                 effectiveOrigin = top.label
                 originSource = .model
