@@ -63,7 +63,12 @@ dry/
 ### `DryAppUI` (app layer)
 
 - **`Models/SwiftDataModels.swift`**: `Specimen`, `Capture`, `ExportPreset`, and `DryModelContainer` (store and Application Support paths).
-- **`Services/PhotoIngestionService.swift`**: The `@MainActor` coordinator for the whole app. It observes `PHPhotoLibrary`, runs EXIF extraction in a `TaskGroup` capped at 4 off the main actor, clusters, resolves geo, owns every curation mutation and its undo stack, runs Bag ML scans and recomputes, plans duplicates, schedules live publishing, and writes the backup and `app-status.json`.
+- **`Services/PhotoIngestionService*.swift`**: The `@MainActor` coordinator for the whole app, one class split by job:
+  - `PhotoIngestionService.swift`: state, settings, start-up, PhotoKit observation, album sync, EXIF extraction in a `TaskGroup` capped at 4 off the main actor, clustering (`ClusterEngine`) and geo lookup.
+  - `+Curation.swift`: every curation edit (status, tags, Framing, Hero, split, merge, confirm) and the undo stack.
+  - `+LivePublish.swift`: live publish scheduling (1.2 s debounce) and status.
+  - `+BagML.swift`: feature scans, prediction recompute, auto-accept, duplicate groups, Create ML export.
+  - `+Backup.swift`: SwiftData saves, `dry-library-backup.json`, and `app-status.json`.
 - **`Services/PhotoImageLoader.swift`**: PhotoKit thumbnails and canvas images with a RAM and disk thumbnail cache.
 - **`Services/OnDeviceBagMLService.swift`**: Vision feature print, saddle HSV histogram and OCR extraction, `bag-ml-cache.plist`, saliency crop, and Create ML export.
 - **`Services/WebPlateBuilder.swift`**: Shared by live publish and Bundle export. Builds plate jobs, resolves effective tags (human or model), builds the ML summary, and renders the three JPEG variants.
@@ -72,7 +77,7 @@ dry/
 - **`Services/LibraryBackupService.swift`**: Writes and imports `dry-library-backup.json` with atomic replacement.
 - **`Services/KeychainStore.swift`**: Live publish token.
 - **`Services/ExifExtractor.swift`**: Reads image headers through PhotoKit and ImageIO, with iCloud retry state.
-- **`Views/`**: `CuratorRootView` (window, toolbar, footer), `CatalogView` (grid, map, filters, bulk edits, duplicates), `SpecimenDetailSheet` (Inspector), `FramingCanvasView`, `BagMLSheet` (Model sheet), `ExportSheet`, `SettingsView`, `TaxonomyFieldView`. See [04-triage-and-ui.md](04-triage-and-ui.md).
+- **`Views/`**: `CuratorRootView` (window, toolbar, footer), `CatalogView` (state and snapshot in the main file; `+Filtering`, `+Toolbar`, `+Content` for grid, map and duplicates, `+Selection` for keys and bulk edits), `CatalogTileView`, `RightClickObserver`, `SpecimenDetailSheet` (Inspector; `+Canvas`, `+Tags`, `+Actions`), `FramingCanvasView`, `BagMLSheet` (Model sheet), `ExportSheet`, `SettingsView`, `TaxonomyFieldView`. See [04-triage-and-ui.md](04-triage-and-ui.md).
 
 ### Local state outside SwiftData
 
