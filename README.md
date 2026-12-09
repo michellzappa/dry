@@ -26,6 +26,7 @@ Run `./scripts/verify --all` (or `./scripts/verify --changed`) to check shared c
 - [Architecture and GeoJSON pipeline](docs/03-architecture.md)
 - [Curation UI, shortcuts, and camera calibration](docs/04-triage-and-ui.md)
 - [Export contracts and web archive](docs/05-export-and-web.md)
+- [Web style guide](docs/07-style-guide.md)
 - [Milestones](docs/MILESTONES.md) and [Roadmap](docs/06-roadmap.md)
 - [Analytics data sheet](docs/analytics.md)
 - [Build notes from the first two days](docs/learnings.md) (source material for a blog post, not a spec)

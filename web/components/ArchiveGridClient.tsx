@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import { IndexSelect } from "@/components/ui/IndexSelect";
 import {
   BIKE_STATE_FALLBACK_OPTIONS,
   SADDLE_FACING_FALLBACK_OPTIONS,
@@ -19,6 +20,12 @@ import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 const PAGE_SIZE = 24;
 
 type SortMode = "newest" | "oldest" | "neighborhood";
+
+const SORT_OPTIONS: { value: SortMode; label: string }[] = [
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "neighborhood", label: "Neighborhood" },
+];
 
 type FilterAxis =
   | "neighborhood"
@@ -440,6 +447,25 @@ export function ArchiveGridClient({
     setVisibleCount(PAGE_SIZE);
   }
 
+  const filterFields: {
+    label: string;
+    value: string;
+    set: (value: string) => void;
+    facet: FacetGroup;
+    show: boolean;
+  }[] = [
+    { label: "Neighborhood", value: neighborhoodFilter, set: setNeighborhoodFilter, facet: filterFacets.neighborhoods, show: true },
+    { label: "Bag origin", value: bagOriginFilter, set: setBagOriginFilter, facet: filterFacets.bagOrigins, show: true },
+    { label: "Bag type", value: bagTypeFilter, set: setBagTypeFilter, facet: filterFacets.bagTypes, show: hasAny.bagTypes },
+    { label: "Color", value: bagColorFilter, set: setBagColorFilter, facet: filterFacets.bagColors, show: true },
+    { label: "Brand", value: bikeBrandFilter, set: setBikeBrandFilter, facet: filterFacets.bikeBrands, show: true },
+    { label: "Condition", value: integrityFilter, set: setIntegrityFilter, facet: filterFacets.integrities, show: hasAny.integrities },
+    { label: "Time", value: timeFilter, set: setTimeFilter, facet: filterFacets.timeOfDay, show: true },
+    { label: "Bike state", value: bikeStateFilter, set: setBikeStateFilter, facet: filterFacets.bikeStates, show: hasAny.bikeStates },
+    { label: "Saddle facing", value: saddleFacingFilter, set: setSaddleFacingFilter, facet: filterFacets.saddleFacings, show: hasAny.saddleFacings },
+    { label: "Camera", value: cameraFilter, set: setCameraFilter, facet: filterFacets.cameras, show: true },
+  ].filter((field) => field.show || Boolean(field.value));
+
   const displayed = useMemo(
     () => filtered.slice(0, visibleCount),
     [filtered, visibleCount]
@@ -473,224 +499,42 @@ export function ArchiveGridClient({
 
   return (
     <section aria-label="Specimen catalog" className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2 border-y border-[var(--line-hairline)] py-3 text-xs">
-        <select
-          aria-label="Filter by neighborhood"
-          value={neighborhoodFilter}
-          onChange={(e) => {
-            setNeighborhoodFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">
-            All neighborhoods ({filterFacets.neighborhoods.total})
-          </option>
-          {filterFacets.neighborhoods.options.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
-            </option>
+      <div className="space-y-4 border-y border-[var(--line-hairline)] py-5">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+          {filterFields.map((field) => (
+            <IndexSelect
+              key={field.label}
+              label={field.label}
+              value={field.value}
+              onChange={(value) => {
+                field.set(value);
+                setVisibleCount(PAGE_SIZE);
+              }}
+              options={field.facet.options}
+              emptyLabel="All"
+              emptyCount={field.facet.total}
+            />
           ))}
-        </select>
-
-        <select
-          aria-label="Filter by bag origin"
-          value={bagOriginFilter}
-          onChange={(e) => {
-            setBagOriginFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">
-            All bag origins ({filterFacets.bagOrigins.total})
-          </option>
-          {filterFacets.bagOrigins.options.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
-            </option>
-          ))}
-        </select>
-
-        {(hasAny.bagTypes || Boolean(bagTypeFilter)) && (
-          <select
-            aria-label="Filter by bag type"
-            value={bagTypeFilter}
-            onChange={(e) => {
-              setBagTypeFilter(e.target.value);
+          <IndexSelect
+            label="Sort"
+            value={sortMode}
+            onChange={(value) => {
+              setSortMode(value as SortMode);
               setVisibleCount(PAGE_SIZE);
             }}
-            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-          >
-            <option value="">
-              All bag types ({filterFacets.bagTypes.total})
-            </option>
-            {filterFacets.bagTypes.options.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} ({item.count})
-              </option>
-            ))}
-          </select>
-        )}
+            options={SORT_OPTIONS}
+          />
+        </div>
 
-        <select
-          aria-label="Filter by bag color"
-          value={bagColorFilter}
-          onChange={(e) => {
-            setBagColorFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">All colors ({filterFacets.bagColors.total})</option>
-          {filterFacets.bagColors.options.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter by bike brand"
-          value={bikeBrandFilter}
-          onChange={(e) => {
-            setBikeBrandFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">
-            All brands ({filterFacets.bikeBrands.total})
-          </option>
-          {filterFacets.bikeBrands.options.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
-            </option>
-          ))}
-        </select>
-
-        {(hasAny.integrities || Boolean(integrityFilter)) && (
-          <select
-            aria-label="Filter by integrity"
-            value={integrityFilter}
-            onChange={(e) => {
-              setIntegrityFilter(e.target.value);
-              setVisibleCount(PAGE_SIZE);
-            }}
-            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-          >
-            <option value="">
-              All conditions ({filterFacets.integrities.total})
-            </option>
-            {filterFacets.integrities.options.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} ({item.count})
-              </option>
-            ))}
-          </select>
-        )}
-
-        <select
-          aria-label="Filter by time of day"
-          value={timeFilter}
-          onChange={(e) => {
-            setTimeFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">All times ({filterFacets.timeOfDay.total})</option>
-          {filterFacets.timeOfDay.options.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
-            </option>
-          ))}
-        </select>
-
-        {(hasAny.bikeStates || Boolean(bikeStateFilter)) && (
-          <select
-            aria-label="Filter by bike state"
-            value={bikeStateFilter}
-            onChange={(e) => {
-              setBikeStateFilter(e.target.value);
-              setVisibleCount(PAGE_SIZE);
-            }}
-            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-          >
-            <option value="">
-              All states ({filterFacets.bikeStates.total})
-            </option>
-            {filterFacets.bikeStates.options.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} ({item.count})
-              </option>
-            ))}
-          </select>
-        )}
-
-        {(hasAny.saddleFacings || Boolean(saddleFacingFilter)) && (
-          <select
-            aria-label="Filter by saddle facing"
-            value={saddleFacingFilter}
-            onChange={(e) => {
-              setSaddleFacingFilter(e.target.value);
-              setVisibleCount(PAGE_SIZE);
-            }}
-            className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-          >
-            <option value="">
-              All facings ({filterFacets.saddleFacings.total})
-            </option>
-            {filterFacets.saddleFacings.options.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label} ({item.count})
-              </option>
-            ))}
-          </select>
-        )}
-
-        <select
-          aria-label="Filter by camera profile"
-          value={cameraFilter}
-          onChange={(e) => {
-            setCameraFilter(e.target.value);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="">All cameras ({filterFacets.cameras.total})</option>
-          {filterFacets.cameras.options.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label} ({item.count})
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Sort specimens"
-          value={sortMode}
-          onChange={(e) => {
-            setSortMode(e.target.value as SortMode);
-            setVisibleCount(PAGE_SIZE);
-          }}
-          className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5"
-        >
-          <option value="newest">Sort: Newest</option>
-          <option value="oldest">Sort: Oldest</option>
-          <option value="neighborhood">Sort: Neighborhood</option>
-        </select>
-
-        <div className="ml-auto flex items-center gap-3">
-          <span className="mono-meta text-[var(--ink-muted)]">
-            {filtered.length} / {specimens.length}
+        <div className="flex items-center justify-between gap-3">
+          <span className="mono-meta text-xs text-[var(--ink-muted)]">
+            {filtered.length === specimens.length
+              ? `${specimens.length} plates`
+              : `${filtered.length} of ${specimens.length} plates`}
           </span>
           {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 hover:border-[var(--ink-primary)]"
-            >
-              Reset
+            <button type="button" onClick={resetFilters} className="text-action">
+              Clear filters
             </button>
           )}
         </div>
@@ -769,14 +613,14 @@ export function ArchiveGridClient({
               <button
                 type="button"
                 onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]"
+                className="action"
               >
                 Load more (+{Math.min(PAGE_SIZE, filtered.length - visibleCount)})
               </button>
               <button
                 type="button"
                 onClick={() => setVisibleCount(filtered.length)}
-                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[var(--ink-muted)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]"
+                className="text-action"
               >
                 Show all
               </button>

@@ -143,7 +143,7 @@ export function AboutMLShowcase({
   return (
     <div className="space-y-10">
       <section className="space-y-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+        <h2 className="section-title">
           Model scorecard
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -196,7 +196,7 @@ export function AboutMLShowcase({
       {exemplar && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+            <h2 className="section-title">
               How the model reads one saddle
             </h2>
             <p className="text-xs text-[var(--ink-muted)]">
@@ -208,7 +208,7 @@ export function AboutMLShowcase({
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="mono-meta text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <p className="eyebrow">
                   1. Auto-framed plate
                 </p>
                 <a
@@ -234,7 +234,7 @@ export function AboutMLShowcase({
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="mono-meta text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <p className="eyebrow">
                   2. Extracted signals
                 </p>
                 <div className="space-y-2 text-xs">
@@ -287,7 +287,7 @@ export function AboutMLShowcase({
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="mono-meta text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <p className="eyebrow">
                   3. Nearest hand-labeled bikes
                 </p>
                 {exemplarNeighbors.length > 0 ? (
@@ -334,7 +334,7 @@ export function AboutMLShowcase({
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="mono-meta text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
+                <p className="eyebrow">
                   4. Published result
                 </p>
                 <dl className="divide-y divide-[var(--line-hairline)] text-xs">
@@ -386,7 +386,7 @@ export function AboutMLShowcase({
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              <h2 className="section-title">
                 How the model sees the collection
               </h2>
               <p className="mt-1 text-xs text-[var(--ink-muted)]">
@@ -394,26 +394,20 @@ export function AboutMLShowcase({
                 are hand-labeled training bikes.
               </p>
             </div>
-            <div className="flex items-center gap-1 rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs">
+            <div className="flex items-baseline gap-4">
               <button
                 type="button"
                 onClick={() => setClusterMode("clusters")}
-                className={`rounded px-2.5 py-1 ${
-                  clusterMode === "clusters"
-                    ? "bg-[var(--ink-primary)] text-[var(--bg-surface)]"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                }`}
+                aria-pressed={clusterMode === "clusters"}
+                className="choice"
               >
                 Visual clusters
               </button>
               <button
                 type="button"
                 onClick={() => setClusterMode("colors")}
-                className={`rounded px-2.5 py-1 ${
-                  clusterMode === "colors"
-                    ? "bg-[var(--ink-primary)] text-[var(--bg-surface)]"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                }`}
+                aria-pressed={clusterMode === "colors"}
+                className="choice"
               >
                 Color spectrum
               </button>

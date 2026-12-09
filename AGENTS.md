@@ -40,6 +40,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - `macos/` and `web/` communicate only through [spec/taxonomy.json](spec/taxonomy.json) and exported bundles that pass [spec/bundle.schema.json](spec/bundle.schema.json).
 - Never commit exported image binaries, private library backups, or publish tokens to git. Curated metadata (`data/specimens.json`) and plates live in Cloudflare R2 (`dry-media`), uploaded by `Dry.app` using the Keychain and Worker `DRY_PUBLISH_TOKEN` secret boundary (fail-closed on the Worker if unset).
 - Tag guesses run on the Mac only ([adr/0006](adr/0006-on-device-vision-model.md)). A human label always wins over a model guess. The model trains only on hand-verified labels, never on its own or auto-accepted guesses. Every published plate is EXIF-stripped.
+- Web pages follow [docs/07-style-guide.md](docs/07-style-guide.md). Use its tokens and control classes (`IndexSelect`, `.choice`, `.toggle`, `.action`, `.text-action`). Never style a control inline or add a color outside the tokens.
 - Public web copy passes through `~/.claude/skills/humanizer`, uses no em dashes, and computes all counts dynamically from `/api/specimens.json`.
 - `macos/project.yml` is the source of truth for XcodeGen. Never edit `.xcodeproj` by hand.
 - Run heavy `xcodebuild` commands on `mz-mini` through `remote-build`. Do not run heavy Xcode builds on the laptop.

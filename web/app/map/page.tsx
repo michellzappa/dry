@@ -39,7 +39,7 @@ export default function MapPage() {
   return (
     <div className="space-y-6">
       <section className="space-y-2">
-        <p className="mono-meta text-[11px] uppercase tracking-[0.14em] text-[var(--ink-muted)]">
+        <p className="eyebrow">
           {siteCopy.home.eyebrow}
         </p>
         <h1 className="text-2xl font-semibold tracking-tight">
