@@ -1024,6 +1024,26 @@ function buildLlmsFullTxt(bundle, taxonomy, origin) {
   return fullDocs.join("\n");
 }
 
+// WhatsApp drops a link preview whose image is over about 300 KB.
+const SHARE_IMAGE_MAX_BYTES = 300_000;
+const SITE_SHARE_CARD = { path: "/og/index.jpg", width: 1200, height: 630, alt: siteCopy.home.ogAlt };
+
+// A sighting page shares its own 800px plate when that file is small enough,
+// and the site's share card otherwise.
+async function pickShareImage(env, specimen) {
+  const rel = String(specimen?.images?.w800 || "").replace(/^\/+/, "");
+  if (!rel || !env.MEDIA) return SITE_SHARE_CARD;
+  try {
+    const head = await env.MEDIA.head(rel);
+    if (!head || head.size > SHARE_IMAGE_MAX_BYTES) return SITE_SHARE_CARD;
+  } catch {
+    return SITE_SHARE_CARD;
+  }
+  const rawW = Number(specimen.images?.width) || 1280;
+  const rawH = Number(specimen.images?.height) || 1600;
+  return { path: `/media/${rel}`, width: 800, height: Math.round((800 * rawH) / rawW), alt: null };
+}
+
 function renderSpecimenHtml({
   bundle,
   specimen,
@@ -1032,6 +1052,7 @@ function renderSpecimenHtml({
   taxonomy,
   stylesheets,
   origin,
+  shareImage,
 }) {
   const specimens = Array.isArray(orderedSpecimens)
     ? orderedSpecimens
@@ -1201,13 +1222,10 @@ function renderSpecimenHtml({
   const pageTitle = `${shortPlace} (${capturedDay}) | ${siteCopy.siteName}`;
   const description = `${altText}.`;
   const canonicalUrl = `${origin}/specimen/${key}`;
-  const ogImageUrl = `${origin}${img1600}`;
-  const rawW = Number(specimen.images?.width) || 1280;
-  const rawH = Number(specimen.images?.height) || 1600;
-  const rawLongEdge = Math.max(rawW, rawH, 1);
-  const ogScale = rawLongEdge > 1600 ? 1600 / rawLongEdge : 1;
-  const ogWidth = Math.round(rawW * ogScale);
-  const ogHeight = Math.round(rawH * ogScale);
+  const ogImageUrl = `${origin}${shareImage.path}`;
+  const ogWidth = shareImage.width;
+  const ogHeight = shareImage.height;
+  const ogAlt = shareImage.alt || altText;
   const richJsonLd = JSON.stringify({
     "@context": "https://schema.org",
     "@graph": [
@@ -1216,7 +1234,7 @@ function renderSpecimenHtml({
         name: pageTitle,
         description,
         url: canonicalUrl,
-        image: ogImageUrl,
+        image: `${origin}${img1600}`,
         dateCreated: specimen.capturedAt,
       },
       {
@@ -1259,12 +1277,12 @@ function renderSpecimenHtml({
     <meta property="og:image" content="${escapeHtml(ogImageUrl)}">
     <meta property="og:image:width" content="${ogWidth}">
     <meta property="og:image:height" content="${ogHeight}">
-    <meta property="og:image:alt" content="${escapeHtml(altText)}">
+    <meta property="og:image:alt" content="${escapeHtml(ogAlt)}">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="${escapeHtml(pageTitle)}">
     <meta name="twitter:description" content="${escapeHtml(description)}">
     <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
-    <meta name="twitter:image:alt" content="${escapeHtml(altText)}">
+    <meta name="twitter:image:alt" content="${escapeHtml(ogAlt)}">
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
     <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
     <link rel="alternate" type="application/rss+xml" title="${escapeHtml(siteCopy.siteName)}" href="/feed.xml">
@@ -1742,6 +1760,7 @@ export default {
         taxonomy,
         stylesheets: shellAssets.stylesheets || [],
         origin: url.origin,
+        shareImage: await pickShareImage(env, specimen),
       });
 
       return textResponse(
