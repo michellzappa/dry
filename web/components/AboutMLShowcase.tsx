@@ -208,7 +208,7 @@ export function AboutMLShowcase({
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="eyebrow">
+                <p className="meta-label">
                   1. Auto-framed plate
                 </p>
                 <a
@@ -234,7 +234,7 @@ export function AboutMLShowcase({
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="eyebrow">
+                <p className="meta-label">
                   2. Extracted signals
                 </p>
                 <div className="space-y-2 text-xs">
@@ -287,7 +287,7 @@ export function AboutMLShowcase({
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="eyebrow">
+                <p className="meta-label">
                   3. Nearest hand-labeled bikes
                 </p>
                 {exemplarNeighbors.length > 0 ? (
@@ -334,7 +334,7 @@ export function AboutMLShowcase({
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
-                <p className="eyebrow">
+                <p className="meta-label">
                   4. Published result
                 </p>
                 <dl className="divide-y divide-[var(--line-hairline)] text-xs">

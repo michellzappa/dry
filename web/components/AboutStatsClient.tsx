@@ -35,7 +35,7 @@ function BreakdownCard({
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-paper)]">
                   <div
-                    className="h-full rounded-full bg-[var(--accent-blue)] opacity-75"
+                    className="h-full rounded-full bg-[var(--ink-primary)] opacity-60"
                     style={{ width: `${pct}%` }}
                   />
                 </div>

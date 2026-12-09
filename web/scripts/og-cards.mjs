@@ -75,7 +75,7 @@ function mattedPlate({ dataUri, width, height, pad = 6 }) {
         display: "flex",
         padding: pad,
         backgroundColor: "#ffffff",
-        border: "1px solid #dad7ce",
+        border: "1px solid #dcdcdc",
         borderRadius: 4,
       },
     },
@@ -93,14 +93,13 @@ function mattedPlate({ dataUri, width, height, pad = 6 }) {
           style: {
             width,
             height,
-            backgroundColor: "#e6e4dc",
+            backgroundColor: "#ececec",
           },
         })
   );
 }
 
 function cardElement({
-  eyebrow,
   headline,
   description,
   routePath,
@@ -126,10 +125,10 @@ function cardElement({
         justifyContent: "space-between",
         gap: 44,
         padding: "48px 56px",
-        backgroundColor: "#f6f5f1",
-        color: "#181816",
+        backgroundColor: "#fafafa",
+        color: "#111111",
         fontFamily: "Inter",
-        border: "1px solid #e3e1d9",
+        border: "1px solid #e2e2e2",
       },
     },
     h(
@@ -167,7 +166,7 @@ function cardElement({
                 height: 44,
                 style: {
                   borderRadius: 10,
-                  border: "1px solid #e3e1d9",
+                  border: "1px solid #e2e2e2",
                 },
               })
             : null,
@@ -191,7 +190,7 @@ function cardElement({
               alignItems: "center",
               padding: "6px 14px",
               borderRadius: 999,
-              backgroundColor: "#1c4e80",
+              backgroundColor: "#111111",
               color: "#ffffff",
               fontSize: 15,
               fontWeight: 600,
@@ -213,23 +212,11 @@ function cardElement({
           "div",
           {
             style: {
-              fontSize: 13,
-              fontWeight: 600,
-              letterSpacing: "0.14em",
-              color: "#63625c",
-            },
-          },
-          eyebrow
-        ),
-        h(
-          "div",
-          {
-            style: {
               fontSize: headlineSize,
               fontWeight: 700,
               lineHeight: 1.08,
               letterSpacing: "-0.03em",
-              color: "#181816",
+              color: "#111111",
             },
           },
           headline
@@ -242,7 +229,7 @@ function cardElement({
                   fontSize: 20,
                   fontWeight: 400,
                   lineHeight: 1.42,
-                  color: "#63625c",
+                  color: "#6b6b6b",
                 },
               },
               shownDescription
@@ -256,15 +243,15 @@ function cardElement({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            borderTop: "1px solid #e3e1d9",
+            borderTop: "1px solid #e2e2e2",
             paddingTop: 18,
             fontSize: 16,
             fontWeight: 600,
-            color: "#63625c",
+            color: "#6b6b6b",
           },
         },
         h("div", {}, `${siteHost}${routePath === "/" ? "" : routePath}`),
-        h("div", { style: { color: "#1c4e80" } }, footerTagline)
+        h("div", { style: { color: "#111111" } }, footerTagline)
       )
     ),
     h(
@@ -297,7 +284,7 @@ function cardElement({
               fontSize: 12,
               fontWeight: 600,
               letterSpacing: "0.1em",
-              color: "#63625c",
+              color: "#6b6b6b",
             },
           },
           "CANAL SIGHTINGS · AMSTERDAM"
@@ -337,7 +324,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       route: "/",
       outName: "index.jpg",
       htmlRel: "index.html",
-      eyebrow: siteCopy.home.eyebrow,
       headline: siteCopy.home.ogHeadline,
       description: siteCopy.home.description,
       sectionLabel: siteCopy.home.ogSectionLabel,
@@ -347,7 +333,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       route: "/map",
       outName: "map.jpg",
       htmlRel: "map.html",
-      eyebrow: siteCopy.home.eyebrow,
       headline: siteCopy.map.ogHeadline,
       description: siteCopy.map.description,
       sectionLabel: siteCopy.map.ogSectionLabel,
@@ -357,7 +342,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       route: "/about",
       outName: "about.jpg",
       htmlRel: "about.html",
-      eyebrow: siteCopy.home.eyebrow,
       headline: siteCopy.about.ogHeadline,
       description: siteCopy.about.description,
       sectionLabel: siteCopy.about.ogSectionLabel,
@@ -374,7 +358,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
 
     const svg = await satori(
       cardElement({
-        eyebrow: config.eyebrow,
         headline: config.headline,
         description: config.description,
         routePath: config.route,
@@ -393,7 +376,7 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
 
     const rendered = new Resvg(svg, {
       fitTo: { mode: "width", value: OG_WIDTH },
-      background: "#f6f5f1",
+      background: "#fafafa",
     }).render();
 
     let jpegData = null;
