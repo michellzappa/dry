@@ -154,7 +154,6 @@ public struct SpecimenDetailSheet: View {
                                 isCropEditing: isCropEditing,
                                 guide: guide,
                                 isMissingFromPhotos: specimen.hasMissingHero,
-                                suggestedCrop: service.pendingSuggestion(for: specimen)?.crop,
                                 onCommitFraming: { updated in
                                     service.updateFraming(updated, for: specimen)
                                 },

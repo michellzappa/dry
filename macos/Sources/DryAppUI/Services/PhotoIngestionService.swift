@@ -139,7 +139,6 @@ private struct UndoSnapshot {
     let integrityRaw: String?
     let bikeStateRaw: String?
     let saddleFacingRaw: String?
-    let pendingSuggestionJSON: Data?
     let wasAutoAcceptedBagOrigin: Bool
 }
 
@@ -173,7 +172,7 @@ private struct BagMLRecomputeOutput: Sendable {
     let cachedCount: Int
 }
 
-/// Coordinates PhotoKit sync, clustering, GeoJSON lookup, Triage mutations, and backups.
+/// Coordinates PhotoKit sync, clustering, GeoJSON lookup, curation edits, and backups.
 @MainActor
 @Observable
 public final class PhotoIngestionService {
@@ -184,8 +183,6 @@ public final class PhotoIngestionService {
         static let missingGPSTimeDelta = "dry.missingGPSTimeDelta"
         static let resolutionFloorPx = "dry.resolutionFloorPx"
         static let allowNetworkDownload = "dry.allowNetworkDownload"
-        static let aiProvider = "dry.aiProvider"
-        static let aiModelId = "dry.aiModelId"
         static let livePublishEnabled = "dry.livePublishEnabled"
         static let livePublishEndpoint = "dry.livePublishEndpoint"
         static let livePublishGPSPolicy = "dry.livePublishGPSPolicy"
@@ -213,7 +210,6 @@ public final class PhotoIngestionService {
     public let taxonomy: TaxonomyCatalog
     public let backupService: LibraryBackupService
     public let imageLoader: PhotoImageLoader
-    public let visionService: VisionSuggestionService
     public let livePublishService: LivePublishService
     public let bagMLService: OnDeviceBagMLService
     private let enableLivePublish: Bool
@@ -243,12 +239,6 @@ public final class PhotoIngestionService {
     public var allowNetworkDownload: Bool {
         didSet { defaults.set(allowNetworkDownload, forKey: DefaultsKey.allowNetworkDownload) }
     }
-    public var aiProvider: AIProviderKind {
-        didSet { defaults.set(aiProvider.rawValue, forKey: DefaultsKey.aiProvider) }
-    }
-    public var aiModelId: String {
-        didSet { defaults.set(aiModelId, forKey: DefaultsKey.aiModelId) }
-    }
     public var livePublishEnabled: Bool {
         didSet {
             defaults.set(livePublishEnabled, forKey: DefaultsKey.livePublishEnabled)
@@ -274,12 +264,10 @@ public final class PhotoIngestionService {
     public var authorizationStatus: PHAuthorizationStatus = .notDetermined
     public var availableAlbums: [AlbumOption] = []
     public var isSyncing: Bool = false
-    public var isRequestingSuggestion: Bool = false
     public var progressCompleted: Int = 0
     public var progressTotal: Int = 0
     public var lastSyncSummary: String?
     public var errorMessage: String?
-    public var suggestionError: String?
     public var lastBackupPath: String?
     public var syncGeneration: Int = 0
     public var livePublishStatus: LivePublishStatus = .idle(syncedCount: 0, lastPublishedAt: nil)
@@ -339,7 +327,6 @@ public final class PhotoIngestionService {
         modelContext: ModelContext,
         backupService: LibraryBackupService = LibraryBackupService(),
         imageLoader: PhotoImageLoader = PhotoImageLoader(),
-        visionService: VisionSuggestionService = VisionSuggestionService(),
         livePublishService: LivePublishService = LivePublishService(),
         bagMLService: OnDeviceBagMLService = OnDeviceBagMLService(),
         observeLibraryChanges: Bool = true,
@@ -355,7 +342,6 @@ public final class PhotoIngestionService {
         self.modelContext = modelContext
         self.backupService = backupService
         self.imageLoader = imageLoader
-        self.visionService = visionService
         self.livePublishService = livePublishService
         self.bagMLService = bagMLService
         self.enableLivePublish = enableLivePublish
@@ -377,11 +363,6 @@ public final class PhotoIngestionService {
         let savedFloor = defaults.integer(forKey: DefaultsKey.resolutionFloorPx)
         self.resolutionFloorPx = savedFloor > 0 ? savedFloor : 1600
         self.allowNetworkDownload = defaults.object(forKey: DefaultsKey.allowNetworkDownload) as? Bool ?? true
-
-        let savedProvider = defaults.string(forKey: DefaultsKey.aiProvider).flatMap(AIProviderKind.init(rawValue:)) ?? .anthropic
-        self.aiProvider = savedProvider
-        let savedModel = defaults.string(forKey: DefaultsKey.aiModelId)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.aiModelId = (savedModel?.isEmpty == false) ? savedModel! : savedProvider.defaultModel
 
         self.livePublishEnabled = defaults.object(forKey: DefaultsKey.livePublishEnabled) as? Bool ?? true
         let savedEndpoint = defaults.string(forKey: DefaultsKey.livePublishEndpoint)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -444,13 +425,6 @@ public final class PhotoIngestionService {
         !redoStack.isEmpty
     }
 
-    public func stopObserving() {
-        if let bridge = observerBridge {
-            PHPhotoLibrary.shared().unregisterChangeObserver(bridge)
-            observerBridge = nil
-        }
-    }
-
     public func startUp() async {
         authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         if authorizationStatus == .notDetermined {
@@ -484,24 +458,6 @@ public final class PhotoIngestionService {
         if isAuthorized {
             refreshAvailableAlbums()
         }
-    }
-
-    public func requestAccessAndSync() async {
-        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        authorizationStatus = status
-        guard isAuthorized else {
-            errorMessage = "Photo Library access is required to read the \(albumTitle) album."
-            Self.logger.error("Photos authorization denied (status=\(status.rawValue, privacy: .public))")
-            writeStatusSnapshot()
-            return
-        }
-        Self.logger.info("Photos authorization granted")
-        refreshAvailableAlbums()
-        await syncAlbum(retryPendingExif: true)
-        if enableBagML && !isScanningBagML {
-            scanAllForBagML(publishOnCompletion: true)
-        }
-        writeStatusSnapshot()
     }
 
     public func refreshAvailableAlbums() {
@@ -1226,150 +1182,6 @@ public final class PhotoIngestionService {
         syncGeneration += 1
     }
 
-    // MARK: - Optional On-Demand AI Suggestions
-
-    public func pendingSuggestion(for specimen: Specimen) -> TriageSuggestion? {
-        guard let data = specimen.pendingSuggestionJSON else { return nil }
-        return try? JSONDecoder().decode(TriageSuggestion.self, from: data)
-    }
-
-    public func requestSuggestion(for specimen: Specimen) async {
-        guard !isRequestingSuggestion else { return }
-        suggestionError = nil
-
-        guard let apiKey = KeychainStore.loadAPIKey(for: aiProvider) else {
-            suggestionError = VisionSuggestionError.missingAPIKey(aiProvider).localizedDescription
-            return
-        }
-        guard let heroID = specimen.heroCapture?.localIdentifier else {
-            suggestionError = VisionSuggestionError.missingHeroImage.localizedDescription
-            return
-        }
-
-        isRequestingSuggestion = true
-        defer { isRequestingSuggestion = false }
-
-        guard let image = await imageLoader.loadImage(
-            localIdentifier: heroID,
-            targetLongEdge: 1024,
-            allowNetworkAccess: allowNetworkDownload
-        ) else {
-            suggestionError = VisionSuggestionError.missingHeroImage.localizedDescription
-            return
-        }
-
-        do {
-            let suggestion = try await visionService.suggest(
-                sourceImage: image,
-                taxonomy: taxonomy,
-                provider: aiProvider,
-                modelId: aiModelId,
-                apiKey: apiKey
-            )
-            specimen.pendingSuggestionJSON = try JSONEncoder().encode(suggestion)
-            persistAndBackup()
-            syncGeneration += 1
-        } catch {
-            suggestionError = error.localizedDescription
-        }
-    }
-
-    public func acceptAllSuggestions(for specimen: Specimen) {
-        guard let suggestion = pendingSuggestion(for: specimen) else { return }
-        recordUndo("Accept AI Suggestions", for: specimen)
-
-        if let crop = suggestion.crop {
-            let imgW = Double(max(specimen.heroCapture?.orientedPixelWidth ?? 1, 1))
-            let imgH = Double(max(specimen.heroCapture?.orientedPixelHeight ?? 1, 1))
-            let lockedCrop = crop.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
-            specimen.framing = FramingState(
-                crop: lockedCrop,
-                rotationDegrees: specimen.rotationDegrees,
-                aspectRatio: .fourByFive
-            )
-        }
-        if isBlank(specimen.bikeBrand), let value = suggestion.bikeBrand {
-            specimen.bikeBrand = value
-        }
-        if isBlank(specimen.bagOrigin), let value = suggestion.bagOrigin {
-            specimen.bagOrigin = value
-        }
-        if isBlank(specimen.bagType), let value = suggestion.bagType {
-            specimen.bagType = value
-        }
-        if isBlank(specimen.bagColor), let value = suggestion.bagColor {
-            specimen.bagColor = value
-        }
-        if specimen.integrity == nil, let value = suggestion.integrity {
-            specimen.integrity = value
-        }
-
-        specimen.pendingSuggestionJSON = nil
-        persistAndBackup()
-        if enableBagML && specimen.bagOrigin != nil {
-            scheduleBagMLRecompute()
-        }
-        syncGeneration += 1
-    }
-
-    public func acceptSuggestedCrop(for specimen: Specimen) {
-        guard let suggestion = pendingSuggestion(for: specimen), let crop = suggestion.crop else { return }
-        recordUndo("Accept AI Crop", for: specimen)
-        let imgW = Double(max(specimen.heroCapture?.orientedPixelWidth ?? 1, 1))
-        let imgH = Double(max(specimen.heroCapture?.orientedPixelHeight ?? 1, 1))
-        let lockedCrop = crop.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
-        specimen.framing = FramingState(
-            crop: lockedCrop,
-            rotationDegrees: specimen.rotationDegrees,
-            aspectRatio: .fourByFive
-        )
-        let updated = TriageSuggestion(
-            crop: nil,
-            bikeBrand: suggestion.bikeBrand,
-            bagOrigin: suggestion.bagOrigin,
-            bagType: suggestion.bagType,
-            bagColor: suggestion.bagColor,
-            integrity: suggestion.integrity,
-            confidenceByField: suggestion.confidenceByField,
-            modelId: suggestion.modelId,
-            generatedAt: suggestion.generatedAt
-        )
-        specimen.pendingSuggestionJSON = try? JSONEncoder().encode(updated)
-        persistAndBackup()
-        syncGeneration += 1
-    }
-
-    public func acceptSuggestedTag(_ field: String, for specimen: Specimen) {
-        guard let suggestion = pendingSuggestion(for: specimen) else { return }
-        recordUndo("Accept AI Tag", for: specimen)
-
-        switch field {
-        case "bikeBrand":
-            if isBlank(specimen.bikeBrand) { specimen.bikeBrand = suggestion.bikeBrand }
-        case "bagOrigin":
-            if isBlank(specimen.bagOrigin) { specimen.bagOrigin = suggestion.bagOrigin }
-        case "bagType":
-            if isBlank(specimen.bagType) { specimen.bagType = suggestion.bagType }
-        case "bagColor":
-            if isBlank(specimen.bagColor) { specimen.bagColor = suggestion.bagColor }
-        case "integrity":
-            if specimen.integrity == nil { specimen.integrity = suggestion.integrity }
-        default:
-            break
-        }
-        persistAndBackup()
-        syncGeneration += 1
-    }
-
-    public func dismissSuggestion(for specimen: Specimen) {
-        guard specimen.pendingSuggestionJSON != nil else { return }
-        recordUndo("Dismiss AI Suggestion", for: specimen)
-        specimen.pendingSuggestionJSON = nil
-        suggestionError = nil
-        persistAndBackup()
-        syncGeneration += 1
-    }
-
     private func isBlank(_ value: String?) -> Bool {
         value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
     }
@@ -1443,24 +1255,20 @@ public final class PhotoIngestionService {
         for capture: Capture,
         in specimens: [Specimen]
     ) -> Specimen? {
-        for specimen in specimens.reversed() {
-            guard !specimen.clusterLocked else { continue }
-            guard let anchor = specimen.anchorCapture else { continue }
-
-            let timeDelta = abs(capture.creationDate.timeIntervalSince(anchor.creationDate))
-            if timeDelta > maxTimeDelta {
-                continue
-            }
-
-            if let capLoc = capture.clLocation, let ancLoc = anchor.clLocation {
-                if capLoc.distance(from: ancLoc) <= maxDistanceMeters {
-                    return specimen
-                }
-            } else if timeDelta <= missingGPSTimeDelta {
-                return specimen
-            }
+        let config = ClusterConfig(
+            maxTimeDelta: maxTimeDelta,
+            maxDistanceMeters: maxDistanceMeters,
+            missingGPSTimeDelta: missingGPSTimeDelta
+        )
+        let anchors: [ClusterPoint?] = specimens.map { specimen in
+            guard !specimen.clusterLocked, let anchor = specimen.anchorCapture else { return nil }
+            return anchor.clusterPoint
         }
-        return nil
+        return ClusterEngine.matchingAnchorIndex(
+            for: capture.clusterPoint,
+            anchors: anchors,
+            config: config
+        ).map { specimens[$0] }
     }
 
     private func fetchAlbum(named title: String) -> PHAssetCollection? {
@@ -1532,7 +1340,6 @@ public final class PhotoIngestionService {
             integrityRaw: specimen.integrityRaw,
             bikeStateRaw: specimen.bikeStateRaw,
             saddleFacingRaw: specimen.saddleFacingRaw,
-            pendingSuggestionJSON: specimen.pendingSuggestionJSON,
             wasAutoAcceptedBagOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
         )
     }
@@ -1555,7 +1362,6 @@ public final class PhotoIngestionService {
         specimen.integrityRaw = snapshot.integrityRaw
         specimen.bikeStateRaw = snapshot.bikeStateRaw
         specimen.saddleFacingRaw = snapshot.saddleFacingRaw
-        specimen.pendingSuggestionJSON = snapshot.pendingSuggestionJSON
         if snapshot.wasAutoAcceptedBagOrigin {
             autoAcceptedBagOriginIDs.insert(specimen.id)
         } else {
@@ -1982,14 +1788,6 @@ public final class PhotoIngestionService {
         writeStatusSnapshot()
     }
 
-    public func dismissDuplicatePair(_ pair: BagMLDuplicatePair) {
-        dismissedDuplicatePairKeys.insert(pair.id)
-        duplicateSuspects.removeAll { $0.id == pair.id }
-        duplicateGroups.removeAll { $0.pairs.contains { $0.id == pair.id } }
-        bagMLVersion += 1
-        scheduleBagMLRecompute()
-    }
-
     public func dismissDuplicateGroup(_ group: BagMLDuplicateGroup) {
         for pair in group.pairs {
             dismissedDuplicatePairKeys.insert(pair.id)
@@ -2037,60 +1835,6 @@ public final class PhotoIngestionService {
         let mergedSet = Set(sourceIDs)
         duplicateGroups.removeAll { $0.id == group.id }
         duplicateSuspects.removeAll { mergedSet.contains($0.firstID) || mergedSet.contains($0.secondID) }
-        bagMLVersion += 1
-        if enableBagML {
-            scheduleBagMLRecompute()
-        }
-    }
-
-    public func mergeDuplicatePair(_ pair: BagMLDuplicatePair) {
-        guard let first = fetchSpecimen(id: pair.firstID),
-              let second = fetchSpecimen(id: pair.secondID) else {
-            duplicateSuspects.removeAll { $0.id == pair.id }
-            duplicateGroups.removeAll { $0.pairs.contains { $0.id == pair.id } }
-            bagMLVersion += 1
-            return
-        }
-
-        let target: Specimen
-        let source: Specimen
-        if first.status == .curated && second.status != .curated {
-            target = first
-            source = second
-        } else if second.status == .curated && first.status != .curated {
-            target = second
-            source = first
-        } else if first.capturedAt <= second.capturedAt {
-            target = first
-            source = second
-        } else {
-            target = second
-            source = first
-        }
-
-        if isBlank(target.bikeBrand) { target.bikeBrand = source.bikeBrand }
-        if isBlank(target.bagOrigin) { target.bagOrigin = source.bagOrigin }
-        if isBlank(target.bagType) { target.bagType = source.bagType }
-        if isBlank(target.bagColor) { target.bagColor = source.bagColor }
-        if target.integrityRaw == nil { target.integrityRaw = source.integrityRaw }
-        if target.bikeStateRaw == nil { target.bikeStateRaw = source.bikeStateRaw }
-        if target.saddleFacingRaw == nil { target.saddleFacingRaw = source.saddleFacingRaw }
-        if isBlank(target.notes) { target.notes = source.notes }
-        if isBlank(target.neighborhoodOverride) && !isBlank(source.neighborhoodOverride) {
-            target.neighborhoodOverride = source.neighborhoodOverride
-            target.geoStatus = source.geoStatus
-        }
-
-        mergeSpecimen(source, into: target)
-
-        if target.captures.count > 1,
-           let best = Self.selectBestOpticalCapture(in: target, floorPx: resolutionFloorPx) {
-            target.heroCaptureId = best.localIdentifier
-            persistAndBackup()
-        }
-
-        duplicateSuspects.removeAll { $0.id == pair.id }
-        duplicateGroups.removeAll { $0.memberIDs.contains(source.id) }
         bagMLVersion += 1
         if enableBagML {
             scheduleBagMLRecompute()
@@ -2186,25 +1930,6 @@ public final class PhotoIngestionService {
         }
     }
 
-    public func notifyBagOriginChanged(for specimen: Specimen) {
-        // A label mz set or confirmed by hand is trusted training data.
-        if autoAcceptedBagOriginIDs.contains(specimen.id) {
-            autoAcceptedBagOriginIDs.remove(specimen.id)
-        }
-        persistAndBackup()
-        syncGeneration += 1
-        guard enableBagML else { return }
-
-        scheduleBagMLRecompute()
-        Task { @MainActor [weak self] in
-            await self?.ensureBagMLPrediction(for: specimen)
-        }
-    }
-
-    public func acceptBagMLOrigin(_ label: String, for specimen: Specimen) {
-        setBagOrigin(label, for: [specimen])
-    }
-
     /// Untagged, non-missing Specimens whose top guess passes the auto-accept threshold.
     public func bagMLAutoAcceptPlan() -> [BagMLAutoAcceptCandidate] {
         let untagged = Set(
@@ -2252,15 +1977,6 @@ public final class PhotoIngestionService {
         persistAndBackup()
         syncGeneration += 1
         scheduleBagMLRecompute()
-    }
-
-    /// Marks an auto-accepted label as checked by mz, so it becomes training data.
-    public func confirmAutoAcceptedOrigin(for specimen: Specimen) {
-        confirmModelTags(for: [specimen], fields: .bagOrigin)
-    }
-
-    public func acceptBagMLBikeBrand(_ label: String, for specimen: Specimen) {
-        setBikeBrand(label, for: [specimen])
     }
 
     public func scanAllForBagML(publishOnCompletion: Bool = true) {

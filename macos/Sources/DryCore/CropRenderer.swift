@@ -215,22 +215,6 @@ public enum CropRenderer {
         return (outputImage, pixelW, pixelH, bleedClipped)
     }
 
-    /// Encodes an EXIF/GPS-stripped sRGB JPEG preview of the uncropped source image for AI assist.
-    public static func makeAIPreviewJPEG(
-        sourceImage: CGImage,
-        maxLongEdgePx: Int = 1024
-    ) throws -> Data {
-        let request = CropRenderRequest(
-            framing: FramingState(crop: .full, rotationDegrees: 0, aspectRatio: .fourByFive),
-            maxLongEdgePx: maxLongEdgePx,
-            colorSpace: .srgb,
-            format: .jpeg,
-            jpegQuality: 0.82,
-            dpi: 72
-        )
-        return try render(sourceImage: sourceImage, request: request).data
-    }
-
     private static func makeColorSpace(_ space: ExportColorSpace) -> CGColorSpace? {
         switch space {
         case .srgb:

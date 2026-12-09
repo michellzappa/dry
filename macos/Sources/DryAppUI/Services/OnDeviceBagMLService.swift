@@ -260,44 +260,6 @@ public final class OnDeviceBagMLService: Sendable {
         return raw.enforcingAspectRatio(.fourByFive, imageWidth: imgW, imageHeight: imgH)
     }
 
-    /// Computes a fast discrete Laplacian variance sharpness score on a 96x96 grayscale thumbnail.
-    public static func sharpnessScore(for cgImage: CGImage) -> Double {
-        let size = 96
-        guard let graySpace = CGColorSpace(name: CGColorSpace.linearGray),
-              let ctx = CGContext(
-                data: nil,
-                width: size,
-                height: size,
-                bitsPerComponent: 8,
-                bytesPerRow: size,
-                space: graySpace,
-                bitmapInfo: CGImageAlphaInfo.none.rawValue
-              ) else {
-            return 0.0
-        }
-        ctx.interpolationQuality = .medium
-        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
-        guard let rawPtr = ctx.data else { return 0.0 }
-
-        let pixels = rawPtr.bindMemory(to: UInt8.self, capacity: size * size)
-        var sumSq = 0.0
-        var count = 0
-        for y in 1..<(size - 1) {
-            let row = y * size
-            for x in 1..<(size - 1) {
-                let c = Int(pixels[row + x]) * 4
-                let n = Int(pixels[(y - 1) * size + x])
-                let s = Int(pixels[(y + 1) * size + x])
-                let w = Int(pixels[row + x - 1])
-                let e = Int(pixels[row + x + 1])
-                let lap = Double(c - n - s - w - e)
-                sumSq += lap * lap
-                count += 1
-            }
-        }
-        return count > 0 ? sumSq / Double(count) : 0.0
-    }
-
     @MainActor
     public func exportCreateMLDataset(
         specimens: [Specimen],

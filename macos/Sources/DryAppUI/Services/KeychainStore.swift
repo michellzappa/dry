@@ -1,4 +1,3 @@
-import DryCore
 import Foundation
 import Security
 
@@ -14,23 +13,10 @@ public enum KeychainStoreError: Error, LocalizedError {
     }
 }
 
-/// Stores and retrieves optional AI provider API keys and publish tokens in Keychain.
+/// Stores and retrieves the live publish token in Keychain.
 public enum KeychainStore {
-    private static let aiServiceName = "com.centaurlabs.dry.ai"
     private static let publishServiceName = "com.centaurlabs.dry.publish"
     private static let publishAccount = "live-publish"
-
-    public static func saveAPIKey(_ key: String, for provider: AIProviderKind) throws {
-        try saveSecret(key, service: aiServiceName, account: provider.rawValue)
-    }
-
-    public static func loadAPIKey(for provider: AIProviderKind) -> String? {
-        loadSecret(service: aiServiceName, account: provider.rawValue)
-    }
-
-    public static func deleteAPIKey(for provider: AIProviderKind) throws {
-        try deleteSecret(service: aiServiceName, account: provider.rawValue)
-    }
 
     public static func savePublishToken(_ token: String) throws {
         try saveSecret(token, service: publishServiceName, account: publishAccount)

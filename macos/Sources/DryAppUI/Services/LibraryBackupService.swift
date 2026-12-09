@@ -27,13 +27,8 @@ public final class LibraryBackupService {
             FetchDescriptor<ExportPreset>(sortBy: [SortDescriptor(\.name, order: .forward)])
         )
 
-        let jsonDecoder = JSONDecoder()
-
         let specimens: [SpecimenBackup] = specimenRecords.map { item in
-            let suggestion = item.pendingSuggestionJSON.flatMap {
-                try? jsonDecoder.decode(TriageSuggestion.self, from: $0)
-            }
-            return SpecimenBackup(
+            SpecimenBackup(
                 id: item.id,
                 slug: item.slug,
                 status: item.status,
@@ -62,8 +57,7 @@ public final class LibraryBackupService {
                 cropWidth: item.cropWidth,
                 cropHeight: item.cropHeight,
                 rotationDegrees: item.rotationDegrees,
-                aspectRatio: item.aspectRatio,
-                pendingSuggestion: suggestion
+                aspectRatio: item.aspectRatio
             )
         }
 
@@ -155,13 +149,9 @@ public final class LibraryBackupService {
         }
         try context.save()
 
-        let jsonEncoder = JSONEncoder()
         var specimensById: [UUID: Specimen] = [:]
 
         for record in backup.specimens {
-            let suggestionData = record.pendingSuggestion.flatMap {
-                try? jsonEncoder.encode($0)
-            }
             let specimen = Specimen(
                 id: record.id,
                 slug: record.slug,
@@ -191,8 +181,7 @@ public final class LibraryBackupService {
                 cropWidth: record.cropWidth,
                 cropHeight: record.cropHeight,
                 rotationDegrees: record.rotationDegrees,
-                aspectRatio: record.aspectRatio,
-                pendingSuggestionJSON: suggestionData
+                aspectRatio: record.aspectRatio
             )
             context.insert(specimen)
             specimensById[specimen.id] = specimen

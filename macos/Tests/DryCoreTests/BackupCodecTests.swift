@@ -40,8 +40,7 @@ final class BackupCodecTests: XCTestCase {
                     cropWidth: 0.8,
                     cropHeight: 0.75,
                     rotationDegrees: 1.5,
-                    aspectRatio: .fourByFive,
-                    pendingSuggestion: nil
+                    aspectRatio: .fourByFive
                 )
             ],
             captures: [
@@ -89,5 +88,56 @@ final class BackupCodecTests: XCTestCase {
         let data = try LibraryBackupCodec.encode(backup)
         let decoded = try LibraryBackupCodec.decode(data)
         XCTAssertEqual(decoded, backup)
+    }
+
+    func testBackupWithLegacyPendingSuggestionStillDecodes() throws {
+        let backup = LibraryBackup(
+            backupVersion: 1,
+            exportedAt: Date(timeIntervalSince1970: 1_765_100_000),
+            albumTitle: "BikeBags",
+            specimens: [
+                SpecimenBackup(
+                    id: UUID(),
+                    slug: nil,
+                    status: .inbox,
+                    capturedAt: Date(timeIntervalSince1970: 1_765_100_000),
+                    curatedAt: nil,
+                    heroCaptureId: nil,
+                    clusterLocked: false,
+                    buurtCode: nil,
+                    buurtName: nil,
+                    wijkCode: nil,
+                    wijkName: nil,
+                    stadsdeelCode: nil,
+                    stadsdeelName: nil,
+                    neighborhoodOverride: nil,
+                    geoStatus: .missingCoordinates,
+                    bikeBrand: nil,
+                    bagOrigin: nil,
+                    bagType: nil,
+                    bagColor: nil,
+                    integrity: nil,
+                    notes: nil,
+                    cropX: 0,
+                    cropY: 0,
+                    cropWidth: 1,
+                    cropHeight: 1,
+                    rotationDegrees: 0,
+                    aspectRatio: .fourByFive
+                )
+            ],
+            captures: [],
+            presets: []
+        )
+
+        // Backups written before the cloud AI path was removed carry a pendingSuggestion key.
+        let encoded = try LibraryBackupCodec.encode(backup)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var specimens = try XCTUnwrap(object["specimens"] as? [[String: Any]])
+        specimens[0]["pendingSuggestion"] = ["modelId": "legacy", "confidenceByField": [String: Double]()]
+        object["specimens"] = specimens
+        let legacyData = try JSONSerialization.data(withJSONObject: object)
+
+        XCTAssertEqual(try LibraryBackupCodec.decode(legacyData), backup)
     }
 }

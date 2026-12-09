@@ -256,20 +256,6 @@ public final class PhotoImageLoader {
         )
     }
 
-    public func clearCache() {
-        thumbnailCache.removeAll()
-        thumbnailOrder.removeAll()
-        fullResCache.removeAll()
-        fullResOrder.removeAll()
-        assetByID.removeAll()
-        warmedAssetIDs.removeAll()
-        for task in inFlightLoads.values {
-            task.cancel()
-        }
-        inFlightLoads.removeAll()
-        cachingManager.stopCachingImagesForAllAssets()
-    }
-
     private func cacheKey(id: String, longEdge: Int) -> String {
         "\(id)#\(longEdge)"
     }
