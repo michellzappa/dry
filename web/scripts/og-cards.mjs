@@ -67,48 +67,7 @@ function fitDescription(description, headlineSize) {
   return `${clean.slice(0, limit - 3).trimEnd()}...`;
 }
 
-function mattedPlate({ dataUri, width, height, pad = 6 }) {
-  return h(
-    "div",
-    {
-      style: {
-        display: "flex",
-        padding: pad,
-        backgroundColor: "#ffffff",
-        border: "1px solid #dcdcdc",
-        borderRadius: 4,
-      },
-    },
-    dataUri
-      ? h("img", {
-          src: dataUri,
-          width,
-          height,
-          style: {
-            objectFit: "cover",
-            borderRadius: 2,
-          },
-        })
-      : h("div", {
-          style: {
-            width,
-            height,
-            backgroundColor: "#ececec",
-          },
-        })
-  );
-}
-
-function cardElement({
-  headline,
-  description,
-  routePath,
-  sectionLabel,
-  footerTagline,
-  iconDataUri,
-  plates,
-  siteHost,
-}) {
+function cardElement({ headline, description, routePath, illustrationDataUri, siteHost }) {
   const headlineSize = pickHeadlineFontSize(headline);
   const shownDescription = fitDescription(description, headlineSize);
 
@@ -121,21 +80,21 @@ function cardElement({
         boxSizing: "border-box",
         display: "flex",
         flexDirection: "row",
-        alignItems: "stretch",
+        alignItems: "center",
         justifyContent: "space-between",
-        gap: 44,
-        padding: "48px 56px",
+        gap: 56,
+        padding: "56px 64px",
         backgroundColor: "#fafafa",
         color: "#111111",
         fontFamily: "Inter",
-        border: "1px solid #e2e2e2",
       },
     },
     h(
       "div",
       {
         style: {
-          width: 522,
+          width: 560,
+          height: "100%",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
@@ -143,71 +102,12 @@ function cardElement({
       },
       h(
         "div",
-        {
-          style: {
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          },
-        },
-        h(
-          "div",
-          {
-            style: {
-              display: "flex",
-              alignItems: "center",
-              gap: 14,
-            },
-          },
-          iconDataUri
-            ? h("img", {
-                src: iconDataUri,
-                width: 44,
-                height: 44,
-                style: {
-                  borderRadius: 10,
-                  border: "1px solid #e2e2e2",
-                },
-              })
-            : null,
-          h(
-            "div",
-            {
-              style: {
-                fontSize: 28,
-                fontWeight: 700,
-                letterSpacing: "-0.02em",
-              },
-            },
-            "Dry"
-          )
-        ),
-        h(
-          "div",
-          {
-            style: {
-              display: "flex",
-              alignItems: "center",
-              padding: "6px 14px",
-              borderRadius: 999,
-              backgroundColor: "#111111",
-              color: "#ffffff",
-              fontSize: 15,
-              fontWeight: 600,
-            },
-          },
-          sectionLabel
-        )
+        { style: { fontSize: 28, fontWeight: 700, letterSpacing: "-0.02em" } },
+        "Dry"
       ),
       h(
         "div",
-        {
-          style: {
-            display: "flex",
-            flexDirection: "column",
-            gap: 14,
-          },
-        },
+        { style: { display: "flex", flexDirection: "column", gap: 16 } },
         h(
           "div",
           {
@@ -216,7 +116,6 @@ function cardElement({
               fontWeight: 700,
               lineHeight: 1.08,
               letterSpacing: "-0.03em",
-              color: "#111111",
             },
           },
           headline
@@ -224,86 +123,24 @@ function cardElement({
         shownDescription
           ? h(
               "div",
-              {
-                style: {
-                  fontSize: 20,
-                  fontWeight: 400,
-                  lineHeight: 1.42,
-                  color: "#6b6b6b",
-                },
-              },
+              { style: { fontSize: 20, lineHeight: 1.42, color: "#6b6b6b" } },
               shownDescription
             )
           : null
       ),
       h(
         "div",
-        {
-          style: {
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            borderTop: "1px solid #e2e2e2",
-            paddingTop: 18,
-            fontSize: 16,
-            fontWeight: 600,
-            color: "#6b6b6b",
-          },
-        },
-        h("div", {}, `${siteHost}${routePath === "/" ? "" : routePath}`),
-        h("div", { style: { color: "#111111" } }, footerTagline)
+        { style: { fontSize: 16, fontWeight: 600, color: "#6b6b6b" } },
+        `${siteHost}${routePath === "/" ? "" : routePath}`
       )
     ),
-    h(
-      "div",
-      {
-        style: {
-          width: 522,
-          display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 14,
-        },
-      },
-      h(
-        "div",
-        {
-          style: {
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "flex-start",
-            gap: 10,
-          },
-        },
-        mattedPlate({ dataUri: plates[0], width: 288, height: 360, pad: 8 }),
-        h(
-          "div",
-          {
-            style: {
-              fontSize: 12,
-              fontWeight: 600,
-              letterSpacing: "0.1em",
-              color: "#6b6b6b",
-            },
-          },
-          "CANAL SIGHTINGS · AMSTERDAM"
-        )
-      ),
-      h(
-        "div",
-        {
-          style: {
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "center",
-            gap: 14,
-          },
-        },
-        mattedPlate({ dataUri: plates[1], width: 192, height: 240, pad: 6 }),
-        mattedPlate({ dataUri: plates[2], width: 192, height: 240, pad: 6 })
-      )
-    )
+    illustrationDataUri
+      ? h("img", {
+          src: illustrationDataUri,
+          width: 460,
+          height: 460,
+        })
+      : null
   );
 }
 
@@ -311,12 +148,7 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
   const ogDir = path.join(outDir, "og");
   fs.mkdirSync(ogDir, { recursive: true });
 
-  const iconDataUri = loadDataUri(path.join(webRoot, "public", "icon.png"), "image/png");
-  const plates = [
-    loadDataUri(path.join(webRoot, "public", "og-plates", "plate-1.jpg"), "image/jpeg"),
-    loadDataUri(path.join(webRoot, "public", "og-plates", "plate-2.jpg"), "image/jpeg"),
-    loadDataUri(path.join(webRoot, "public", "og-plates", "plate-3.jpg"), "image/jpeg"),
-  ];
+  const illustrationDataUri = loadDataUri(path.join(webRoot, "public", "og-icon.jpg"), "image/jpeg");
   const siteHost = new URL(siteOrigin).host;
 
   const routeConfigs = [
@@ -326,8 +158,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       htmlRel: "index.html",
       headline: siteCopy.home.ogHeadline,
       description: siteCopy.home.description,
-      sectionLabel: siteCopy.home.ogSectionLabel,
-      footerTagline: siteCopy.home.ogFooterTagline,
     },
     {
       route: "/map",
@@ -335,8 +165,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       htmlRel: "map.html",
       headline: siteCopy.map.ogHeadline,
       description: siteCopy.map.description,
-      sectionLabel: siteCopy.map.ogSectionLabel,
-      footerTagline: siteCopy.map.ogFooterTagline,
     },
     {
       route: "/about",
@@ -344,8 +172,6 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       htmlRel: "about.html",
       headline: siteCopy.about.ogHeadline,
       description: siteCopy.about.description,
-      sectionLabel: siteCopy.about.ogSectionLabel,
-      footerTagline: siteCopy.about.ogFooterTagline,
     },
   ];
 
@@ -361,10 +187,7 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
         headline: config.headline,
         description: config.description,
         routePath: config.route,
-        sectionLabel: config.sectionLabel,
-        footerTagline: config.footerTagline,
-        iconDataUri,
-        plates,
+        illustrationDataUri,
         siteHost,
       }),
       {
