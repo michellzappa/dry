@@ -24,17 +24,20 @@ Run `./scripts/verify --all` (or `./scripts/verify --changed`) to check shared c
 - [Requirements](docs/01-requirements.md)
 - [Domain model](docs/02-domain-model.md)
 - [Architecture and GeoJSON pipeline](docs/03-architecture.md)
-- [Triage UI, shortcuts, and camera calibration](docs/04-triage-and-ui.md)
+- [Curation UI, shortcuts, and camera calibration](docs/04-triage-and-ui.md)
 - [Export contracts and web archive](docs/05-export-and-web.md)
 - [Milestones](docs/MILESTONES.md) and [Roadmap](docs/06-roadmap.md)
+- [Analytics data sheet](docs/analytics.md)
+- [Build notes from the first two days](docs/learnings.md) (source material for a blog post, not a spec)
 
 ## Architecture decisions
 
 - [0001. PhotoKit reference over library copy](adr/0001-photokit-reference-over-copy.md)
 - [0002. Bundle decoupling and R2 media](adr/0002-bundle-decoupling-and-r2-media.md) (Superseded by 0005)
-- [0003. Optional AI suggestions boundary](adr/0003-optional-ai-suggestions-boundary.md)
+- [0003. Optional AI suggestions boundary](adr/0003-optional-ai-suggestions-boundary.md) (Superseded by 0006)
 - [0004. Public GPS coarsening](adr/0004-public-gps-coarsening.md)
 - [0005. Live R2 publish and Worker archive](adr/0005-live-r2-publish-and-worker-archive.md)
+- [0006. On-device Vision model for tagging](adr/0006-on-device-vision-model.md)
 
 ## License
 

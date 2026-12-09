@@ -1,6 +1,6 @@
 # 0003. Optional AI suggestions boundary
 
-- **Status:** Accepted
+- **Status:** Superseded by [0006-on-device-vision-model.md](0006-on-device-vision-model.md)
 - **Date:** 2026-12-07
 
 ## Context

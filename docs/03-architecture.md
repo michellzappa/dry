@@ -4,32 +4,33 @@
 
 ```text
 dry/
-├── AGENTS.md
-├── CLAUDE.md
+├── AGENTS.md              # Agent rules, commands, invariants, traps
 ├── README.md
 ├── docs/                  # Product and technical specification
 ├── adr/                   # Numbered architecture decision records
 ├── spec/                  # Canonical JSON contracts shared by macos and web
 │   ├── taxonomy.json
 │   └── bundle.schema.json
-├── scripts/               # fetch-amsterdam-geo.mjs, sync-spec.mjs, and verification scripts
-├── macos/                 # SwiftUI macOS curator app (Phase 1 & 2 built)
-│   ├── Package.swift      # Local Swift 6 package (DryCore, DryAppUI, DryCoreTests, DryAppUITests)
-│   ├── project.yml        # XcodeGen source of truth
+├── scripts/               # verify, sync-spec.mjs, fetch-amsterdam-geo.mjs
+├── changelog/, features.json, FEATURES.md   # Factory changelog and surface parity
+├── vendor/factory/        # Vendored factory tools (never edit here)
+├── macos/                 # SwiftUI curator (Dry.app)
+│   ├── Package.swift      # Swift package: DryCore, DryAppUI, DryCoreTests, DryAppUITests
+│   ├── project.yml        # XcodeGen source of truth for Dry.app
+│   ├── Dry/               # App entry point (DryApp.swift) and app icon
 │   ├── Sources/
-│   │   ├── DryCore/       # Models, ExifParser, ClusterEngine, FramingMath, CropRenderer, BundleSchema, PrintPackFormatter, AmsterdamGeoResolver, Resources/
-│   │   └── DryAppUI/      # SwiftData models, PhotoKit sync, Web/Print exporters, Keychain AI assist, Triage/Catalog/Export/Settings views
-│   ├── Dry/               # App entry point and future app resources
+│   │   ├── DryCore/       # Pure logic, no PhotoKit, SwiftData or UI
+│   │   └── DryAppUI/      # SwiftData models, Services/, Views/
 │   └── Tests/
 │       ├── DryCoreTests/  # Pure unit tests with zero live Photos dependency
-│       └── DryAppUITests/ # In-memory SwiftData and backup round-trip tests
+│       └── DryAppUITests/ # In-memory SwiftData, Centaur correction, Bag ML and live publish tests
 └── web/                   # Next.js shell, live data components, and Cloudflare Worker
-    ├── app/               # Static shell pages (/, /map, /about)
-    ├── components/        # LiveArchiveProvider, ArchiveGridClient, AmsterdamMapClient, AboutStatsClient
+    ├── app/               # Static shell pages (/, /map, /about) and fallback /specimen/[slug]
+    ├── components/        # LiveArchiveProvider, ArchiveGridClient, AmsterdamMapClient, AboutStatsClient, AboutMLShowcase, SiteHeader, SiteFooter
     ├── data/              # Fallback specimens.json, taxonomy.json, amsterdam-buurten.json
-    ├── lib/               # Zod schemas, archive loaders, client-safe formatting, SVG map projection
-    ├── scripts/           # validate-bundle.mjs, import-bundle.mjs, media-sync.mjs, postbuild.mjs, sync-geo.mjs, check-live.mjs
-    ├── worker/            # Cloudflare Worker serving R2 live API/media, SSR /specimen/:slug, and .md twins
+    ├── lib/               # Zod schemas, archive loaders, formatting, site-copy.json
+    ├── scripts/           # validate-bundle, import-bundle, media-sync, postbuild, og-cards, sync-geo, check-live
+    ├── worker/index.js    # Cloudflare Worker: R2 live API and media, publish API, SSR specimen pages, Markdown twins, analytics proxy
     └── wrangler.jsonc
 ```
 
@@ -39,29 +40,66 @@ dry/
 
 - **Project generation**: `macos/project.yml` via XcodeGen (`xcodegen generate`). Never edit `.xcodeproj` by hand.
 - **Deployment target**: macOS 15.0, Swift strict concurrency (`SWIFT_STRICT_CONCURRENCY: targeted`).
-- **Sandbox**: `ENABLE_APP_SANDBOX: NO` (personal tool matching house macOS apps). Set `NSPhotoLibraryUsageDescription` in generated `Info.plist` for PhotoKit permission prompts.
-- **Dependencies**: Zero third-party Swift packages. Use SwiftUI, SwiftData, Photos, ImageIO, CoreLocation, CoreGraphics, CoreImage, MapKit, and Security (Keychain).
-- **Build host**: Run heavy `xcodebuild` builds and tests on `mz-mini` via `remote-build`.
+- **Sandbox**: `ENABLE_APP_SANDBOX: NO` (personal tool matching house macOS apps). `NSPhotoLibraryUsageDescription` is set in the generated `Info.plist`.
+- **Dependencies**: Zero third-party Swift packages. SwiftUI, SwiftData, Photos, ImageIO, Vision, CoreLocation, CoreGraphics, CoreImage, MapKit, and Security (Keychain).
+- **Build host**: Run heavy `xcodebuild` builds and tests on `mz-mini` via `remote-build`. `swift test` on the package is the cheap local check.
 
-### Service layers
+### `DryCore` (pure logic)
 
-- **`Model/`**: SwiftData `@Model` definitions (`Specimen`, `Capture`, `ExportPreset`) and schema migration helpers.
-- **`Services/Photos/`**:
-  - `PhotoIngestionService`: Observes `PHPhotoLibrary` changes, diffs `PHAsset.localIdentifier` values, dispatches EXIF extraction in a `TaskGroup` capped at 4 concurrent tasks off `@MainActor`, marks missing assets, and triggers backup writes.
-  - `ExifExtractor`: Reads image headers via `CGImageSourceCopyPropertiesAtIndex` without decoding full pixels, extracts oriented dimensions and `NSNumber`-bridged EXIF fields, and classifies `CameraProfile`.
-  - `ClusterEngine`: Pure Swift actor/struct that groups Captures against Specimen anchors and handles manual split and merge transitions with `clusterLocked = true`.
-- **`Services/Geo/`**:
-  - `AmsterdamGeoResolver`: Loads the bundled GeoJSON once at launch, indexes feature bounding boxes, and resolves `(latitude, longitude)` to `Buurt`, `Wijk`, and `Stadsdeel` off `@MainActor`.
-- **`Services/Imaging/`**:
-  - `CropRenderer`: Applies straighten rotation and normalized crop rect via CoreGraphics and CoreImage, renders sRGB or Display P3 outputs, strips EXIF/GPS on web/AI outputs, and computes optical-equivalent resolution metrics.
-- **`Services/AI/`**:
-  - `SuggestionProvider`: Protocol for optional vision models. Reads API keys from the macOS Keychain, encodes a downscaled EXIF-stripped JPEG preview, and returns structured `Suggestion` proposals without touching saved Specimen fields.
-- **`Services/Export/` & `Services/Publish/`**:
-  - `LivePublishService`: Tracks incremental plate fingerprints in `live-sync-state.json`, renders changed sRGB JPEGs via `WebPlateBuilder`, and pushes plates and `specimens.json` to `https://dry.michellzappa.com/api/publish/*` using a Keychain bearer token.
-  - `WebBundleExporter`: Emits `specimens.json` and `master`, `1600`, and `800` JPEGs conforming to [spec/bundle.schema.json](../spec/bundle.schema.json).
-  - `PrintPackExporter`: Expands crop regions to bleed margins, writes full-resolution TIFF or JPEG plates, generates `indesign-merge.csv`, and writes `print-report.txt`.
-  - `LibraryBackupService`: Writes and imports `dry-library-backup.json` using atomic file replacement.
-- **`UI/`**: Triage mode, Catalog mode (grid + MapKit), export sheet, and settings sheet.
+| File | Role |
+|---|---|
+| `Types.swift` | Enums and value types: `SpecimenStatus`, `CameraProfile`, `BagIntegrity`, `BikeState`, `SaddleFacing`, `TimeOfDayBucket`, `TriageSuggestion` |
+| `Taxonomy.swift` | Loads `taxonomy.json` (bundled copy of [spec/taxonomy.json](../spec/taxonomy.json)) and merges custom local values |
+| `ExifParser.swift` | Bridges ImageIO numbers through `NSNumber` and classifies `CameraProfile` |
+| `ClusterEngine.swift` | Anchor-based burst clustering (90 s, 15 m, 15 s without GPS) and split and merge rules |
+| `AmsterdamGeoResolver.swift` | Offline point-in-polygon lookup for Buurt, Wijk and Stadsdeel |
+| `FramingMath.swift`, `CropRenderer.swift` | `AspectRatio`, `NormalizedRect`, `FramingState`, crop and rotation math, sRGB and Display P3 rendering, metadata stripping, optical-equivalent resolution |
+| `BagMLClassifier.swift` | On-device model: k-NN and prototype similarity, OCR lexicon fusion, color and bike brand prediction, leave-one-out evaluation, auto-accept planning, duplicate detection, 2D PCA map for `/about` |
+| `LiveSyncEngine.swift` | Plate fingerprints and the incremental publish plan |
+| `BundleSchema.swift`, `SlugAndGPS.swift` | Bundle manifest types, slug allocation, public GPS policies |
+| `BackupSchema.swift` | `dry-library-backup.json` format and codec |
+| `PrintPackFormatter.swift` | Print filenames, InDesign CSV escaping, preflight report |
+| `SuggestionParser.swift` | Cloud AI prompt and parser. No UI trigger; removal planned ([0006](../adr/0006-on-device-vision-model.md)) |
+
+### `DryAppUI` (app layer)
+
+- **`Models/SwiftDataModels.swift`**: `Specimen`, `Capture`, `ExportPreset`, and `DryModelContainer` (store and Application Support paths).
+- **`Services/PhotoIngestionService.swift`**: The `@MainActor` coordinator for the whole app. It observes `PHPhotoLibrary`, runs EXIF extraction in a `TaskGroup` capped at 4 off the main actor, clusters, resolves geo, owns every curation mutation and its undo stack, runs Bag ML scans and recomputes, plans duplicates, schedules live publishing, and writes the backup and `app-status.json`.
+- **`Services/PhotoImageLoader.swift`**: PhotoKit thumbnails and canvas images with a RAM and disk thumbnail cache.
+- **`Services/OnDeviceBagMLService.swift`**: Vision feature print, saddle HSV histogram and OCR extraction, `bag-ml-cache.plist`, saliency crop, sharpness, and Create ML export.
+- **`Services/WebPlateBuilder.swift`**: Shared by live publish and Bundle export. Builds plate jobs, resolves effective tags (human or model), builds the ML summary, and renders the three JPEG variants.
+- **`Services/LivePublishService.swift`**: Applies the `LiveSyncEngine` plan. Uploads changed plates in batches of 4 with checkpoints every 20, then `specimens.json`, to `/api/publish/*` with the Keychain bearer token.
+- **`Services/WebBundleExporter.swift`**, **`Services/PrintPackExporter.swift`**: Offline exports from the Export sheet.
+- **`Services/LibraryBackupService.swift`**: Writes and imports `dry-library-backup.json` with atomic replacement.
+- **`Services/KeychainStore.swift`**: Publish token and (legacy) AI provider keys.
+- **`Services/VisionSuggestionService.swift`**: Cloud AI client. No UI trigger; removal planned.
+- **`Views/`**: `CuratorRootView` (window, toolbar, footer), `CatalogView` (grid, map, filters, bulk edits, duplicates), `SpecimenDetailSheet` (Inspector), `FramingCanvasView`, `BagMLSheet` (Model sheet), `ExportSheet`, `SettingsView`, `TaxonomyFieldView`. See [04-triage-and-ui.md](04-triage-and-ui.md).
+- **`PhotosSpikeService.swift`**, **`SpikeRootView.swift`**: Phase 0 spike code. Nothing references it; removal planned.
+
+### Local state outside SwiftData
+
+All files live in `~/Library/Application Support/Dry/`.
+
+| File or key | Owner | Content |
+|---|---|---|
+| SwiftData store | `DryModelContainer` | `Specimen`, `Capture`, `ExportPreset` |
+| `dry-library-backup.json` | `LibraryBackupService` | Full curation mirror for recovery |
+| `bag-ml-cache.plist` | `OnDeviceBagMLService` | Feature records per Specimen, keyed by plate fingerprint |
+| `live-sync-state.json` | `LivePublishService` | Fingerprint and dimensions of each published plate, manifest hash |
+| `app-status.json` | `PhotoIngestionService` | Status snapshot for agents and scripts |
+| `UserDefaults` `dry.*` | `PhotoIngestionService` | Album title, cluster thresholds, resolution floor, live publish settings, auto-accept level and IDs, dismissed duplicate pairs |
+| Keychain `com.centaurlabs.dry.publish` | `KeychainStore` | Live publish bearer token |
+
+Tests must never write to these paths. `PhotoIngestionService` detects XCTest and tests inject their own backup and status paths.
+
+### On-device tagging pipeline
+
+See [0006. On-device Vision model](../adr/0006-on-device-vision-model.md).
+
+1. A new or changed Specimen gets a feature record (`OnDeviceBagMLService.extractFeatures`), cached by plate fingerprint.
+2. `recomputeBagMLPredictions` runs `BagMLClassifier` off the main actor over every record, with hand-verified labels as training data.
+3. `resolveEffectiveTags` picks the human label when one exists. Otherwise it picks a confident model guess: a bag origin needs OCR support or confidence `>= 0.72` with a lead of `>= 0.15`. A bike brand needs at least two examples and the same thresholds.
+4. A tag change schedules a recompute and a live publish (1.2 s debounce).
 
 ## Amsterdam GeoJSON pipeline
 
@@ -81,7 +119,7 @@ Apple `CLGeocoder` returns `"Amsterdam"` for most city coordinates and does not 
 3. Run ray-casting point-in-polygon against each exterior ring and verify the point lies outside every interior hole ring.
 4. Return `resolved` with `buurtCode`, `buurtName`, `wijkCode`, `wijkName`, `stadsdeelCode`, and `stadsdeelName`, or `outsideAmsterdam` when no polygon matches (for example water on the IJ or locations outside municipal limits).
 
-## Unit test strategy (`DryTests`)
+## Unit test strategy
 
 All core logic runs in unit tests with zero live Apple Photos dependency:
 
@@ -89,4 +127,5 @@ All core logic runs in unit tests with zero live Apple Photos dependency:
 - **EXIF classification**: Saved property dictionaries from real iPhone 15 Pro (5x), iPhone Air (2x), non-zoom wide shots, and EXIF orientation `5...8` portrait shots.
 - **Geo resolution**: Known Amsterdam coordinates in De Pijp, Jordaan, Oud-Zuid, IJ water (`outsideAmsterdam`), and polygons containing interior holes.
 - **Framing math**: Rotation scale margin, normalized crop bounds clamping, and optical-equivalent long-edge pixel calculation with `digitalZoomRatio`.
+- **Bag ML and live sync**: Classifier ranking, OCR lexicon, leave-one-out calibration, auto-accept planning, duplicate grouping, and incremental publish plans.
 - **Contracts and backup**: Output JSON validation against [spec/bundle.schema.json](../spec/bundle.schema.json), GPS coarsening determinism, InDesign CSV escaping, and `dry-library-backup.json` round-trip serialization.
