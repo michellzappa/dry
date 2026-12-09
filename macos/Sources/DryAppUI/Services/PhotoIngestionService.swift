@@ -106,6 +106,19 @@ private struct IngestAssetSnapshot: Sendable {
     let rawPixelHeight: Int
 }
 
+/// One regular Apple Photos album offered in Settings.
+public struct AlbumOption: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let assetCount: Int
+
+    public init(id: String, title: String, assetCount: Int) {
+        self.id = id
+        self.title = title
+        self.assetCount = assetCount
+    }
+}
+
 /// Field mask selecting which model-inferred tags confirmModelTags promotes to hand-verified.
 public struct ConfirmMLFields: OptionSet, Sendable {
     public let rawValue: Int
@@ -479,8 +492,7 @@ public final class PhotoIngestionService {
                 AlbumOption(
                     id: collection.localIdentifier,
                     title: title,
-                    assetCount: count,
-                    isSmartRecents: false
+                    assetCount: count
                 )
             )
         }
