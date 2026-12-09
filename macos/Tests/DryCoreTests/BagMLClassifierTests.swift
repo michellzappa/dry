@@ -400,6 +400,31 @@ final class BagMLClassifierTests: XCTestCase {
         XCTAssertEqual(groups[0].memberIDs, [idA, idB, idC])
     }
 
+    func testLookalikesFarApartInTimeAndPlaceAreNotDuplicates() {
+        let hist = [Float](repeating: 0.1, count: 24)
+        let vector = BagMLClassifier.l2Normalize([1, 0.2, 0.1])
+        let ids = (0..<4).map { _ in UUID() }
+        var records: [UUID: BagMLFeatureRecord] = [:]
+        for id in ids {
+            records[id] = BagMLFeatureRecord(
+                specimenID: id, imageFingerprint: id.uuidString,
+                featureVector: vector, colorHistogram: hist, ocrTokens: []
+            )
+        }
+        let start = Date(timeIntervalSince1970: 1_712_400_000)
+        let day: TimeInterval = 86_400
+        let candidates = [
+            BagMLDuplicateCandidate(id: ids[0], capturedAt: start, latitude: 52.3740, longitude: 4.8800),
+            BagMLDuplicateCandidate(id: ids[1], capturedAt: start.addingTimeInterval(15 * day), latitude: 52.3700, longitude: 4.8870),
+            BagMLDuplicateCandidate(id: ids[2], capturedAt: start.addingTimeInterval(400 * day), latitude: 52.3740, longitude: 4.8800),
+            // A burst of the first bike seconds later, 30 m of GPS drift away.
+            BagMLDuplicateCandidate(id: ids[3], capturedAt: start.addingTimeInterval(5), latitude: 52.37427, longitude: 4.8800),
+        ]
+        let pairs = BagMLClassifier.findDuplicatePairs(candidates: candidates, records: records)
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(Set([pairs[0].firstID, pairs[0].secondID]), Set([ids[0], ids[3]]))
+    }
+
     func testBagMLFeatureRecordDecodesLegacyJSONWithoutFullFeatureVector() throws {
         let id = UUID()
         let json = """
