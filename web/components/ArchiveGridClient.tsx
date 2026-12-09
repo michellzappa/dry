@@ -500,7 +500,7 @@ export function ArchiveGridClient({
   return (
     <section aria-label="Specimen catalog" className="space-y-6">
       <div className="space-y-4 border-y border-[var(--line-hairline)] py-5">
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="index-grid">
           {filterFields.map((field) => (
             <IndexSelect
               key={field.label}
