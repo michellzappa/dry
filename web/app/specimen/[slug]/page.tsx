@@ -16,6 +16,7 @@ import {
   sortSpecimensNewest,
   timeOfDayFor,
 } from "@/lib/archive";
+import siteCopy from "@/lib/site-copy.json";
 
 export function generateStaticParams() {
   const bundle = loadBundle();
@@ -35,7 +36,7 @@ export async function generateMetadata({
   const { slug } = await params;
   if (slug === "_empty") {
     return {
-      title: "Empty Archive | Dry",
+      title: `Empty Archive | ${siteCopy.siteName}`,
       robots: { index: false, follow: false },
     };
   }
@@ -50,12 +51,12 @@ export async function generateMetadata({
       item.slug.toLowerCase() === key
   );
   if (!specimen) {
-    return { title: "Specimen Not Found | Dry" };
+    return { title: `Specimen Not Found | ${siteCopy.siteName}` };
   }
 
   const place = formatNeighborhood(specimen);
   const capturedDay = specimen.capturedAt.slice(0, 10);
-  const title = `${place} (${capturedDay}) | Dry`;
+  const title = `${place} (${capturedDay}) | ${siteCopy.siteName}`;
   const description = `${formatSpecimenAlt(specimen, taxonomy)}.`;
   const imageUrl = mediaUrlFor(specimen.images.w1600);
   const publicKey = publicSpecimenKey(specimen);
