@@ -9,9 +9,9 @@
   "home": {
     "title": "Dry Amsterdam | A street archive by Michell Zappa",
     "heading": "Expensive electric bikes, throwaway plastic bags.",
-    "intro": "In Amsterdam, a multi-thousand-euro electric bike gets treated like any ordinary commuter bike, left chained along a canal in the rain with whatever plastic bag was on hand pulled over the saddle. This is my ongoing collection of those sightings, photographed on walks around town and sorted by a vision model I trained on my Mac.",
+    "intro": "In Amsterdam, a multi-thousand-euro electric bike gets treated like any ordinary commuter bike. It stands out in the rain, often not even locked, with whatever plastic bag was on hand pulled over the saddle. This is my ongoing collection of those sightings, photographed as I go about my days in town and sorted by a vision model I trained on my Mac.",
     "feedCta": "Follow new sightings by RSS",
-    "description": "Electric bikes left out in the Amsterdam rain under disposable plastic bags. My ongoing field archive from walks around town, sorted by a vision model I trained on my Mac.",
+    "description": "Electric bikes left out in the Amsterdam rain under disposable plastic bags. My ongoing field archive from daily life in town, sorted by a vision model I trained on my Mac.",
     "ogHeadline": "Expensive electric bikes, throwaway plastic bags.",
     "ogAlt": "Dry Amsterdam share card showing electric bikes in Amsterdam with plastic bags over their saddles"
   },
@@ -19,17 +19,17 @@
     "title": "About | Dry Amsterdam",
     "heading": "About Dry Amsterdam",
     "description": "An exhibition and field archive of multi-thousand-euro electric bikes under disposable plastic bags in Amsterdam, photographed and sorted by Michell Zappa.",
-    "lead": "In Amsterdam, people leave multi-thousand-euro electric bikes chained outside along the canals all year, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed on walks around town.",
+    "lead": "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed as I went about my days in town.",
     "system": "Dry Amsterdam is my exhibition and working catalog of those sightings. Once the collection grew past a few hundred photos, tagging every saddle by hand broke the rhythm of shooting, so I built a macOS curator and trained a local Apple Vision model to help. I tag a small set of bags myself. From those examples, the model compares new photos by shape and color and reads printed Dutch store names with OCR. Every correction retrains the model on my Mac and updates this archive.",
     "ogHeadline": "My sightings, my taxonomy, my Mac model.",
     "ogAlt": "About Dry Amsterdam: personal exhibition notes and on-device Vision bag classifier"
   },
   "map": {
     "title": "Map | Dry Amsterdam",
-    "heading": "Where I walk",
-    "description": "Mostly central Amsterdam, mapped from the routes I walk and cycle rather than an even survey of the city.",
-    "intro": "Mostly central Amsterdam, mapped from the routes I actually walk and cycle rather than an even survey of the city.",
-    "ogHeadline": "Where I walk in central Amsterdam.",
+    "heading": "Where I spend my days",
+    "description": "Mostly central Amsterdam, mapped from where I spend my days, not an even survey of the city.",
+    "intro": "Mostly central Amsterdam, mapped from where I spend my days, not an even survey of the city.",
+    "ogHeadline": "Where I spend my days in central Amsterdam.",
     "ogAlt": "Amsterdam map of covered electric bike saddle sightings photographed by Michell Zappa"
   }
 }
