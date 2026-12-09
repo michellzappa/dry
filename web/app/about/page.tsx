@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { AboutStatsClient } from "@/components/AboutStatsClient";
 import { loadTaxonomy } from "@/lib/archive";
+import { feedAlternateTypes } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
   title: siteCopy.about.title,
   description: siteCopy.about.description,
   alternates: {
+    types: feedAlternateTypes,
     canonical: "/about",
   },
   openGraph: {

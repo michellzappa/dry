@@ -103,7 +103,7 @@ async function runSingleCheckPass() {
     failures.push(err instanceof Error ? err.message : String(err));
   }
 
-  for (const path of ["/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt"]) {
+  for (const path of ["/robots.txt", "/sitemap.xml", "/feed.xml", "/llms.txt", "/llms-full.txt"]) {
     try {
       const res = await fetchWithTimeout(`${origin}${path}`);
       assert(res.status === 200, `${path}: expected 200, got ${res.status}`);

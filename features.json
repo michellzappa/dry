@@ -78,7 +78,7 @@
       "id": "agent-access-twins",
       "name": "Sitemap, Markdown twins, and agent index",
       "area": "Discovery",
-      "summary": "Generates sitemap.xml, robots.txt, /llms.txt, /llms-full.txt, JSON-LD, and Accept: text/markdown twins across top-level and specimen pages.",
+      "summary": "Generates sitemap.xml, an RSS feed of the newest sightings at /feed.xml, robots.txt, /llms.txt, /llms-full.txt, JSON-LD, and Accept: text/markdown twins across top-level and specimen pages.",
       "surfaces": {
         "mac": "no",
         "web": "ships"

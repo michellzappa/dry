@@ -41,4 +41,4 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | Web | What it does |
 |---|:-:|:-:|---|
-| Sitemap, Markdown twins, and agent index | – | ✓ | Generates sitemap.xml, robots.txt, /llms.txt, /llms-full.txt, JSON-LD, and Accept: text/markdown twins across top-level and specimen pages. |
+| Sitemap, Markdown twins, and agent index | – | ✓ | Generates sitemap.xml, an RSS feed of the newest sightings at /feed.xml, robots.txt, /llms.txt, /llms-full.txt, JSON-LD, and Accept: text/markdown twins across top-level and specimen pages. |

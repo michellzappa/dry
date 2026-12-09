@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { ArchiveGridClient } from "@/components/ArchiveGridClient";
 import { loadTaxonomy } from "@/lib/archive";
+import { FEED_PATH, feedAlternateTypes } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
   title: siteCopy.home.title,
   description: siteCopy.home.description,
   alternates: {
+    types: feedAlternateTypes,
     canonical: "/",
   },
   openGraph: {
@@ -45,6 +47,9 @@ export default function ArchivePage() {
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
           {siteCopy.home.intro}
         </p>
+        <a href={FEED_PATH} className="text-action inline-block">
+          {siteCopy.home.feedCta}
+        </a>
       </section>
 
       <ArchiveGridClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />

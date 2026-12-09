@@ -388,6 +388,7 @@ const llmsTxt = [
   `- [Archive grid](${siteOrigin}/index.md): ${specimens.length} plates`,
   `- [Amsterdam map](${siteOrigin}/map.md): ${siteCopy.map.description}`,
   `- [About](${siteOrigin}/about.md): ${siteCopy.about.description}`,
+  `- [RSS feed](${siteOrigin}/feed.xml): the newest sightings`,
   "",
 ].join("\n");
 fs.writeFileSync(path.join(outDir, "llms.txt"), llmsTxt);
