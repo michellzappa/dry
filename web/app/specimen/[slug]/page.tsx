@@ -16,6 +16,7 @@ import {
   sortSpecimensNewest,
   timeOfDayFor,
 } from "@/lib/archive";
+import { contactHref } from "@/lib/contact";
 import { buildFacetPath } from "@/lib/facet-path";
 import siteCopy from "@/lib/site-copy.json";
 
@@ -421,6 +422,10 @@ export default async function SpecimenPage({
               <p>{specimen.notes}</p>
             </div>
           )}
+
+          <a href={contactHref(`/specimen/${publicKey}`)} className="text-action inline-block">
+            {siteCopy.reportMistake}
+          </a>
 
           <div className="flex items-center justify-between pt-2 text-xs">
             {prev ? (

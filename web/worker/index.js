@@ -1,4 +1,5 @@
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
+import { contactHref } from "../lib/contact.ts";
 import { buildFacetPath, facetValuesFromQuery, parseFacetPath } from "../lib/facet-path.ts";
 
 const PLAUSIBLE_DOMAIN = siteCopy.plausibleDomain;
@@ -1335,6 +1336,7 @@ function renderSpecimenHtml({
               ${rowsHtml}
             </dl>
             ${notesHtml}
+            <a href="${escapeHtml(contactHref(`/specimen/${key}`))}" class="text-action inline-block">${escapeHtml(siteCopy.reportMistake)}</a>
             <div class="flex items-center justify-between pt-2 text-xs">
               ${prevHtml}
               ${nextHtml}
@@ -1351,6 +1353,7 @@ function renderSpecimenHtml({
           <a href="${escapeHtml(siteCopy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.authorName)}</a>
           <a href="${escapeHtml(siteCopy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
           <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
+          <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.contactLink)}</a>
           <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
         </div>

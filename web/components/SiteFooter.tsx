@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import { contactHref } from "@/lib/contact";
 import { FEED_PATH } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
 
@@ -33,6 +34,12 @@ export function SiteFooter() {
           >
             About
           </Link>
+          <a
+            href={contactHref()}
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            {siteCopy.contactLink}
+          </a>
           <a
             href={FEED_PATH}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
