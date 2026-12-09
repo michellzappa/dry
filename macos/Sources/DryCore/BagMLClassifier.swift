@@ -1161,10 +1161,12 @@ public enum BagMLClassifier {
                     distMeters = nil
                 }
 
+                // Every pair needs closeness in time and place. Look alone never
+                // qualifies: the common blue Albert Heijn bags on black VanMoofs
+                // score 0.9+ against each other across months and neighborhoods,
+                // and grouping then chained 58 sightings into one "duplicate".
                 let qualifies: Bool
-                if baseSim >= 0.91 || effectiveSim >= 0.92 {
-                    qualifies = true
-                } else if timeDelta <= burstTimeDeltaSeconds && (distMeters ?? 0) <= burstMaxDistanceMeters {
+                if timeDelta <= burstTimeDeltaSeconds && (distMeters ?? 0) <= burstMaxDistanceMeters {
                     // Shots seconds apart are one bike from two angles; GPS drift
                     // between them often exceeds the distance tiers below.
                     qualifies = true
