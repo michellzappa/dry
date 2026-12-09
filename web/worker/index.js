@@ -951,6 +951,47 @@ function buildSitemapXml(bundle, origin) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }
 
+const FEED_LIMIT = 50;
+
+// RSS 2.0 feed of the newest sightings, built from the live bundle.
+function buildFeedXml(bundle, taxonomy, origin) {
+  const specimens = sortSpecimensNewest(bundle.specimens).slice(0, FEED_LIMIT);
+  const items = specimens
+    .map((s) => {
+      const url = `${origin}/specimen/${publicSpecimenKey(s)}`;
+      const place = formatNeighborhood(s);
+      const day = String(s.capturedAt || "").slice(0, 10);
+      const alt = formatSpecimenAlt(s, taxonomy);
+      const img = `${origin}/media/${String(s.images?.w800 || "").replace(/^\/+/, "")}`;
+      const pubDate = new Date(s.capturedAt).toUTCString();
+      const body = `<p><img src="${escapeHtml(img)}" alt="${escapeHtml(alt)}"></p><p>${escapeHtml(alt)}.</p>`;
+      return [
+        "    <item>",
+        `      <title>${escapeHtml(`${place}, ${day}`)}</title>`,
+        `      <link>${escapeHtml(url)}</link>`,
+        `      <guid isPermaLink="true">${escapeHtml(url)}</guid>`,
+        `      <pubDate>${pubDate}</pubDate>`,
+        `      <description>${escapeHtml(body)}</description>`,
+        "    </item>",
+      ].join("\n");
+    })
+    .join("\n");
+  const lastBuild = new Date(bundle.exportedAt || Date.now()).toUTCString();
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>${escapeHtml(siteCopy.siteName)}</title>
+    <link>${escapeHtml(origin)}/</link>
+    <atom:link href="${escapeHtml(origin)}/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>${escapeHtml(siteCopy.home.description)}</description>
+    <language>en</language>
+    <lastBuildDate>${lastBuild}</lastBuildDate>
+${items}
+  </channel>
+</rss>
+`;
+}
+
 function buildRobotsTxt(origin) {
   return `User-agent: *\nAllow: /\nDisallow: /specimen/_empty\nDisallow: /api/\n\nSitemap: ${origin}/sitemap.xml\n# Agent index: ${origin}/llms.txt\n`;
 }
@@ -967,6 +1008,7 @@ function buildLlmsTxt(bundle, origin) {
     `- [Archive grid](${origin}/index.md): ${specimens.length} plates`,
     `- [Amsterdam map](${origin}/map.md): ${siteCopy.map.description}`,
     `- [About](${origin}/about.md): ${siteCopy.about.description}`,
+    `- [RSS feed](${origin}/feed.xml): the newest sightings`,
     "",
   ].join("\n");
 }
@@ -1225,6 +1267,7 @@ function renderSpecimenHtml({
     <meta name="twitter:image:alt" content="${escapeHtml(altText)}">
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
     <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
+    <link rel="alternate" type="application/rss+xml" title="${escapeHtml(siteCopy.siteName)}" href="/feed.xml">
     <link rel="icon" type="image/png" href="/icon.png">
     <link rel="apple-touch-icon" href="/apple-icon.png">
     <script type="application/ld+json">${richJsonLd}</script>
@@ -1287,6 +1330,7 @@ function renderSpecimenHtml({
           <a href="${escapeHtml(siteCopy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.authorName)}</a>
           <a href="${escapeHtml(siteCopy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
           <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
+          <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
         </div>
       </div>
@@ -1555,6 +1599,7 @@ export default {
         cleaned === "/map.md" ||
         cleaned === "/about.md" ||
         cleaned === "/sitemap.xml" ||
+        cleaned === "/feed.xml" ||
         cleaned === "/robots.txt" ||
         cleaned === "/llms.txt" ||
         cleaned === "/llms-full.txt" ||
@@ -1578,6 +1623,14 @@ export default {
           "application/xml; charset=utf-8",
           200,
           { cacheControl: "public, max-age=0, must-revalidate" }
+        );
+      }
+      if (cleaned === "/feed.xml") {
+        return textResponse(
+          headBody(buildFeedXml(bundle, taxonomy, url.origin)),
+          "application/rss+xml; charset=utf-8",
+          200,
+          { cacheControl: "public, max-age=300, stale-while-revalidate=3600" }
         );
       }
       if (cleaned === "/llms.txt") {

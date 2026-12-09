@@ -3,6 +3,7 @@ import { LiveArchiveProvider } from "@/components/LiveArchiveProvider";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { loadBundle } from "@/lib/archive";
+import { feedAlternateTypes } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
 import "./globals.css";
 
@@ -20,6 +21,9 @@ export const metadata: Metadata = {
   description: siteCopy.home.description,
   authors: [{ name: siteCopy.authorName, url: siteCopy.authorUrl }],
   creator: siteCopy.authorName,
+  alternates: {
+    types: feedAlternateTypes,
+  },
   icons: {
     icon: "/icon.png",
     apple: "/apple-icon.png",

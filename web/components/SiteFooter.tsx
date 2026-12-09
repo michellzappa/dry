@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import { FEED_PATH } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
 
 export function SiteFooter() {
@@ -32,6 +33,12 @@ export function SiteFooter() {
           >
             About
           </Link>
+          <a
+            href={FEED_PATH}
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            RSS
+          </a>
           <a
             href="/llms.txt"
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"

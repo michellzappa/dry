@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
 import { loadTaxonomy } from "@/lib/archive";
+import { feedAlternateTypes } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
   title: siteCopy.map.title,
   description: siteCopy.map.description,
   alternates: {
+    types: feedAlternateTypes,
     canonical: "/map",
   },
   openGraph: {
