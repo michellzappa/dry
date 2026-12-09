@@ -1098,6 +1098,11 @@ public enum BagMLClassifier {
         return out
     }
 
+    /// Two shots this close in time are a burst of one bike, whatever the GPS says
+    /// (city GPS drifts tens of metres between shots seconds apart).
+    static let burstTimeDeltaSeconds: Double = 20
+    static let burstMaxDistanceMeters: Double = 100
+
     /// Surfaces likely duplicate sightings for optional review using visual similarity + full-frame + tags + space/time proximity.
     public static func findDuplicatePairs(
         candidates: [BagMLDuplicateCandidate],
@@ -1158,6 +1163,10 @@ public enum BagMLClassifier {
 
                 let qualifies: Bool
                 if baseSim >= 0.91 || effectiveSim >= 0.92 {
+                    qualifies = true
+                } else if timeDelta <= burstTimeDeltaSeconds && (distMeters ?? 0) <= burstMaxDistanceMeters {
+                    // Shots seconds apart are one bike from two angles; GPS drift
+                    // between them often exceeds the distance tiers below.
                     qualifies = true
                 } else if let dist = distMeters {
                     if dist <= 15.0 && timeDelta <= 600.0 && effectiveSim >= 0.70 {
