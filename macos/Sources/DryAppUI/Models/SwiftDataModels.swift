@@ -323,7 +323,12 @@ public final class Capture {
     }
 
     public var clusterPoint: ClusterPoint {
-        ClusterPoint(date: creationDate, latitude: latitude, longitude: longitude)
+        ClusterPoint(
+            date: creationDate,
+            latitude: latitude,
+            longitude: longitude,
+            horizontalAccuracy: horizontalAccuracy
+        )
     }
 
     public var orientedDimensions: (width: Int, height: Int) {

@@ -15,7 +15,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | Web | What it does |
 |---|:-:|:-:|---|
-| Reference-only Apple Photos ingestion | ✓ | – | Watches the BikeBags album, clusters bursts within 90 seconds and 15 metres, and resolves Amsterdam neighborhoods offline. |
+| Reference-only Apple Photos ingestion | ✓ | – | Watches the BikeBags album, clusters bursts within 90 seconds and 15 metres (wider for shots seconds apart, to absorb GPS drift), and resolves Amsterdam neighborhoods offline. |
 | Single-screen Catalog and 1-by-1 inspector | ✓ | – | Combines cached 640px thumbnail browsing, right-click selection, live filter counts, parked/mounted and left/right book facing tags, and 4:5 framing. |
 
 ## Model

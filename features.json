@@ -18,7 +18,7 @@
       "id": "photokit-ingestion",
       "name": "Reference-only Apple Photos ingestion",
       "area": "Curate",
-      "summary": "Watches the BikeBags album, clusters bursts within 90 seconds and 15 metres, and resolves Amsterdam neighborhoods offline.",
+      "summary": "Watches the BikeBags album, clusters bursts within 90 seconds and 15 metres (wider for shots seconds apart, to absorb GPS drift), and resolves Amsterdam neighborhoods offline.",
       "surfaces": {
         "mac": "ships",
         "web": "no"
