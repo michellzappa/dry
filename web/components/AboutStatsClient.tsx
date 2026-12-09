@@ -76,7 +76,7 @@ export function AboutStatsClient({
       <AboutMLShowcase taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />
 
       <section className="space-y-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+        <h2 className="section-title">
           Geographic reach
         </h2>
         <div className="grid gap-4 sm:grid-cols-3">

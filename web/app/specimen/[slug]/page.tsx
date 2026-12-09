@@ -424,7 +424,7 @@ export default async function SpecimenPage({
             {prev ? (
               <Link
                 href={`/specimen/${publicSpecimenKey(prev)}`}
-                className="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]"
+                className="action"
               >
                 Previous
               </Link>
@@ -435,7 +435,7 @@ export default async function SpecimenPage({
             {next ? (
               <Link
                 href={`/specimen/${publicSpecimenKey(next)}`}
-                className="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]"
+                className="action"
               >
                 Next
               </Link>

@@ -1148,11 +1148,11 @@ function renderSpecimenHtml({
   const nextUrl = next ? `/specimen/${publicSpecimenKey(next)}` : null;
 
   const prevHtml = prevUrl
-    ? `<a href="${escapeHtml(prevUrl)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Previous</a>`
+    ? `<a href="${escapeHtml(prevUrl)}" class="action">Previous</a>`
     : "<span></span>";
 
   const nextHtml = nextUrl
-    ? `<a href="${escapeHtml(nextUrl)}" class="mono-meta rounded border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 hover:border-[var(--ink-primary)]">Next</a>`
+    ? `<a href="${escapeHtml(nextUrl)}" class="action">Next</a>`
     : "<span></span>";
 
   const exportedDay = String(bundle.exportedAt || "").slice(0, 10);

@@ -575,18 +575,16 @@ export function AmsterdamMapClient({
     <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
       <div className="space-y-3">
         <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-3">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="mb-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1.5">
               <button
                 type="button"
                 onClick={() => handleSelectDistrict(null)}
-                className={`rounded-full border px-2.5 py-1 transition-colors ${
-                  selectedDistrict === null
-                    ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
-                    : "border-[var(--line-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-                }`}
+                aria-pressed={selectedDistrict === null}
+                className="choice"
               >
-                All ({mappedSpecimens.length})
+                All
+                <span className="choice-count">{mappedSpecimens.length}</span>
               </button>
               {districtCounts.map(([name, count]) => {
                 const active = selectedDistrict === name;
@@ -597,30 +595,28 @@ export function AmsterdamMapClient({
                     onClick={() =>
                       handleSelectDistrict(active ? null : name)
                     }
-                    className={`rounded-full border px-2.5 py-1 transition-colors ${
-                      active
-                        ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
-                        : "border-[var(--line-hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
-                    }`}
+                    aria-pressed={active}
+                    className="choice"
                   >
-                    {name} ({count})
+                    {name}
+                    <span className="choice-count">{count}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button
                 type="button"
                 onClick={() => fitMapToList(districtSpecimens, false)}
-                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-2 py-1 hover:border-[var(--ink-primary)]"
+                className="action"
               >
                 Fit sightings
               </button>
               <button
                 type="button"
                 onClick={() => mapRef.current?.setView(CENTRAL_AMSTERDAM, CITY_ZOOM)}
-                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-2 py-1 hover:border-[var(--ink-primary)]"
+                className="action"
               >
                 City view
               </button>
@@ -631,22 +627,16 @@ export function AmsterdamMapClient({
                     prev === "bag" ? "neutral" : "bag"
                   )
                 }
-                className={`rounded border px-2 py-1 transition-colors ${
-                  pinColorMode === "bag"
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--ink-primary)]"
-                    : "border-[var(--line-hairline)] bg-[var(--bg-paper)] text-[var(--ink-muted)]"
-                }`}
+                aria-pressed={pinColorMode === "bag"}
+                className="toggle"
               >
-                {pinColorMode === "bag" ? "Color by bag" : "Neutral pins"}
+                Bag colors
               </button>
               <button
                 type="button"
                 onClick={() => setShowNeighborhoods((prev) => !prev)}
-                className={`rounded border px-2 py-1 transition-colors ${
-                  showNeighborhoods
-                    ? "border-[var(--accent-blue)] bg-[var(--accent-blue)]/10 text-[var(--ink-primary)]"
-                    : "border-[var(--line-hairline)] bg-[var(--bg-paper)] text-[var(--ink-muted)]"
-                }`}
+                aria-pressed={showNeighborhoods}
+                className="toggle"
               >
                 Neighborhoods
               </button>
@@ -656,9 +646,10 @@ export function AmsterdamMapClient({
                   manualBasemapOverrideRef.current = true;
                   setBasemapMode((prev) => (prev === "light" ? "dark" : "light"));
                 }}
-                className="rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-2 py-1 hover:border-[var(--ink-primary)]"
+                aria-pressed={basemapMode === "dark"}
+                className="toggle"
               >
-                {basemapMode === "light" ? "Dark map" : "Light map"}
+                Dark map
               </button>
             </div>
           </div>
@@ -700,7 +691,7 @@ export function AmsterdamMapClient({
                     window.history.replaceState(null, "", "/map");
                   }
                 }}
-                className="rounded border border-[var(--line-hairline)] px-2 py-0.5 text-[var(--ink-primary)] hover:border-[var(--ink-primary)]"
+                className="text-action"
               >
                 Clear selection
               </button>
@@ -763,7 +754,7 @@ export function AmsterdamMapClient({
                 <button
                   type="button"
                   onClick={() => setShowAllSidebar((prev) => !prev)}
-                  className="w-full rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-2.5 py-1.5 text-xs hover:border-[var(--ink-primary)]"
+                  className="action w-full"
                 >
                   {showAllSidebar
                     ? "Show fewer"
