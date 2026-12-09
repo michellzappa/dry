@@ -292,7 +292,6 @@ final class BagMLClassifierTests: XCTestCase {
         XCTAssertEqual(oneSample?.source, .visual)
         XCTAssertGreaterThan(oneSample?.confidence ?? 0, 0.7)
         XCTAssertEqual(oneSample?.meetsPublishThreshold, false)
-        XCTAssertNil(BagMLClassifier.predictBikeBrand(target: target, labeledBikeBrands: [("vanmoof", rec1)]))
 
         let twoSamples = BagMLClassifier.predictBikeBrandWithConfidence(
             target: target,
@@ -300,10 +299,6 @@ final class BagMLClassifierTests: XCTestCase {
         )
         XCTAssertEqual(twoSamples?.brandID, "vanmoof")
         XCTAssertEqual(twoSamples?.meetsPublishThreshold, true)
-        XCTAssertEqual(
-            BagMLClassifier.predictBikeBrand(target: target, labeledBikeBrands: [("vanmoof", rec1), ("vanmoof", rec2)]),
-            "vanmoof"
-        )
     }
 
     func testMultiSignalDuplicateMatchingRejectsBrandConflictAndGroupsTransitiveClusters() {

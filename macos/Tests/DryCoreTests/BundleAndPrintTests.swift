@@ -155,29 +155,4 @@ final class BundleAndPrintTests: XCTestCase {
         )
         XCTAssertTrue(report.contains("003 dry-0003: below-floor(1400px<1600px), bleed-clipped"))
     }
-
-    func testSuggestionParserStripsFencesAndClampsValues() throws {
-        let raw = """
-        ```json
-        {
-          "crop": { "x": -0.1, "y": 0.2, "width": 1.2, "height": 0.5 },
-          "bikeBrand": "vanmoof",
-          "bagOrigin": "jumbo",
-          "bagType": "grocery",
-          "bagColor": "yellow",
-          "integrity": "torn",
-          "confidenceByField": { "crop": 1.4, "bikeBrand": -0.2 }
-        }
-        ```
-        """
-
-        let suggestion = try SuggestionParser.parse(rawText: raw, modelId: "test-model")
-        XCTAssertEqual(suggestion.bikeBrand, "vanmoof")
-        XCTAssertEqual(suggestion.bagOrigin, "jumbo")
-        XCTAssertEqual(suggestion.integrity, .torn)
-        XCTAssertEqual(suggestion.crop?.x ?? -1, 0.0, accuracy: 0.0001)
-        XCTAssertEqual(suggestion.crop?.width ?? -1, 1.0, accuracy: 0.0001)
-        XCTAssertEqual(suggestion.confidenceByField["crop"] ?? -1, 1.0, accuracy: 0.0001)
-        XCTAssertEqual(suggestion.confidenceByField["bikeBrand"] ?? -1, 0.0, accuracy: 0.0001)
-    }
 }

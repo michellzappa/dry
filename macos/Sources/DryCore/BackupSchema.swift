@@ -57,7 +57,6 @@ public struct SpecimenBackup: Codable, Equatable, Sendable {
     public let cropHeight: Double
     public let rotationDegrees: Double
     public let aspectRatio: AspectRatio
-    public let pendingSuggestion: TriageSuggestion?
 
     public init(
         id: UUID,
@@ -88,8 +87,7 @@ public struct SpecimenBackup: Codable, Equatable, Sendable {
         cropWidth: Double,
         cropHeight: Double,
         rotationDegrees: Double,
-        aspectRatio: AspectRatio,
-        pendingSuggestion: TriageSuggestion? = nil
+        aspectRatio: AspectRatio
     ) {
         self.id = id
         self.slug = slug
@@ -120,7 +118,6 @@ public struct SpecimenBackup: Codable, Equatable, Sendable {
         self.cropHeight = cropHeight
         self.rotationDegrees = rotationDegrees
         self.aspectRatio = aspectRatio
-        self.pendingSuggestion = pendingSuggestion
     }
 }
 

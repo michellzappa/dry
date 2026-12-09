@@ -92,22 +92,6 @@ final class CropRendererTests: XCTestCase {
         XCTAssertEqual(compression, 5)
     }
 
-    func testAIPreviewCapsLongEdgeAndStripsMetadata() throws {
-        let source = try makeQuadrantImage(width: 2400, height: 1800)
-        let previewData = try CropRenderer.makeAIPreviewJPEG(sourceImage: source, maxLongEdgePx: 1024)
-
-        guard let imgSource = CGImageSourceCreateWithData(previewData as CFData, nil),
-              let props = CGImageSourceCopyPropertiesAtIndex(imgSource, 0, nil) as? [CFString: Any] else {
-            XCTFail("Failed to decode AI preview JPEG")
-            return
-        }
-
-        let width = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
-        let height = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
-        XCTAssertEqual(max(width, height), 1024)
-        assertNoIdentifyingMetadata(in: props)
-    }
-
     private func assertNoIdentifyingMetadata(in props: [CFString: Any]) {
         XCTAssertNil(props[kCGImagePropertyGPSDictionary])
         if let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {

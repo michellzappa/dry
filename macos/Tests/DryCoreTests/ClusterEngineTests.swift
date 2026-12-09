@@ -6,115 +6,73 @@ final class ClusterEngineTests: XCTestCase {
     private let baseDate = Date(timeIntervalSince1970: 1_765_000_000)
 
     func testBurstWithinThresholdsClustersTogether() {
-        let captures = [
-            makeCapture(id: "a1", offsetSeconds: 0, lat: 52.36760, lon: 4.90410),
-            makeCapture(id: "a2", offsetSeconds: 18, lat: 52.36762, lon: 4.90412),
-            makeCapture(id: "a3", offsetSeconds: 40, lat: 52.36761, lon: 4.90414)
-        ]
-
-        let clusters = ClusterEngine.cluster(captures)
-        XCTAssertEqual(clusters.count, 1)
-        XCTAssertEqual(clusters[0].id, "a1")
-        XCTAssertEqual(clusters[0].captures.map(\.localIdentifier), ["a1", "a2", "a3"])
-        XCTAssertEqual(clusters[0].timeSpanSeconds, 40, accuracy: 0.01)
+        let groups = cluster([
+            point(0, lat: 52.36760, lon: 4.90410),
+            point(18, lat: 52.36762, lon: 4.90412),
+            point(40, lat: 52.36761, lon: 4.90414)
+        ])
+        XCTAssertEqual(groups, [[0, 1, 2]])
     }
 
     func testAnchorClusteringPreventsStreetChaining() {
-        // Each step moves ~10m north (~0.00009 deg latitude) and 45s forward.
-        // Anchor is a1 at 0s / 0m.
-        // a2 (45s, ~10m) matches a1.
-        // a3 (90s, ~20m) exceeds 15m from a1, so it starts a new anchor.
-        // a4 (135s, ~30m) matches a3 (45s, ~10m from a3).
-        let captures = [
-            makeCapture(id: "a1", offsetSeconds: 0, lat: 52.36000, lon: 4.89000),
-            makeCapture(id: "a2", offsetSeconds: 45, lat: 52.36009, lon: 4.89000),
-            makeCapture(id: "a3", offsetSeconds: 90, lat: 52.36018, lon: 4.89000),
-            makeCapture(id: "a4", offsetSeconds: 135, lat: 52.36027, lon: 4.89000)
-        ]
-
-        let clusters = ClusterEngine.cluster(captures)
-        XCTAssertEqual(clusters.count, 2)
-        XCTAssertEqual(clusters[0].captures.map(\.localIdentifier), ["a1", "a2"])
-        XCTAssertEqual(clusters[1].captures.map(\.localIdentifier), ["a3", "a4"])
+        // Each step moves ~10m north and 45s forward.
+        // p1 joins p0. p2 is ~20m from the anchor p0, so it starts a new Specimen.
+        // p3 is ~10m from its anchor p2, so it joins p2.
+        let groups = cluster([
+            point(0, lat: 52.36000, lon: 4.89000),
+            point(45, lat: 52.36009, lon: 4.89000),
+            point(90, lat: 52.36018, lon: 4.89000),
+            point(135, lat: 52.36027, lon: 4.89000)
+        ])
+        XCTAssertEqual(groups, [[0, 1], [2, 3]])
     }
 
     func testMissingGPSFallbackWindow() {
-        let captures = [
-            makeCapture(id: "m1", offsetSeconds: 0, lat: nil, lon: nil),
-            makeCapture(id: "m2", offsetSeconds: 10, lat: nil, lon: nil),
-            makeCapture(id: "m3", offsetSeconds: 25, lat: nil, lon: nil)
-        ]
-
-        let clusters = ClusterEngine.cluster(captures)
-        XCTAssertEqual(clusters.count, 2)
-        XCTAssertEqual(clusters[0].captures.map(\.localIdentifier), ["m1", "m2"])
-        XCTAssertEqual(clusters[1].captures.map(\.localIdentifier), ["m3"])
+        let groups = cluster([
+            point(0, lat: nil, lon: nil),
+            point(10, lat: nil, lon: nil),
+            point(25, lat: nil, lon: nil)
+        ])
+        XCTAssertEqual(groups, [[0, 1], [2]])
     }
 
-    func testUnsortedInputClustersDeterministically() {
-        let captures = [
-            makeCapture(id: "c2", offsetSeconds: 20, lat: 52.36761, lon: 4.90411),
-            makeCapture(id: "c3", offsetSeconds: 300, lat: 52.37000, lon: 4.91000),
-            makeCapture(id: "c1", offsetSeconds: 0, lat: 52.36760, lon: 4.90410)
-        ]
-
-        let clusters = ClusterEngine.cluster(captures)
-        XCTAssertEqual(clusters.count, 2)
-        XCTAssertEqual(clusters[0].id, "c1")
-        XCTAssertEqual(clusters[0].captures.map(\.localIdentifier), ["c1", "c2"])
-        XCTAssertEqual(clusters[1].id, "c3")
+    func testTimeLimitAppliesEvenAtSamePlace() {
+        let anchor = point(0, lat: 52.36760, lon: 4.90410)
+        XCTAssertTrue(ClusterEngine.matches(point(90, lat: 52.36760, lon: 4.90410), anchor: anchor))
+        XCTAssertFalse(ClusterEngine.matches(point(91, lat: 52.36760, lon: 4.90410), anchor: anchor))
     }
 
-    func testCameraSignatureSummaryAggregation() {
-        let proExif = ExtractedExif(
-            cameraModel: "iPhone 15 Pro",
-            lensModel: "5x Lens",
-            focalLength35mm: 120,
-            digitalZoomRatio: 1.0,
-            orientedPixelWidth: 4032,
-            orientedPixelHeight: 3024,
-            profile: .iphone15Pro5x
-        )
-        let airExif = ExtractedExif(
-            cameraModel: "iPhone Air",
-            lensModel: "2x Digital",
-            focalLength35mm: 48,
-            digitalZoomRatio: 2.0,
-            orientedPixelWidth: 4032,
-            orientedPixelHeight: 3024,
-            profile: .iphoneAir2x
-        )
-
-        let captures = [
-            makeCapture(id: "p1", offsetSeconds: 0, lat: nil, lon: nil, exif: proExif),
-            makeCapture(id: "p2", offsetSeconds: 10, lat: nil, lon: nil, exif: proExif),
-            makeCapture(id: "r1", offsetSeconds: 50, lat: nil, lon: nil, exif: airExif)
-        ]
-
-        let summaries = ClusterEngine.summarizeSignatures(captures)
-        XCTAssertEqual(summaries.count, 2)
-        XCTAssertEqual(summaries[0].cameraModel, "iPhone 15 Pro")
-        XCTAssertEqual(summaries[0].count, 2)
-        XCTAssertEqual(summaries[1].cameraModel, "iPhone Air")
-        XCTAssertEqual(summaries[1].count, 1)
+    func testLockedAnchorsNeverMatch() {
+        let anchors: [ClusterPoint?] = [point(0, lat: 52.36760, lon: 4.90410), nil]
+        let next = point(5, lat: 52.36760, lon: 4.90410)
+        XCTAssertEqual(ClusterEngine.matchingAnchorIndex(for: next, anchors: anchors), 0)
+        XCTAssertNil(ClusterEngine.matchingAnchorIndex(for: next, anchors: [nil, nil]))
     }
 
-    private func makeCapture(
-        id: String,
-        offsetSeconds: TimeInterval,
-        lat: Double?,
-        lon: Double?,
-        exif: ExtractedExif? = nil
-    ) -> SpikeAssetRecord {
-        SpikeAssetRecord(
-            localIdentifier: id,
-            creationDate: baseDate.addingTimeInterval(offsetSeconds),
-            latitude: lat,
-            longitude: lon,
-            rawPixelWidth: 4032,
-            rawPixelHeight: 3024,
-            exifStatus: exif == nil ? .pending : .extracted,
-            exif: exif
-        )
+    func testCustomThresholds() {
+        let config = ClusterConfig(maxTimeDelta: 30, maxDistanceMeters: 5, missingGPSTimeDelta: 5)
+        let anchor = point(0, lat: 52.36000, lon: 4.89000)
+        XCTAssertFalse(ClusterEngine.matches(point(20, lat: 52.36009, lon: 4.89000), anchor: anchor, config: config))
+        XCTAssertFalse(ClusterEngine.matches(point(40, lat: 52.36000, lon: 4.89000), anchor: anchor, config: config))
+    }
+
+    /// Mirrors how PhotoIngestionService assigns new Captures in date order:
+    /// join the newest matching anchor, or start a new Specimen.
+    private func cluster(_ points: [ClusterPoint]) -> [[Int]] {
+        var anchors: [ClusterPoint?] = []
+        var groups: [[Int]] = []
+        for (index, point) in points.enumerated() {
+            if let match = ClusterEngine.matchingAnchorIndex(for: point, anchors: anchors) {
+                groups[match].append(index)
+            } else {
+                anchors.append(point)
+                groups.append([index])
+            }
+        }
+        return groups
+    }
+
+    private func point(_ offsetSeconds: TimeInterval, lat: Double?, lon: Double?) -> ClusterPoint {
+        ClusterPoint(date: baseDate.addingTimeInterval(offsetSeconds), latitude: lat, longitude: lon)
     }
 }

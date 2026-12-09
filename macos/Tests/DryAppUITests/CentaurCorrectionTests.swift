@@ -458,11 +458,12 @@ final class CentaurCorrectionTests: XCTestCase {
             colorHistogram: greenHist,
             ocrTokens: []
         )
-        let bikePred = BagMLClassifier.predictBikeBrand(
+        let bikePred = BagMLClassifier.predictBikeBrandWithConfidence(
             target: vmTarget,
             labeledBikeBrands: [("vanmoof", vm1), ("vanmoof", vm2)]
         )
-        XCTAssertEqual(bikePred, "vanmoof")
+        XCTAssertEqual(bikePred?.brandID, "vanmoof")
+        XCTAssertEqual(bikePred?.meetsPublishThreshold, true)
 
         // 3. PhotoIngestionService.setBagColor triggers immediate retraining on unlabeled similar bags.
         let container = try DryModelContainer.makeContainer(inMemory: true)

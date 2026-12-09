@@ -995,23 +995,6 @@ public enum BagMLClassifier {
         )
     }
 
-    /// Infers e-bike brand from OCR brand logos first, then confident few-shot visual matches on image features.
-    public static func predictBikeBrand(
-        target: BagMLFeatureRecord,
-        labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)],
-        excludeSpecimenID: UUID? = nil
-    ) -> String? {
-        guard let pred = predictBikeBrandWithConfidence(
-            target: target,
-            labeledBikeBrands: labeledBikeBrands,
-            excludeSpecimenID: excludeSpecimenID
-        ),
-        pred.meetsPublishThreshold else {
-            return nil
-        }
-        return pred.brandID
-    }
-
     /// Returns top hand-labeled neighbors ranked by visual similarity.
     public static func nearestTrainingNeighbors(
         target: BagMLFeatureRecord,

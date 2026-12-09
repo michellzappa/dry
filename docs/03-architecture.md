@@ -48,10 +48,10 @@ dry/
 
 | File | Role |
 |---|---|
-| `Types.swift` | Enums and value types: `SpecimenStatus`, `CameraProfile`, `BagIntegrity`, `BikeState`, `SaddleFacing`, `TimeOfDayBucket`, `TriageSuggestion` |
+| `Types.swift` | Enums and value types: `SpecimenStatus`, `CameraProfile`, `BagIntegrity`, `BikeState`, `SaddleFacing`, `TimeOfDayBucket`, `ExtractedExif` |
 | `Taxonomy.swift` | Loads `taxonomy.json` (bundled copy of [spec/taxonomy.json](../spec/taxonomy.json)) and merges custom local values |
 | `ExifParser.swift` | Bridges ImageIO numbers through `NSNumber` and classifies `CameraProfile` |
-| `ClusterEngine.swift` | Anchor-based burst clustering (90 s, 15 m, 15 s without GPS) and split and merge rules |
+| `ClusterEngine.swift` | The one clustering rule: a Capture joins the newest unlocked Specimen whose anchor is within 90 s and 15 m (15 s without GPS). `PhotoIngestionService` calls it during sync |
 | `AmsterdamGeoResolver.swift` | Offline point-in-polygon lookup for Buurt, Wijk and Stadsdeel |
 | `FramingMath.swift`, `CropRenderer.swift` | `AspectRatio`, `NormalizedRect`, `FramingState`, crop and rotation math, sRGB and Display P3 rendering, metadata stripping, optical-equivalent resolution |
 | `BagMLClassifier.swift` | On-device model: k-NN and prototype similarity, OCR lexicon fusion, color and bike brand prediction, leave-one-out evaluation, auto-accept planning, duplicate detection, 2D PCA map for `/about` |
@@ -59,22 +59,25 @@ dry/
 | `BundleSchema.swift`, `SlugAndGPS.swift` | Bundle manifest types, slug allocation, public GPS policies |
 | `BackupSchema.swift` | `dry-library-backup.json` format and codec |
 | `PrintPackFormatter.swift` | Print filenames, InDesign CSV escaping, preflight report |
-| `SuggestionParser.swift` | Cloud AI prompt and parser. No UI trigger; removal planned ([0006](../adr/0006-on-device-vision-model.md)) |
 
 ### `DryAppUI` (app layer)
 
 - **`Models/SwiftDataModels.swift`**: `Specimen`, `Capture`, `ExportPreset`, and `DryModelContainer` (store and Application Support paths).
-- **`Services/PhotoIngestionService.swift`**: The `@MainActor` coordinator for the whole app. It observes `PHPhotoLibrary`, runs EXIF extraction in a `TaskGroup` capped at 4 off the main actor, clusters, resolves geo, owns every curation mutation and its undo stack, runs Bag ML scans and recomputes, plans duplicates, schedules live publishing, and writes the backup and `app-status.json`.
+- **`Services/PhotoIngestionService*.swift`**: The `@MainActor` coordinator for the whole app, one class split by job:
+  - `PhotoIngestionService.swift`: state, settings, start-up, PhotoKit observation, album sync, EXIF extraction in a `TaskGroup` capped at 4 off the main actor, clustering (`ClusterEngine`) and geo lookup.
+  - `+Curation.swift`: every curation edit (status, tags, Framing, Hero, split, merge, confirm) and the undo stack.
+  - `+LivePublish.swift`: live publish scheduling (1.2 s debounce) and status.
+  - `+BagML.swift`: feature scans, prediction recompute, auto-accept, duplicate groups, Create ML export.
+  - `+Backup.swift`: SwiftData saves, `dry-library-backup.json`, and `app-status.json`.
 - **`Services/PhotoImageLoader.swift`**: PhotoKit thumbnails and canvas images with a RAM and disk thumbnail cache.
-- **`Services/OnDeviceBagMLService.swift`**: Vision feature print, saddle HSV histogram and OCR extraction, `bag-ml-cache.plist`, saliency crop, sharpness, and Create ML export.
+- **`Services/OnDeviceBagMLService.swift`**: Vision feature print, saddle HSV histogram and OCR extraction, `bag-ml-cache.plist`, saliency crop, and Create ML export.
 - **`Services/WebPlateBuilder.swift`**: Shared by live publish and Bundle export. Builds plate jobs, resolves effective tags (human or model), builds the ML summary, and renders the three JPEG variants.
 - **`Services/LivePublishService.swift`**: Applies the `LiveSyncEngine` plan. Uploads changed plates in batches of 4 with checkpoints every 20, then `specimens.json`, to `/api/publish/*` with the Keychain bearer token.
 - **`Services/WebBundleExporter.swift`**, **`Services/PrintPackExporter.swift`**: Offline exports from the Export sheet.
 - **`Services/LibraryBackupService.swift`**: Writes and imports `dry-library-backup.json` with atomic replacement.
-- **`Services/KeychainStore.swift`**: Publish token and (legacy) AI provider keys.
-- **`Services/VisionSuggestionService.swift`**: Cloud AI client. No UI trigger; removal planned.
-- **`Views/`**: `CuratorRootView` (window, toolbar, footer), `CatalogView` (grid, map, filters, bulk edits, duplicates), `SpecimenDetailSheet` (Inspector), `FramingCanvasView`, `BagMLSheet` (Model sheet), `ExportSheet`, `SettingsView`, `TaxonomyFieldView`. See [04-triage-and-ui.md](04-triage-and-ui.md).
-- **`PhotosSpikeService.swift`**, **`SpikeRootView.swift`**: Phase 0 spike code. Nothing references it; removal planned.
+- **`Services/KeychainStore.swift`**: Live publish token.
+- **`Services/ExifExtractor.swift`**: Reads image headers through PhotoKit and ImageIO, with iCloud retry state.
+- **`Views/`**: `CuratorRootView` (window, toolbar, footer), `CatalogView` (state and snapshot in the main file; `+Filtering`, `+Toolbar`, `+Content` for grid, map and duplicates, `+Selection` for keys and bulk edits), `CatalogTileView`, `RightClickObserver`, `SpecimenDetailSheet` (Inspector; `+Canvas`, `+Tags`, `+Actions`), `FramingCanvasView`, `BagMLSheet` (Model sheet), `ExportSheet`, `SettingsView`, `TaxonomyFieldView`. See [04-triage-and-ui.md](04-triage-and-ui.md).
 
 ### Local state outside SwiftData
 
@@ -123,7 +126,7 @@ Apple `CLGeocoder` returns `"Amsterdam"` for most city coordinates and does not 
 
 All core logic runs in unit tests with zero live Apple Photos dependency:
 
-- **Clustering**: Normal 2-to-5 shot burst within 90s and 15m, anti-chaining walk along a street (must split rather than chain across anchors), missing-GPS 15s fallback, split/merge pinning with `clusterLocked = true`.
+- **Clustering**: Normal burst within 90s and 15m, anti-chaining walk along a street (must split rather than chain across anchors), missing-GPS 15s fallback, the time limit at the same place, locked Specimens never matching, and custom thresholds.
 - **EXIF classification**: Saved property dictionaries from real iPhone 15 Pro (5x), iPhone Air (2x), non-zoom wide shots, and EXIF orientation `5...8` portrait shots.
 - **Geo resolution**: Known Amsterdam coordinates in De Pijp, Jordaan, Oud-Zuid, IJ water (`outsideAmsterdam`), and polygons containing interior holes.
 - **Framing math**: Rotation scale margin, normalized crop bounds clamping, and optical-equivalent long-edge pixel calculation with `digitalZoomRatio`.

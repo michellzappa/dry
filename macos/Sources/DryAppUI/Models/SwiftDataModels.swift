@@ -42,9 +42,6 @@ public final class Specimen {
     public var rotationDegrees: Double
     public var aspectRatioRaw: String
 
-    // Unconfirmed AI suggestion payload stored separately from confirmed fields
-    public var pendingSuggestionJSON: Data?
-
     @Relationship(deleteRule: .nullify, inverse: \Capture.specimen)
     public var captures: [Capture] = []
 
@@ -77,8 +74,7 @@ public final class Specimen {
         cropWidth: Double = 1.0,
         cropHeight: Double = 1.0,
         rotationDegrees: Double = 0.0,
-        aspectRatio: AspectRatio = .fourByFive,
-        pendingSuggestionJSON: Data? = nil
+        aspectRatio: AspectRatio = .fourByFive
     ) {
         self.id = id
         self.slug = slug
@@ -109,7 +105,6 @@ public final class Specimen {
         self.cropHeight = cropHeight
         self.rotationDegrees = rotationDegrees
         self.aspectRatioRaw = aspectRatio.rawValue
-        self.pendingSuggestionJSON = pendingSuggestionJSON
     }
 
     public var status: SpecimenStatus {
@@ -325,6 +320,10 @@ public final class Capture {
     public var clLocation: CLLocation? {
         guard let latitude, let longitude else { return nil }
         return CLLocation(latitude: latitude, longitude: longitude)
+    }
+
+    public var clusterPoint: ClusterPoint {
+        ClusterPoint(date: creationDate, latitude: latitude, longitude: longitude)
     }
 
     public var orientedDimensions: (width: Int, height: Int) {

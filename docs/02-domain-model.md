@@ -39,7 +39,6 @@ A Specimen represents one sighted electric bike and its saddle cover.
 | `cropHeight` | `Double` | Normalized height (`0.0...1.0`) in oriented Hero Capture space. |
 | `rotationDegrees` | `Double` | Straighten angle (`-15.0...15.0`, default `0.0`). |
 | `aspectRatioRaw` | `String` | Framing ratio lock (`4:5`, `1:1`, `3:4`). |
-| `pendingSuggestionJSON` | `Data?` | Legacy slot for the cloud AI suggestion from [0003](../adr/0003-optional-ai-suggestions-boundary.md). Nothing writes it from the UI. Removal planned ([0006](../adr/0006-on-device-vision-model.md)). |
 | `captures` | `[Capture]` | Child Captures (`deleteRule: .nullify` when reassigned; manual cleanup deletes empty Specimens). |
 
 ### Capture
