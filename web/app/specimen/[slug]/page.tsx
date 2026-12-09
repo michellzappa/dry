@@ -58,7 +58,7 @@ export async function generateMetadata({
   const capturedDay = specimen.capturedAt.slice(0, 10);
   const title = `${place} (${capturedDay}) | ${siteCopy.siteName}`;
   const description = `${formatSpecimenAlt(specimen, taxonomy)}.`;
-  const imageUrl = mediaUrlFor(specimen.images.w1600);
+  const imageUrl = mediaUrlFor(specimen.images.w800);
   const publicKey = publicSpecimenKey(specimen);
 
   return {
