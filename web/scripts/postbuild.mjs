@@ -299,7 +299,7 @@ fs.writeFileSync(path.join(outDir, "robots.txt"), robotsTxt);
 
 // Generate Markdown twins
 const indexMd = [
-  "# Dry",
+  `# ${siteCopy.siteName}`,
   "",
   siteCopy.home.intro,
   "",
@@ -317,7 +317,7 @@ const indexMd = [
 fs.writeFileSync(path.join(outDir, "index.md"), indexMd);
 
 const mapMd = [
-  `# Dry: ${siteCopy.map.heading}`,
+  `# ${siteCopy.siteName}: ${siteCopy.map.heading}`,
   "",
   siteCopy.map.intro,
   "",
@@ -379,7 +379,7 @@ for (const s of orderedSpecimens) {
 }
 
 const llmsTxt = [
-  "# Dry",
+  `# ${siteCopy.siteName}`,
   "",
   `> ${siteCopy.home.description}`,
   "",

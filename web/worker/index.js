@@ -839,7 +839,7 @@ function redirectPermanent(locationUrl) {
 function buildIndexMarkdown(bundle, taxonomy, origin) {
   const specimens = sortSpecimensNewest(bundle.specimens);
   return [
-    "# Dry",
+    `# ${siteCopy.siteName}`,
     "",
     siteCopy.home.intro,
     "",
@@ -859,7 +859,7 @@ function buildIndexMarkdown(bundle, taxonomy, origin) {
 function buildMapMarkdown(bundle) {
   const specimens = bundle.specimens || [];
   return [
-    `# Dry: ${siteCopy.map.heading}`,
+    `# ${siteCopy.siteName}: ${siteCopy.map.heading}`,
     "",
     siteCopy.map.intro,
     "",
@@ -958,7 +958,7 @@ function buildRobotsTxt(origin) {
 function buildLlmsTxt(bundle, origin) {
   const specimens = bundle.specimens || [];
   return [
-    "# Dry",
+    `# ${siteCopy.siteName}`,
     "",
     `> ${siteCopy.home.description}`,
     "",
@@ -1156,7 +1156,7 @@ function renderSpecimenHtml({
     : "<span></span>";
 
   const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
-  const pageTitle = `${shortPlace} (${capturedDay}) | Dry`;
+  const pageTitle = `${shortPlace} (${capturedDay}) | ${siteCopy.siteName}`;
   const description = `${altText}.`;
   const canonicalUrl = `${origin}/specimen/${key}`;
   const ogImageUrl = `${origin}${img1600}`;
@@ -1210,7 +1210,7 @@ function renderSpecimenHtml({
     <title>${escapeHtml(pageTitle)}</title>
     <meta name="description" content="${escapeHtml(description)}">
     <meta property="og:type" content="article">
-    <meta property="og:site_name" content="Dry">
+    <meta property="og:site_name" content="${escapeHtml(siteCopy.siteName)}">
     <meta property="og:title" content="${escapeHtml(pageTitle)}">
     <meta property="og:description" content="${escapeHtml(description)}">
     <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
@@ -1235,7 +1235,7 @@ function renderSpecimenHtml({
     <header class="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div class="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
         <div class="flex items-baseline gap-4">
-          <a href="/" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">Dry</a>
+          <a href="/" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">${escapeHtml(siteCopy.siteName)}</a>
           <span class="mono-meta text-xs text-[var(--ink-muted)]">${specimens.length} plates</span>
         </div>
         <nav aria-label="Primary" class="flex items-center gap-6 text-sm text-[var(--ink-muted)]">

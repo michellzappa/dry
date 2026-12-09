@@ -67,7 +67,7 @@ function fitDescription(description, headlineSize) {
   return `${clean.slice(0, limit - 3).trimEnd()}...`;
 }
 
-function cardElement({ headline, description, routePath, illustrationDataUri, siteHost }) {
+function cardElement({ headline, description, routePath, illustrationDataUri, siteHost, siteName }) {
   const headlineSize = pickHeadlineFontSize(headline);
   const shownDescription = fitDescription(description, headlineSize);
 
@@ -103,7 +103,7 @@ function cardElement({ headline, description, routePath, illustrationDataUri, si
       h(
         "div",
         { style: { fontSize: 28, fontWeight: 700, letterSpacing: "-0.02em" } },
-        "Dry"
+        siteName
       ),
       h(
         "div",
@@ -189,6 +189,7 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
         routePath: config.route,
         illustrationDataUri,
         siteHost,
+        siteName: siteCopy.siteName,
       }),
       {
         width: OG_WIDTH,

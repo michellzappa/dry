@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import siteCopy from "@/lib/site-copy.json";
 
 export function SiteHeader() {
   const { bundle } = useLiveArchive();
@@ -21,7 +22,7 @@ export function SiteHeader() {
             href="/"
             className="text-lg font-semibold tracking-tight text-[var(--ink-primary)]"
           >
-            Dry
+            {siteCopy.siteName}
           </Link>
           <span className="mono-meta text-xs text-[var(--ink-muted)]">
             {bundle.specimens.length} plates
