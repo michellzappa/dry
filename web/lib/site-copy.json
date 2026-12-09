@@ -20,6 +20,8 @@
     "heading": "About Dry Amsterdam",
     "description": "An exhibition and field archive of multi-thousand-euro electric bikes under disposable plastic bags in Amsterdam, photographed and sorted by Michell Zappa.",
     "lead": "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed as I went about my days in town.",
+    "storyUrl": "https://www.michellzappa.com/blog/dry-2026",
+    "storyLink": "Read how I built it",
     "system": "Dry Amsterdam is my exhibition and working catalog of those sightings. Once the collection grew past a few hundred photos, tagging every saddle by hand broke the rhythm of shooting, so I built a macOS curator and trained a local Apple Vision model to help. I tag a small set of bags myself. From those examples, the model compares new photos by shape and color and reads printed Dutch store names with OCR. Every correction retrains the model on my Mac and updates this archive.",
     "ogHeadline": "My sightings, my taxonomy, my Mac model.",
     "ogAlt": "About Dry Amsterdam: personal exhibition notes and on-device Vision bag classifier"
