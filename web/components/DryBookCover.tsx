@@ -43,24 +43,24 @@ export function DryBookCover({
 
   const sizeClass =
     size === "sm"
-      ? "w-20 p-2"
+      ? "w-24 p-2.5"
       : size === "lg"
         ? "w-full max-w-[260px] p-5"
-        : "w-28 sm:w-32 p-3";
+        : "w-32 sm:w-40 p-3 sm:p-3.5";
 
   const titleClass =
     size === "sm"
-      ? "text-[7px] leading-none"
+      ? "text-[8px] leading-none"
       : size === "lg"
         ? "text-sm leading-tight"
-        : "text-[9px] leading-tight";
+        : "text-[10px] sm:text-xs leading-tight";
 
   const metaClass =
     size === "sm"
-      ? "text-[5px]"
+      ? "text-[5.5px]"
       : size === "lg"
         ? "text-[9px]"
-        : "text-[6.5px]";
+        : "text-[7px] sm:text-[8px]";
 
   const plateUrl = coverSpecimen
     ? mediaUrlFor(

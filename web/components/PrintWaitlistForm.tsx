@@ -131,13 +131,16 @@ export function PrintWaitlistForm({
     return (
       <aside
         aria-label={copy.heading}
-        className="col-span-full my-2 border-y border-[var(--line-hairline)] py-6"
+        className="col-span-full my-3 border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-5 py-6 sm:px-7 sm:py-7"
       >
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
-          <div className="flex items-center gap-4">
-            <DryBookCover size="sm" mediaBaseUrl={mediaBaseUrl} />
-            <div className="max-w-md space-y-1">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
+            <DryBookCover size="md" mediaBaseUrl={mediaBaseUrl} />
+            <div className="max-w-md space-y-1.5">
               <p className="meta-label">{copy.heading}</p>
+              <p className="text-base font-medium tracking-tight text-[var(--ink-primary)]">
+                {siteCopy.siteName}, Volume I
+              </p>
               <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
                 {copy.body}
               </p>
@@ -149,7 +152,7 @@ export function PrintWaitlistForm({
               {message}
             </p>
           ) : (
-            <div className="flex flex-col gap-2 sm:min-w-[340px]">
+            <div className="flex flex-col gap-2 lg:min-w-[340px]">
               <form
                 onSubmit={handleSubmit}
                 noValidate
@@ -227,9 +230,9 @@ export function PrintWaitlistForm({
     <section
       id="print"
       aria-labelledby="print-edition-heading"
-      className="max-w-2xl border-t border-[var(--line-hairline)] pt-8"
+      className="max-w-2xl border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-6 sm:p-8"
     >
-      <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+      <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
         <DryBookCover size="md" mediaBaseUrl={mediaBaseUrl} />
         <div className="min-w-0 flex-1 space-y-3">
           <h2 id="print-edition-heading" className="section-title">
