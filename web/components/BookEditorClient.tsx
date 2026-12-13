@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookDistributionsPage,
   BookMapPage,
+  BookProcessPage,
   BookStatsPage,
 } from "@/components/BookEditorialPages";
 import { DryBookCover } from "@/components/DryBookCover";
@@ -327,6 +328,7 @@ export function BookEditorClient({
       section: 0,
       blank: 0,
       essay: 0,
+      process: 0,
       map: 0,
       stats: 0,
       distributions: 0,
@@ -745,6 +747,15 @@ export function BookEditorClient({
                   className="index-input mono-meta text-[11px] text-[var(--ink-muted)]"
                 />
               </div>
+            ) : page.layout === "process" ? (
+              <BookProcessPage
+                specimens={specimens}
+                taxonomy={taxonomy}
+                mlSummary={bundle.mlSummary}
+                mediaBaseUrl={mediaBaseUrl}
+                title={page.title}
+                subtitle={page.subtitle}
+              />
             ) : page.layout === "map" ? (
               <BookMapPage
                 specimens={specimens}
@@ -1357,6 +1368,7 @@ export function BookEditorClient({
                 <div className="flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-1.5">
                   {page.layout === "section" ||
                   page.layout === "essay" ||
+                  page.layout === "process" ||
                   page.layout === "map" ||
                   page.layout === "stats" ||
                   page.layout === "distributions" ||
@@ -1558,7 +1570,16 @@ export function BookEditorClient({
                     </p>
                   )}
                 </div>
-              ) : page.layout === "map" ? (
+              ) : page.layout === "process" ? (
+              <BookProcessPage
+                specimens={specimens}
+                taxonomy={taxonomy}
+                mlSummary={bundle.mlSummary}
+                mediaBaseUrl={mediaBaseUrl}
+                title={page.title}
+                subtitle={page.subtitle}
+              />
+            ) : page.layout === "map" ? (
                 <BookMapPage
                   specimens={specimens}
                   title={page.title}

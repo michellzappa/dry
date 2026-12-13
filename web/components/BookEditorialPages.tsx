@@ -7,6 +7,7 @@ import {
   TIME_OF_DAY_OPTIONS,
   formatNeighborhood,
   labelFor,
+  mediaUrlFor,
   timeOfDayFor,
 } from "@/lib/format";
 import type { BundleMLSummary, BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
@@ -619,6 +620,204 @@ export function BookDistributionsPage({
           </svg>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface BookProcessPageProps {
+  specimens: BundleSpecimen[];
+  taxonomy: TaxonomyCatalog;
+  mlSummary?: BundleMLSummary | null;
+  mediaBaseUrl?: string;
+  title?: string;
+  subtitle?: string;
+}
+
+/**
+ * Editorial "What the model sees" page showing a live exemplar plate, its
+ * tag confidence & signal breakdown, its nearest cosine-similarity neighbors,
+ * and the overall few-shot model scorecard.
+ */
+export function BookProcessPage({
+  specimens,
+  taxonomy,
+  mlSummary = null,
+  mediaBaseUrl = "/media",
+  title = "What the model sees",
+  subtitle = "Sample cosine similarity & confidence score",
+}: BookProcessPageProps) {
+  const { exemplar, neighbors } = useMemo(() => {
+    const byId = new Map(specimens.map((s) => [s.id, s]));
+    const target =
+      (mlSummary?.exemplarSpecimenId &&
+        byId.get(mlSummary.exemplarSpecimenId)) ||
+      specimens.find(
+        (s) =>
+          s.ml?.bagOriginSource === "model" &&
+          typeof s.ml?.bagOriginConfidence === "number"
+      ) ||
+      specimens[0] ||
+      null;
+
+    const matchedNeighbors = (mlSummary?.exemplarNeighbors || [])
+      .slice(0, 4)
+      .map((n) => ({
+        specimen: byId.get(n.specimenId) || null,
+        similarity: n.similarity,
+        bagOrigin: labelFor(n.bagOrigin, taxonomy.bagOrigin),
+      }))
+      .filter((n) => n.specimen !== null);
+
+    return { exemplar: target, neighbors: matchedNeighbors };
+  }, [specimens, taxonomy, mlSummary]);
+
+  const originLabel = exemplar?.taxonomy.bagOrigin
+    ? labelFor(exemplar.taxonomy.bagOrigin, taxonomy.bagOrigin)
+    : "Unlabeled";
+  const colorLabel = exemplar?.taxonomy.bagColor
+    ? labelFor(exemplar.taxonomy.bagColor, taxonomy.bagColor)
+    : "Unknown";
+  const brandLabel = exemplar?.taxonomy.bikeBrand
+    ? labelFor(exemplar.taxonomy.bikeBrand, taxonomy.bikeBrand)
+    : "Unknown";
+  const originConf =
+    typeof exemplar?.ml?.bagOriginConfidence === "number"
+      ? `${Math.round(exemplar.ml.bagOriginConfidence * 100)}%`
+      : exemplar?.ml?.bagOriginSource === "human"
+        ? "Ground truth"
+        : "n/a";
+
+  return (
+    <div className="flex h-full w-full flex-col justify-between gap-3 text-left">
+      <div className="space-y-0.5">
+        <p className="meta-label">{subtitle}</p>
+        <h3 className="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
+          {title}
+        </h3>
+      </div>
+
+      {/* Exemplar plate + live signal readout */}
+      {exemplar && (
+        <div className="grid grid-cols-[96px_1fr] gap-3 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2.5">
+          <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+            <img
+              src={mediaUrlFor(exemplar.images.w800, mediaBaseUrl)}
+              alt={formatNeighborhood(exemplar)}
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <div className="flex flex-col justify-between text-[10px]">
+            <div>
+              <p className="font-medium text-[var(--ink-primary)]">
+                {formatNeighborhood(exemplar)} ({exemplar.capturedAt.slice(0, 10)})
+              </p>
+              <p className="mono-meta text-[9px] text-[var(--ink-muted)]">
+                Exemplar plate · Apple Vision FeaturePrint + 24-bin HSV + OCR
+              </p>
+            </div>
+            <dl className="divide-y divide-[var(--line-hairline)] border-t border-[var(--line-hairline)] pt-1">
+              <div className="flex justify-between py-0.5">
+                <dt className="text-[var(--ink-muted)]">Bag origin</dt>
+                <dd className="mono-meta text-[var(--ink-primary)]">
+                  {originLabel} ({originConf})
+                </dd>
+              </div>
+              <div className="flex justify-between py-0.5">
+                <dt className="text-[var(--ink-muted)]">Bag colour</dt>
+                <dd className="mono-meta inline-flex items-center gap-1 text-[var(--ink-primary)]">
+                  {exemplar.ml?.dominantColorHex && (
+                    <span
+                      className="inline-block h-2 w-2 rounded-full border border-[var(--line-hairline)]"
+                      style={{ backgroundColor: exemplar.ml.dominantColorHex }}
+                    />
+                  )}
+                  {colorLabel}
+                </dd>
+              </div>
+              <div className="flex justify-between py-0.5">
+                <dt className="text-[var(--ink-muted)]">Bike brand</dt>
+                <dd className="mono-meta text-[var(--ink-primary)]">
+                  {brandLabel}
+                </dd>
+              </div>
+              {exemplar.ml?.ocrTokens && exemplar.ml.ocrTokens.length > 0 && (
+                <div className="flex justify-between gap-2 py-0.5">
+                  <dt className="shrink-0 text-[var(--ink-muted)]">OCR</dt>
+                  <dd className="mono-meta truncate text-[var(--ink-primary)]">
+                    {exemplar.ml.ocrTokens.slice(0, 3).join(", ")}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        </div>
+      )}
+
+      {/* Nearest neighbors by cosine similarity */}
+      {neighbors.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="meta-label text-[9px]">
+            Nearest hand-verified neighbours (cosine similarity)
+          </p>
+          <div className="grid grid-cols-4 gap-2">
+            {neighbors.map((n, idx) => (
+              <div key={idx} className="space-y-1">
+                <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+                  {n.specimen && (
+                    <img
+                      src={mediaUrlFor(n.specimen.images.w800, mediaBaseUrl)}
+                      alt={n.bagOrigin}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  <div className="mono-meta flex justify-between text-[9px]">
+                    <span className="truncate text-[var(--ink-muted)]">
+                      {n.bagOrigin}
+                    </span>
+                    <span className="text-[var(--ink-primary)]">
+                      {Math.round(n.similarity * 100)}%
+                    </span>
+                  </div>
+                  <div className="h-[2.5px] w-full bg-[var(--line-hairline)]">
+                    <div
+                      className="h-full bg-[var(--ink-primary)]"
+                      style={{ width: `${Math.round(n.similarity * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Few-shot scorecard */}
+      {mlSummary && (
+        <div className="mono-meta grid grid-cols-3 gap-2 border-t border-[var(--line-hairline)] pt-2 text-[9px] text-[var(--ink-muted)]">
+          <div>
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">
+              {mlSummary.handLabeledBagOriginCount}
+            </div>
+            <div>Hand ground truth</div>
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">
+              {mlSummary.modelClassifiedBagOriginCount}
+            </div>
+            <div>Model classified</div>
+          </div>
+          <div>
+            <div className="text-xs font-semibold text-[var(--ink-primary)]">
+              {mlSummary.leaveOneOutAccuracy != null
+                ? `${Math.round(mlSummary.leaveOneOutAccuracy * 100)}%`
+                : "n/a"}
+            </div>
+            <div>LOO cross-val</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

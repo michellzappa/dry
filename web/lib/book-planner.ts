@@ -16,6 +16,7 @@ export type PageLayout =
   | "section"
   | "blank"
   | "essay"
+  | "process"
   | "map"
   | "stats"
   | "distributions"
@@ -34,7 +35,7 @@ export type BookGrouping =
 
 export type DensityPreset = "editorial100" | "1x1" | "2x2" | "3x3" | "4x4";
 
-export type FacingAlignment = "gutter" | "grouped" | "off";
+export type FacingAlignment = "gutter" | "outward" | "grouped" | "off";
 
 export type ScaleMatching = "cluster" | "closeToWide" | "wideToClose" | "off";
 
@@ -79,8 +80,9 @@ export const FACING_ALIGNMENT_OPTIONS: Array<{
   id: FacingAlignment;
   label: string;
 }> = [
-  { id: "gutter", label: "Into gutter" },
-  { id: "grouped", label: "Grouped" },
+  { id: "gutter", label: "In (→ | ←)" },
+  { id: "outward", label: "Out (← | →)" },
+  { id: "grouped", label: "Same way" },
   { id: "off", label: "Ignore" },
 ];
 
@@ -94,7 +96,7 @@ export const SCALE_MATCHING_OPTIONS: Array<{
   { id: "off", label: "Ignore" },
 ];
 
-export const BOOK_STORAGE_KEY = "dry-book-plan-v2";
+export const BOOK_STORAGE_KEY = "dry-book-plan-v3";
 
 export const GROUPING_OPTIONS: Array<{ id: BookGrouping; label: string }> = [
   { id: "bagOrigin", label: "Bag origin" },
@@ -122,6 +124,7 @@ export const LAYOUT_OPTIONS: Array<{ id: PageLayout; label: string }> = [
   { id: "3x3", label: "3x3" },
   { id: "4x4", label: "4x4" },
   { id: "essay", label: "Essay" },
+  { id: "process", label: "Model" },
   { id: "map", label: "Map" },
   { id: "stats", label: "Graphs" },
   { id: "distributions", label: "Distribs" },
@@ -143,6 +146,7 @@ export function layoutCapacity(layout: PageLayout): number {
     case "section":
     case "blank":
     case "essay":
+    case "process":
     case "map":
     case "stats":
     case "distributions":
@@ -152,15 +156,15 @@ export function layoutCapacity(layout: PageLayout): number {
 }
 
 export const DEFAULT_ESSAY_BODY = [
-  "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket.",
-  "It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed as I went about my days in town.",
-  "What began as a few quick phone photos turned into a running street catalog. This volume gathers those sightings in sequence: named bags first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work.",
+  "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast got to me.",
+  "Living in town, I see them every day, so I started photographing them and dropping the shots into an Apple Photos album. The oldest one is from March 2024, days after I moved back to Amsterdam. For a long time that was all it was: a pile of photos on my phone.",
+  "This volume gathers those sightings in sequence: named bags first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work, and a closing sequence photographed after dark.",
 ].join("\n\n");
 
 export const DEFAULT_METHOD_BODY = [
-  "Every photograph in this book was taken on my phone while walking or cycling through Amsterdam. Back on my Mac, a custom curator app reads the album without touching the originals, strips camera metadata, and snaps public map coordinates to a 10-meter grid.",
-  "Once the archive grew past a few hundred sightings, sorting by hand broke the rhythm of shooting. I trained a local Apple Vision model on my own hand-verified tags. For each 4:5 plate, it extracts a visual FeaturePrint embedding for bag shape, samples a center-saddle HSV color histogram, runs Dutch and English OCR for store names, and runs attention saliency to measure how much of the frame the bag occupies.",
-  "That same local model drives the pacing of these pages. Named bag brands lead by street frequency, with unbranded and plain bags gathered toward the back. Within each section, saddles are aligned by direction so left pages face right into the spine and right pages face left, and plates are matched by relative bag scale so tight close-ups sit together and wider street views sit together.",
+  "A cloud vision API knows nothing about Dutch supermarket bags, so I trained a small few-shot classifier on my Mac that learns only from tags I have checked myself. For each 4:5 plate, Apple Vision extracts a FeaturePrint embedding, a 24-bin center-saddle colour histogram, Dutch and English OCR, and an attention-saliency score for how much of the frame the bag fills. Every untagged bike is scored by cosine similarity against my hand-labeled ground truth.",
+  "Colour and brand stay separate. Albert Heijn blue and Jumbo yellow are tempting shortcuts, yet many bags are inside out or plain unbranded plastic. A blue bag with no shop the model can see stays just Blue. The OCR reads whatever sits near the seat: a Greek duty-free bag, a flyer for a Spice gig, and even VERBODEN HIER RIJWIELEN from a no-parking sign.",
+  "The same local signals pace this book. Named brands lead by street frequency, unbranded variations collect toward the back, saddles align by direction across spreads (facing in toward the spine or outward to the trim), and pages match by relative bag scale so tight close-ups sit together and wider street views sit together.",
 ].join("\n\n");
 
 export const DEFAULT_COLOPHON_BODY = [
@@ -256,14 +260,22 @@ export function pageSideForIndex(pageIndex: number): "verso" | "recto" {
   return pageIndex % 2 === 0 ? "recto" : "verso";
 }
 
-export function desiredFacingForPage(pageIndex: number): "right" | "left" {
+export function desiredFacingForPage(
+  pageIndex: number,
+  alignment: FacingAlignment = "gutter"
+): "right" | "left" {
+  const isVerso = pageSideForIndex(pageIndex) === "verso";
+  if (alignment === "outward") {
+    // Verso (left page) faces left toward outer trim; recto (right page) faces right toward outer trim.
+    return isVerso ? "left" : "right";
+  }
   // Verso (left page) faces right into the gutter; recto (right page) faces left into the gutter.
-  return pageSideForIndex(pageIndex) === "verso" ? "right" : "left";
+  return isVerso ? "right" : "left";
 }
 
 /**
  * Pulls up to `count` sequential plates from a group's pool while honoring
- * page-side seat alignment (verso = right-facing, recto = left-facing).
+ * page-side seat alignment (inward toward gutter or outward toward trim).
  */
 function takeAlignedBatch(
   pool: BundleSpecimen[],
@@ -276,7 +288,7 @@ function takeAlignedBatch(
     return pool.splice(0, count);
   }
 
-  const desired = desiredFacingForPage(pageIndex);
+  const desired = desiredFacingForPage(pageIndex, alignment);
   const picked: BundleSpecimen[] = [];
 
   // Pass 1: exact matching saddle facing, preserving sequential order.
@@ -571,9 +583,16 @@ export function generateBookPlan(
     {
       id: createPageId(),
       layout: "essay",
-      title: "How this book was sequenced",
-      subtitle: "On-device Vision, direction & frame scale",
+      title: "How the model works",
+      subtitle: "On-device Vision, colour vs. brand & frame scale",
       body: DEFAULT_METHOD_BODY,
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      layout: "process",
+      title: "What the model sees",
+      subtitle: "Sample cosine similarity & confidence score",
       slots: [],
     },
     {
@@ -802,7 +821,10 @@ export function reflowAndFillBlanks(
     if (cap <= 1 || lockedPageIds?.has(page.id)) continue;
     if (page.slots.length === 0 || page.slots.length >= cap) continue;
 
-    const desired = alignment === "gutter" ? desiredFacingForPage(i) : null;
+    const desired =
+      alignment === "gutter" || alignment === "outward"
+        ? desiredFacingForPage(i, alignment)
+        : null;
     const existingScales = page.slots
       .map((id) => specimenById.get(id))
       .filter((s): s is BundleSpecimen => Boolean(s))
@@ -1037,6 +1059,7 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       "section",
       "blank",
       "essay",
+      "process",
       "map",
       "stats",
       "distributions",
