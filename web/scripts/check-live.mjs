@@ -1,4 +1,4 @@
-const origin = (process.env.SITE_URL || "https://dry.michellzappa.com").replace(/\/+$/, "");
+const origin = (process.env.SITE_URL || "https://dry.amsterdam").replace(/\/+$/, "");
 const publishToken = (process.env.DRY_PUBLISH_TOKEN || "").trim();
 
 const MAX_ATTEMPTS = 6;
@@ -52,7 +52,7 @@ async function runSingleCheckPass() {
       assert(!/[—–]/.test(mainText), `${route}: found em/en dash inside <main>`);
       if (route === "/") {
         assert(
-          html.includes('data-domain="dry.michellzappa.com"'),
+          html.includes('data-domain="dry.amsterdam"'),
           "/: missing Plausible data-domain tag"
         );
         assert(html.includes('src="/api/script.js"'), "/: missing first-party Plausible script tag");

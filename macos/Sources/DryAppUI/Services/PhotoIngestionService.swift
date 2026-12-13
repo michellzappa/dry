@@ -98,7 +98,7 @@ public final class PhotoIngestionService {
         static let dismissedDuplicatePairs = "dry.dismissedDuplicatePairs"
     }
 
-    public static let defaultLiveEndpoint = "https://dry.michellzappa.com"
+    public static let defaultLiveEndpoint = "https://dry.amsterdam"
     static let maxConcurrentExif = 4
     static let logger = Logger(subsystem: "com.centaurlabs.dry", category: "app")
 

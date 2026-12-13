@@ -1637,6 +1637,20 @@ export default {
     const cleaned = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
     const isReadMethod = request.method === "GET" || request.method === "HEAD";
 
+    // Canonical domain redirect: www.dry.amsterdam and legacy dry.michellzappa.com -> https://dry.amsterdam
+    // Keep /api/publish/* accessible on legacy host so older Mac app builds never fail on a 301.
+    const host = url.hostname.toLowerCase();
+    if (
+      host === "www.dry.amsterdam" ||
+      (host === "dry.michellzappa.com" && !cleaned.startsWith("/api/publish/"))
+    ) {
+      const target = `https://dry.amsterdam${pathname}${url.search}`;
+      return withSecurityHeaders(
+        new Response(null, { status: 301, headers: { Location: target } }),
+        { cacheControl: "public, max-age=3600" }
+      );
+    }
+
     // Block internal build metadata from public requests.
     if (cleaned === "/_shell-assets.json" || cleaned === "/_taxonomy.json") {
       return handleNotFound(request, env, url.origin, { cacheControl: "no-store" });

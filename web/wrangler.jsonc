@@ -6,6 +6,8 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
   "routes": [
+    { "pattern": "dry.amsterdam", "custom_domain": true },
+    { "pattern": "www.dry.amsterdam", "custom_domain": true },
     { "pattern": "dry.michellzappa.com", "custom_domain": true }
   ],
   "r2_buckets": [

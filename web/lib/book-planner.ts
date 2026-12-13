@@ -184,7 +184,7 @@ export const DEFAULT_COLOPHON_BODY = [
   "Dry Amsterdam, Volume I",
   "Photographed in Amsterdam by Michell Zappa.",
   "Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings.",
-  "dry.michellzappa.com  /  @dry.ams",
+  "dry.amsterdam  /  @dry.ams",
 ].join("\n\n");
 
 /**

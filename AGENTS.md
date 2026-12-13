@@ -10,7 +10,7 @@ Operational guide for every coding agent in this repository. `CLAUDE.md` imports
 
 ## What this repository holds
 
-Dry is a personal macOS curator app and live open-source web archive (`https://dry.michellzappa.com`) for electric bikes in Amsterdam wearing plastic bags over their saddles.
+Dry is a personal macOS curator app and live open-source web archive (`https://dry.amsterdam`, with `dry.michellzappa.com` redirecting 301) for electric bikes in Amsterdam wearing plastic bags over their saddles.
 
 Current status: Phases 0 to 3, live R2 publishing and the on-device tagging model are built, and the 2026-12-09 cleanup is done. See [docs/MILESTONES.md](docs/MILESTONES.md) and [docs/06-roadmap.md](docs/06-roadmap.md).
 
