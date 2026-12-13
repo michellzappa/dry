@@ -124,8 +124,9 @@ extension CatalogView {
         if excluding != .bikeState, let selectedBikeState, specimen.bikeState != selectedBikeState {
             return false
         }
-        if excluding != .saddleFacing, let selectedSaddleFacing, specimen.saddleFacing != selectedSaddleFacing {
-            return false
+        if excluding != .saddleFacing, let selectedSaddleFacing {
+            let effectiveFacing = tags.saddleFacing ?? specimen.saddleFacing?.rawValue
+            if effectiveFacing != selectedSaddleFacing.rawValue { return false }
         }
         if excluding != .timeOfDay, let selectedTimeOfDay, specimen.timeOfDayBucket != selectedTimeOfDay {
             return false

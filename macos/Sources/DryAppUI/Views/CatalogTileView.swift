@@ -120,6 +120,35 @@ struct CatalogTileView: View, Equatable {
                     confidence: meta.bikeConfidence,
                     isBelowThreshold: meta.bikeBelowThreshold
                 )
+                tileVariableRow(
+                    name: "Face",
+                    value: meta.facingLabel,
+                    isHuman: meta.facingIsHuman,
+                    confidence: meta.facingConfidence,
+                    isBelowThreshold: meta.facingBelowThreshold
+                )
+                tileVariableRow(
+                    name: "State",
+                    value: meta.bikeStateLabel,
+                    isHuman: meta.bikeStateLabel != nil,
+                    confidence: nil
+                )
+                if let integrity = meta.integrityLabel {
+                    tileVariableRow(
+                        name: "Cond",
+                        value: integrity,
+                        isHuman: true,
+                        confidence: nil
+                    )
+                }
+                if let scale = meta.scaleText {
+                    tileVariableRow(
+                        name: "Scale",
+                        value: scale,
+                        isHuman: false,
+                        confidence: nil
+                    )
+                }
             }
         }
         .padding(8)

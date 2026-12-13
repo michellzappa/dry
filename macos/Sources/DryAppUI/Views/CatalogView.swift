@@ -98,6 +98,13 @@ struct CatalogTileMeta: Equatable, Sendable {
     let bikeIsHuman: Bool
     let bikeConfidence: Double?
     let bikeBelowThreshold: Bool
+    let facingLabel: String?
+    let facingIsHuman: Bool
+    let facingConfidence: Double?
+    let facingBelowThreshold: Bool
+    let bikeStateLabel: String?
+    let integrityLabel: String?
+    let scaleText: String?
     let emptyPlaceholder: String
 }
 
@@ -321,6 +328,24 @@ public struct CatalogView: View {
             let bikeConfidence: Double? = bikeHuman ? nil : (tags.bikeBrandConfidence ?? brandDetail?.confidence)
             let bikeBelowThreshold = !bikeHuman && tags.bikeBrand == nil && brandDetail != nil
 
+            let facingDetail = service.bagMLSaddleFacingDetails[specimen.id]
+            let facingHuman = tags.saddleFacingSource == .human
+            let facingValueID = tags.saddleFacing ?? facingDetail?.facingID
+            let facingLabel: String? = facingValueID.map { raw in
+                switch raw {
+                case "left": return "← Left"
+                case "right": return "Right →"
+                default: return raw.capitalized
+                }
+            }
+            let facingConfidence: Double? = facingHuman ? nil : (tags.saddleFacingConfidence ?? facingDetail?.confidence)
+            let facingBelowThreshold = !facingHuman && tags.saddleFacing == nil && facingDetail != nil
+
+            let bikeStateLabel: String? = specimen.bikeState?.displayLabel
+            let integrityLabel: String? = specimen.integrity?.displayLabel
+            let coverage = service.bagMLService.cachedRecord(for: specimen.id)?.subjectFrameCoverage
+            let scaleText: String? = coverage.map { "\(Int((min(max($0, 0), 1) * 100).rounded()))%" }
+
             let isUnscanned = prediction == nil
                 && tags.bagColor == nil
                 && brandDetail == nil
@@ -348,6 +373,13 @@ public struct CatalogView: View {
                 bikeIsHuman: bikeHuman,
                 bikeConfidence: bikeConfidence,
                 bikeBelowThreshold: bikeBelowThreshold,
+                facingLabel: facingLabel,
+                facingIsHuman: facingHuman,
+                facingConfidence: facingConfidence,
+                facingBelowThreshold: facingBelowThreshold,
+                bikeStateLabel: bikeStateLabel,
+                integrityLabel: integrityLabel,
+                scaleText: scaleText,
                 emptyPlaceholder: emptyPlaceholder
             )
         }

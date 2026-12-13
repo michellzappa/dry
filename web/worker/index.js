@@ -468,24 +468,38 @@ function validateManifest(data) {
     // Optional ML metadata
     if (Object.prototype.hasOwnProperty.call(s, "ml") && s.ml !== null) {
       if (!isPlainObject(s.ml)) return `${p}.ml must be an object or null.`;
-      const mlErr = hasExactAllowedKeys(s.ml, [
-        "bagOriginSource",
-        "bagOriginConfidence",
-        "bagColorSource",
-        "bikeBrandSource",
-        "dominantColorHex",
-        "embeddingX",
-        "embeddingY",
-        "ocrTokens",
-      ]);
+      const mlErr = hasExactAllowedKeys(
+        s.ml,
+        [
+          "bagOriginSource",
+          "bagOriginConfidence",
+          "bagColorSource",
+          "bikeBrandSource",
+          "dominantColorHex",
+          "embeddingX",
+          "embeddingY",
+          "ocrTokens",
+        ],
+        ["saddleFacingSource", "subjectFrameCoverage"]
+      );
       if (mlErr) return `${p}.ml ${mlErr}.`;
-      for (const srcKey of ["bagOriginSource", "bagColorSource", "bikeBrandSource"]) {
-        if (s.ml[srcKey] !== null && !LABEL_SOURCES.has(s.ml[srcKey])) {
+      for (const srcKey of ["bagOriginSource", "bagColorSource", "bikeBrandSource", "saddleFacingSource"]) {
+        if (
+          Object.prototype.hasOwnProperty.call(s.ml, srcKey) &&
+          s.ml[srcKey] !== null &&
+          !LABEL_SOURCES.has(s.ml[srcKey])
+        ) {
           return `${p}.ml.${srcKey} is invalid.`;
         }
       }
       if (!isNullableUnitNumber(s.ml.bagOriginConfidence)) {
         return `${p}.ml.bagOriginConfidence is invalid.`;
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(s.ml, "subjectFrameCoverage") &&
+        !isNullableUnitNumber(s.ml.subjectFrameCoverage)
+      ) {
+        return `${p}.ml.subjectFrameCoverage is invalid.`;
       }
       if (
         s.ml.dominantColorHex !== null &&
