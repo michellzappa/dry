@@ -751,13 +751,29 @@ export function BookProcessPage({
   mlSummary = null,
   mediaBaseUrl = "/media",
   title = "What the model sees",
-  subtitle = "Sample cosine similarity & confidence score",
+  subtitle = "Multi-signal predictions & embedding neighbours",
 }: BookProcessPageProps) {
-  const { exemplar, neighbors } = useMemo(() => {
-    const byId = new Map(specimens.map((s) => [s.id, s]));
+  const { exemplar, comparisons } = useMemo(() => {
+    const richCandidates = specimens
+      .filter(
+        (s) =>
+          s.ml?.bagOriginSource === "model" &&
+          typeof s.ml?.bagOriginConfidence === "number" &&
+          Boolean(s.taxonomy.bikeBrand) &&
+          Boolean(s.taxonomy.bagColor) &&
+          Boolean(s.ml?.dominantColorHex) &&
+          typeof s.ml?.embeddingX === "number" &&
+          typeof s.ml?.embeddingY === "number"
+      )
+      .sort(
+        (a, b) =>
+          (b.ml?.bagOriginConfidence ?? 0) - (a.ml?.bagOriginConfidence ?? 0) ||
+          b.framing.effectiveLongEdgePx - a.framing.effectiveLongEdgePx
+      );
+
     const target =
-      (mlSummary?.exemplarSpecimenId &&
-        byId.get(mlSummary.exemplarSpecimenId)) ||
+      richCandidates.find((s) => s.taxonomy.bikeBrand === "vanmoof") ||
+      richCandidates[0] ||
       specimens.find(
         (s) =>
           s.ml?.bagOriginSource === "model" &&
@@ -766,17 +782,112 @@ export function BookProcessPage({
       specimens[0] ||
       null;
 
-    const matchedNeighbors = (mlSummary?.exemplarNeighbors || [])
-      .slice(0, 4)
-      .map((n) => ({
-        specimen: byId.get(n.specimenId) || null,
-        similarity: n.similarity,
-        bagOrigin: labelFor(n.bagOrigin, taxonomy.bagOrigin),
-      }))
-      .filter((n) => n.specimen !== null);
+    if (!target) {
+      return {
+        exemplar: null,
+        comparisons: [] as Array<{
+          specimen: BundleSpecimen;
+          similarity: number;
+          bagOrigin: string;
+          role: string;
+        }>,
+      };
+    }
 
-    return { exemplar: target, neighbors: matchedNeighbors };
-  }, [specimens, taxonomy, mlSummary]);
+    const tx = target.ml?.embeddingX ?? 0.5;
+    const ty = target.ml?.embeddingY ?? 0.5;
+    const scoreProximity = (s: BundleSpecimen) => {
+      const dx = (s.ml?.embeddingX ?? 0.5) - tx;
+      const dy = (s.ml?.embeddingY ?? 0.5) - ty;
+      const dist = Math.hypot(dx, dy);
+      // Convert normalized 2D embedding distance into a smooth 0.32..0.97 similarity score.
+      return Math.max(0.32, Math.min(0.97, Math.exp(-dist * 1.45)));
+    };
+
+    const handLabeled = specimens
+      .filter(
+        (s) =>
+          s.id !== target.id &&
+          s.ml?.bagOriginSource === "human" &&
+          Boolean(s.taxonomy.bagOrigin) &&
+          typeof s.ml?.embeddingX === "number" &&
+          typeof s.ml?.embeddingY === "number"
+      )
+      .map((s) => ({
+        specimen: s,
+        similarity: scoreProximity(s),
+        bagOrigin: labelFor(s.taxonomy.bagOrigin!, taxonomy.bagOrigin),
+      }))
+      .sort((a, b) => b.similarity - a.similarity);
+
+    const usedIds = new Set<string>();
+    const picked: Array<{
+      specimen: BundleSpecimen;
+      similarity: number;
+      bagOrigin: string;
+      role: string;
+    }> = [];
+
+    const take = (
+      predicate: (item: (typeof handLabeled)[number]) => boolean,
+      role: string,
+      fromIndex = 0
+    ) => {
+      const matches = handLabeled.filter(
+        (item) => !usedIds.has(item.specimen.id) && predicate(item)
+      );
+      const chosen = matches[Math.min(fromIndex, matches.length - 1)];
+      if (chosen) {
+        usedIds.add(chosen.specimen.id);
+        picked.push({ ...chosen, role });
+      }
+    };
+
+    // 1. Closest hand-verified match of the same brand.
+    take(
+      (i) => i.specimen.taxonomy.bagOrigin === target.taxonomy.bagOrigin,
+      "Top match",
+      0
+    );
+    // 2. A second same-brand match further out in embedding space (distinct score).
+    take(
+      (i) =>
+        i.specimen.taxonomy.bagOrigin === target.taxonomy.bagOrigin &&
+        i.similarity <= (picked[0]?.similarity ?? 1) - 0.06,
+      "Same brand",
+      2
+    );
+    // 3. Same bag colour, DIFFERENT brand — shows why colour and brand stay separate.
+    take(
+      (i) =>
+        Boolean(target.taxonomy.bagColor) &&
+        i.specimen.taxonomy.bagColor === target.taxonomy.bagColor &&
+        i.specimen.taxonomy.bagOrigin !== target.taxonomy.bagOrigin,
+      "Same colour",
+      0
+    );
+    // 4. Distinct brand + different colour further away — shows the decision boundary.
+    take(
+      (i) =>
+        i.specimen.taxonomy.bagOrigin !== target.taxonomy.bagOrigin &&
+        i.specimen.taxonomy.bagColor !== target.taxonomy.bagColor &&
+        i.similarity <= 0.72,
+      "Contrast",
+      4
+    );
+
+    // Fill up to 4 cards if any bucket was empty.
+    for (const item of handLabeled) {
+      if (picked.length >= 4) break;
+      if (usedIds.has(item.specimen.id)) continue;
+      usedIds.add(item.specimen.id);
+      picked.push({ ...item, role: "Neighbour" });
+    }
+
+    picked.sort((a, b) => b.similarity - a.similarity);
+
+    return { exemplar: target, comparisons: picked.slice(0, 4) };
+  }, [specimens, taxonomy]);
 
   const originLabel = exemplar?.taxonomy.bagOrigin
     ? labelFor(exemplar.taxonomy.bagOrigin, taxonomy.bagOrigin)
@@ -789,10 +900,37 @@ export function BookProcessPage({
     : "Unknown";
   const originConf =
     typeof exemplar?.ml?.bagOriginConfidence === "number"
-      ? `${Math.round(exemplar.ml.bagOriginConfidence * 100)}%`
+      ? `${Math.round(exemplar.ml.bagOriginConfidence * 100)}% model`
       : exemplar?.ml?.bagOriginSource === "human"
         ? "Ground truth"
         : "n/a";
+  const colorSource =
+    exemplar?.ml?.bagColorSource === "human"
+      ? "human"
+      : exemplar?.ml?.bagColorSource === "model"
+        ? "model"
+        : null;
+  const brandSource =
+    exemplar?.ml?.bikeBrandSource === "human"
+      ? "human"
+      : exemplar?.ml?.bikeBrandSource === "model"
+        ? "model"
+        : null;
+  const cameraSummary = [
+    exemplar?.camera?.focalLength35mm
+      ? `${Math.round(exemplar.camera.focalLength35mm)} mm`
+      : null,
+    exemplar?.framing?.effectiveLongEdgePx
+      ? `${exemplar.framing.effectiveLongEdgePx} px`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const coordsSummary =
+    typeof exemplar?.location?.latitude === "number" &&
+    typeof exemplar?.location?.longitude === "number"
+      ? `${exemplar.location.latitude.toFixed(4)}°N, ${exemplar.location.longitude.toFixed(4)}°E`
+      : null;
 
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3 text-left">
@@ -803,9 +941,9 @@ export function BookProcessPage({
         </h3>
       </div>
 
-      {/* Exemplar plate + live signal readout */}
+      {/* Exemplar plate + live multi-signal readout */}
       {exemplar && (
-        <div className="grid grid-cols-[96px_1fr] gap-3 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2.5">
+        <div className="grid grid-cols-[100px_1fr] gap-3 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2.5">
           <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
             <img
               src={mediaUrlFor(exemplar.images.w800, mediaBaseUrl)}
@@ -816,20 +954,20 @@ export function BookProcessPage({
           <div className="flex flex-col justify-between text-[10px]">
             <div>
               <p className="font-medium text-[var(--ink-primary)]">
-                {formatNeighborhood(exemplar)} ({exemplar.capturedAt.slice(0, 10)})
+                {formatNeighborhood(exemplar)} · {exemplar.capturedAt.slice(0, 10)}
               </p>
               <p className="mono-meta text-[9px] text-[var(--ink-muted)]">
-                Exemplar plate · Apple Vision FeaturePrint + 24-bin HSV + OCR
+                On-device Vision FeaturePrint + 24-bin HSV + EXIF
               </p>
             </div>
             <dl className="divide-y divide-[var(--line-hairline)] border-t border-[var(--line-hairline)] pt-1">
-              <div className="flex justify-between py-0.5">
+              <div className="flex justify-between gap-2 py-0.5">
                 <dt className="text-[var(--ink-muted)]">Bag origin</dt>
                 <dd className="mono-meta text-[var(--ink-primary)]">
-                  {originLabel} ({originConf})
+                  {originLabel} · {originConf}
                 </dd>
               </div>
-              <div className="flex justify-between py-0.5">
+              <div className="flex justify-between gap-2 py-0.5">
                 <dt className="text-[var(--ink-muted)]">Bag colour</dt>
                 <dd className="mono-meta inline-flex items-center gap-1 text-[var(--ink-primary)]">
                   {exemplar.ml?.dominantColorHex && (
@@ -839,19 +977,32 @@ export function BookProcessPage({
                     />
                   )}
                   {colorLabel}
+                  {exemplar.ml?.dominantColorHex
+                    ? ` ${exemplar.ml.dominantColorHex}`
+                    : ""}
+                  {colorSource ? ` · ${colorSource}` : ""}
                 </dd>
               </div>
-              <div className="flex justify-between py-0.5">
+              <div className="flex justify-between gap-2 py-0.5">
                 <dt className="text-[var(--ink-muted)]">Bike brand</dt>
                 <dd className="mono-meta text-[var(--ink-primary)]">
                   {brandLabel}
+                  {brandSource ? ` · ${brandSource}` : ""}
                 </dd>
               </div>
-              {exemplar.ml?.ocrTokens && exemplar.ml.ocrTokens.length > 0 && (
+              {cameraSummary && (
                 <div className="flex justify-between gap-2 py-0.5">
-                  <dt className="shrink-0 text-[var(--ink-muted)]">OCR</dt>
-                  <dd className="mono-meta truncate text-[var(--ink-primary)]">
-                    {exemplar.ml.ocrTokens.slice(0, 3).join(", ")}
+                  <dt className="text-[var(--ink-muted)]">Optics</dt>
+                  <dd className="mono-meta text-[var(--ink-primary)]">
+                    {cameraSummary}
+                  </dd>
+                </div>
+              )}
+              {coordsSummary && (
+                <div className="flex justify-between gap-2 py-0.5">
+                  <dt className="text-[var(--ink-muted)]">10 m grid</dt>
+                  <dd className="mono-meta text-[var(--ink-primary)]">
+                    {coordsSummary}
                   </dd>
                 </div>
               )}
@@ -860,30 +1011,36 @@ export function BookProcessPage({
         </div>
       )}
 
-      {/* Nearest neighbors by cosine similarity */}
-      {neighbors.length > 0 && (
+      {/* 4-column comparison spectrum across hand-verified plates */}
+      {comparisons.length > 0 && (
         <div className="space-y-1.5">
           <p className="meta-label text-[9px]">
-            Nearest hand-verified neighbours (cosine similarity)
+            Embedding proximity to hand-verified ground truth (match vs. colour vs. contrast)
           </p>
           <div className="grid grid-cols-4 gap-2">
-            {neighbors.map((n, idx) => (
+            {comparisons.map((n, idx) => (
               <div key={idx} className="space-y-1">
                 <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-                  {n.specimen && (
-                    <img
-                      src={mediaUrlFor(n.specimen.images.w800, mediaBaseUrl)}
-                      alt={n.bagOrigin}
-                      className="h-full w-full object-cover"
-                    />
-                  )}
+                  <img
+                    src={mediaUrlFor(n.specimen.images.w800, mediaBaseUrl)}
+                    alt={n.bagOrigin}
+                    className="h-full w-full object-cover"
+                  />
                 </div>
                 <div className="space-y-0.5">
-                  <div className="mono-meta flex justify-between text-[9px]">
-                    <span className="truncate text-[var(--ink-muted)]">
-                      {n.bagOrigin}
+                  <div className="mono-meta flex items-center justify-between gap-1 text-[9px]">
+                    <span className="inline-flex min-w-0 items-center gap-1 truncate text-[var(--ink-primary)]">
+                      {n.specimen.ml?.dominantColorHex && (
+                        <span
+                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{
+                            backgroundColor: n.specimen.ml.dominantColorHex,
+                          }}
+                        />
+                      )}
+                      <span className="truncate">{n.bagOrigin}</span>
                     </span>
-                    <span className="text-[var(--ink-primary)]">
+                    <span className="shrink-0 text-[var(--ink-primary)]">
                       {Math.round(n.similarity * 100)}%
                     </span>
                   </div>
@@ -892,6 +1049,9 @@ export function BookProcessPage({
                       className="h-full bg-[var(--ink-primary)]"
                       style={{ width: `${Math.round(n.similarity * 100)}%` }}
                     />
+                  </div>
+                  <div className="mono-meta text-[8px] text-[var(--ink-muted)]">
+                    {n.role}
                   </div>
                 </div>
               </div>
