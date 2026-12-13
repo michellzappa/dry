@@ -796,18 +796,19 @@ export function generateBookPlan(
       });
     }
 
-    // Place user-pinned 1x1 heroes first for this group.
-    for (const pinned of pinnedInGroup) {
+    // 1. Chapter opener: emit at most 1 hero (1x1) at the very start of the chapter.
+    //    Any extra pinned 1x1 heroes (e.g. rainbow/special variations) and pinned 2x2 groups
+    //    (e.g. riders/people on bikes) are woven into the middle/latter half of the chapter
+    //    so every chapter establishes its normal baseline first.
+    const openerHero = pinnedInGroup.shift() ?? null;
+    if (openerHero) {
       pages.push({
         id: createPageId(),
         layout: "1x1",
         title: group.label,
-        slots: [pinned.id],
+        slots: [openerHero.id],
       });
-    }
-
-    // If the group had no user-pinned hero yet and qualifies as a major chapter, pick 1 automatic hero.
-    if (isHeroGroup && pinnedInGroup.length === 0) {
+    } else if (isHeroGroup) {
       const [hero] = takeAlignedBatch(
         pool,
         1,
@@ -824,7 +825,17 @@ export function generateBookPlan(
       }
     }
 
-    // Place pinned 2x2 plates (and mounted/rider shots) together on dedicated 2x2 page(s).
+    // Reserve filler slots for any pinned 2x2 pages (e.g. riders/people) before draining the normal pool,
+    // so they always complete a full 2x2 when inserted toward the middle/end of the chapter.
+    const deferredSpecialPages: BookPage[] = [];
+    for (const extraHero of pinnedInGroup) {
+      deferredSpecialPages.push({
+        id: createPageId(),
+        layout: "1x1",
+        title: group.label,
+        slots: [extraHero.id],
+      });
+    }
     while (grouped2x2InGroup.length > 0) {
       const batch = grouped2x2InGroup.splice(0, 4);
       if (batch.length < 4 && pool.length > 0) {
@@ -836,7 +847,7 @@ export function generateBookPlan(
         );
         batch.push(...filler);
       }
-      pages.push({
+      deferredSpecialPages.push({
         id: createPageId(),
         layout: "2x2",
         title: group.label,
@@ -845,10 +856,14 @@ export function generateBookPlan(
       platesLeft = Math.max(0, platesLeft - batch.length);
     }
 
-    // Dynamically adjust grid density for this group based on remaining budget.
+    // 2. Build normal grid pages for this chapter based on remaining budget.
+    const normalPages: BookPage[] = [];
     let firstGridInGroup = true;
     while (pool.length > 0) {
-      const pagesRemaining = Math.max(1, options.targetPages - pages.length);
+      const pagesRemaining = Math.max(
+        1,
+        options.targetPages - (pages.length + normalPages.length + deferredSpecialPages.length)
+      );
       const currentPressure = platesLeft / pagesRemaining;
       let layout: "2x2" | "3x3" | "4x4" = primaryGrid;
 
@@ -869,10 +884,10 @@ export function generateBookPlan(
       const batch = takeAlignedBatch(
         pool,
         cap,
-        pages.length,
+        pages.length + normalPages.length,
         options.facingAlignment
       );
-      pages.push({
+      normalPages.push({
         id: createPageId(),
         layout,
         title: group.label,
@@ -880,6 +895,36 @@ export function generateBookPlan(
       });
       firstGridInGroup = false;
       platesLeft = Math.max(0, platesLeft - batch.length);
+    }
+
+    // 3. Weave deferred special pages (extra pinned 1x1 heroes + pinned 2x2 groups)
+    //    into the middle/latter half of the chapter (~55% to ~85% through normalPages).
+    if (deferredSpecialPages.length === 0) {
+      pages.push(...normalPages);
+    } else if (normalPages.length === 0) {
+      pages.push(...deferredSpecialPages);
+    } else {
+      const startIdx = Math.max(1, Math.floor(normalPages.length * 0.55));
+      const endIdx = Math.max(startIdx, Math.floor(normalPages.length * 0.88));
+      const insertAt = new Map<number, BookPage[]>();
+      deferredSpecialPages.forEach((sp, idx) => {
+        const ratio =
+          deferredSpecialPages.length === 1
+            ? 0.5
+            : idx / (deferredSpecialPages.length - 1);
+        const pos = Math.min(
+          normalPages.length,
+          Math.round(startIdx + ratio * (endIdx - startIdx))
+        );
+        const list = insertAt.get(pos) ?? [];
+        list.push(sp);
+        insertAt.set(pos, list);
+      });
+      for (let i = 0; i <= normalPages.length; i += 1) {
+        const specials = insertAt.get(i);
+        if (specials) pages.push(...specials);
+        if (i < normalPages.length) pages.push(normalPages[i]);
+      }
     }
   }
 
