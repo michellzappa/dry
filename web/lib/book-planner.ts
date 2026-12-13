@@ -68,6 +68,7 @@ export interface BookPlan {
   separateNightSection?: boolean;
   pages: BookPage[];
   pinnedHeroIds?: string[];
+  pinned2x2Ids?: string[];
   excludedIds: string[];
   customTexts?: Record<string, BookPageTextOverride>;
 }
@@ -83,6 +84,7 @@ export interface BookGeneratorOptions {
   includeSectionPages: boolean;
   coverSpecimenId?: string | null;
   pinnedHeroIds?: string[];
+  pinned2x2Ids?: string[];
   excludedIds?: string[];
   customTexts?: Record<string, BookPageTextOverride>;
 }
@@ -512,6 +514,11 @@ export function generateBookPlan(
   const pinnedHeroSet = new Set(
     (options.pinnedHeroIds ?? []).filter((id) => !excludedSet.has(id))
   );
+  const pinned2x2Set = new Set(
+    (options.pinned2x2Ids ?? []).filter(
+      (id) => !excludedSet.has(id) && !pinnedHeroSet.has(id)
+    )
+  );
   const customTexts = options.customTexts ?? {};
   const textFor = (
     slotKey: string,
@@ -710,6 +717,7 @@ export function generateBookPlan(
       separateNightSection: Boolean(options.separateNightSection),
       pages,
       pinnedHeroIds: [...pinnedHeroSet],
+      pinned2x2Ids: [...pinned2x2Set],
       excludedIds: [...excludedSet],
       customTexts,
     };
@@ -755,15 +763,27 @@ export function generateBookPlan(
   let platesLeft = nonHeroCount;
   for (const group of groups) {
     const pinnedInGroup: BundleSpecimen[] = [];
+    const grouped2x2InGroup: BundleSpecimen[] = [];
     const pool: BundleSpecimen[] = [];
     for (const item of group.items) {
       if (pinnedHeroSet.has(item.id)) {
         pinnedInGroup.push(item);
+      } else if (
+        pinned2x2Set.has(item.id) ||
+        item.taxonomy.bikeState === "mounted"
+      ) {
+        grouped2x2InGroup.push(item);
       } else {
         pool.push(item);
       }
     }
-    if (pinnedInGroup.length === 0 && pool.length === 0) continue;
+    if (
+      pinnedInGroup.length === 0 &&
+      grouped2x2InGroup.length === 0 &&
+      pool.length === 0
+    ) {
+      continue;
+    }
 
     const isHeroGroup = heroGroupKeys.has(group.key);
     if (isHeroGroup && options.includeSectionPages) {
@@ -802,6 +822,27 @@ export function generateBookPlan(
           slots: [hero.id],
         });
       }
+    }
+
+    // Place pinned 2x2 plates (and mounted/rider shots) together on dedicated 2x2 page(s).
+    while (grouped2x2InGroup.length > 0) {
+      const batch = grouped2x2InGroup.splice(0, 4);
+      if (batch.length < 4 && pool.length > 0) {
+        const filler = takeAlignedBatch(
+          pool,
+          4 - batch.length,
+          pages.length,
+          options.facingAlignment
+        );
+        batch.push(...filler);
+      }
+      pages.push({
+        id: createPageId(),
+        layout: "2x2",
+        title: group.label,
+        slots: batch.map((s) => s.id),
+      });
+      platesLeft = Math.max(0, platesLeft - batch.length);
     }
 
     // Dynamically adjust grid density for this group based on remaining budget.
@@ -857,6 +898,7 @@ export function generateBookPlan(
     separateNightSection: Boolean(options.separateNightSection),
     pages,
     pinnedHeroIds: [...pinnedHeroSet],
+    pinned2x2Ids: [...pinned2x2Set],
     excludedIds: [...excludedSet],
     customTexts,
   };
@@ -1182,6 +1224,9 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       pages,
       pinnedHeroIds: Array.isArray(parsed.pinnedHeroIds)
         ? parsed.pinnedHeroIds.filter((id): id is string => typeof id === "string")
+        : [],
+      pinned2x2Ids: Array.isArray(parsed.pinned2x2Ids)
+        ? parsed.pinned2x2Ids.filter((id): id is string => typeof id === "string")
         : [],
       excludedIds: Array.isArray(parsed.excludedIds)
         ? parsed.excludedIds.filter((id): id is string => typeof id === "string")

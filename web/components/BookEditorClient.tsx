@@ -288,6 +288,7 @@ export function BookEditorClient({
       includeSectionPages,
       coverSpecimenId: plan?.coverSpecimenId ?? null,
       pinnedHeroIds: plan?.pinnedHeroIds ?? [],
+      pinned2x2Ids: plan?.pinned2x2Ids ?? [],
       excludedIds: plan?.excludedIds ?? [],
       customTexts: plan?.customTexts,
     });
@@ -317,6 +318,7 @@ export function BookEditorClient({
     includeSectionPages,
     plan?.coverSpecimenId,
     plan?.pinnedHeroIds,
+    plan?.pinned2x2Ids,
     plan?.excludedIds,
     plan?.customTexts,
   ]);
@@ -565,6 +567,51 @@ export function BookEditorClient({
     () => new Set(plan?.pinnedHeroIds ?? []),
     [plan?.pinnedHeroIds]
   );
+
+  const pinned2x2Set = useMemo(
+    () => new Set(plan?.pinned2x2Ids ?? []),
+    [plan?.pinned2x2Ids]
+  );
+
+  const pinSlotTo2x2 = (slot: SelectedSlot) => {
+    const { specimenId } = slot;
+    updatePlan((prev) => {
+      const nextHero = (prev.pinnedHeroIds ?? []).filter(
+        (id) => id !== specimenId
+      );
+      const cur2x2 = prev.pinned2x2Ids ?? [];
+      const next2x2 = cur2x2.includes(specimenId)
+        ? cur2x2
+        : [...cur2x2, specimenId];
+      return generateBookPlan(specimens, taxonomy, {
+        targetPages,
+        grouping,
+        preset,
+        highResOnly,
+        facingAlignment,
+        scaleMatching,
+        separateNightSection,
+        includeSectionPages,
+        coverSpecimenId: prev.coverSpecimenId ?? null,
+        pinnedHeroIds: nextHero,
+        pinned2x2Ids: next2x2,
+        excludedIds: prev.excludedIds,
+        customTexts: prev.customTexts,
+      });
+    });
+    setSelectedSlot(null);
+    setContextMenu(null);
+    setStatusMessage("Pinned plate to 2x2 group (saved to R2).");
+  };
+
+  const unpin2x2 = (specimenId: string) => {
+    updatePlan((prev) => ({
+      ...prev,
+      pinned2x2Ids: (prev.pinned2x2Ids ?? []).filter((id) => id !== specimenId),
+    }));
+    setContextMenu(null);
+    setStatusMessage("Unpinned from 2x2.");
+  };
 
   const promoteSlotToHero = (slot: SelectedSlot) => {
     const { pageIndex, slotIndex, specimenId } = slot;
@@ -1651,6 +1698,25 @@ export function BookEditorClient({
                 className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
               >
                 Promote &amp; pin 1x1
+              </button>
+            )}
+            {pinned2x2Set.has(menuSpecimen.id) ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => unpin2x2(menuSpecimen.id)}
+                className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+              >
+                Unpin 2x2
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => pinSlotTo2x2(contextMenu.slot)}
+                className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+              >
+                Pin to 2x2 group
               </button>
             )}
             <button
