@@ -379,7 +379,7 @@ export default async function SpecimenPage({
               className="h-auto w-full object-contain"
             />
           </div>
-          <figcaption className="mono-meta flex items-center justify-between text-xs text-[var(--ink-muted)]">
+          <figcaption className="mono-meta flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
             <span>
               {specimen.images.width} x {specimen.images.height} px
             </span>

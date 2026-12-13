@@ -1421,7 +1421,7 @@ function renderSpecimenHtml({
             <div class="overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
               <img src="${escapeHtml(img1600)}" width="${specimen.images.width}" height="${specimen.images.height}" alt="${escapeHtml(altText)}" class="h-auto w-full object-contain">
             </div>
-            <figcaption class="mono-meta flex items-center justify-between text-xs text-[var(--ink-muted)]">
+            <figcaption class="mono-meta flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
               <span>${specimen.images.width} x ${specimen.images.height} px</span>
               <a href="${escapeHtml(imgMaster)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Full plate JPEG</a>
             </figcaption>
@@ -1447,7 +1447,7 @@ function renderSpecimenHtml({
     <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
         <p>${escapeHtml(siteCopy.footerLine)}</p>
-        <div class="mono-meta flex items-center gap-4">
+        <div class="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
           <span>Updated ${escapeHtml(exportedDay)}</span>
           <a href="${escapeHtml(siteCopy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.authorName)}</a>
           <a href="${escapeHtml(siteCopy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(siteCopy.instagramHandle)})</a>

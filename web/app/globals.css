@@ -27,6 +27,8 @@ body {
   color: var(--ink-primary);
   font-family: var(--font-body, ui-sans-serif, system-ui, sans-serif);
   font-feature-settings: "tnum" 1;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 h1,
