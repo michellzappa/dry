@@ -94,7 +94,7 @@ export const SCALE_MATCHING_OPTIONS: Array<{
   { id: "off", label: "Ignore" },
 ];
 
-export const BOOK_STORAGE_KEY = "dry-book-plan-v1";
+export const BOOK_STORAGE_KEY = "dry-book-plan-v2";
 
 export const GROUPING_OPTIONS: Array<{ id: BookGrouping; label: string }> = [
   { id: "bagOrigin", label: "Bag origin" },
