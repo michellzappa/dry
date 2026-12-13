@@ -227,7 +227,9 @@ export function BookEditorClient({
       separateNightSection,
       includeSectionPages,
       coverSpecimenId: plan?.coverSpecimenId ?? null,
+      pinnedHeroIds: plan?.pinnedHeroIds ?? [],
       excludedIds: plan?.excludedIds ?? [],
+      customTexts: plan?.customTexts,
     });
     setPlan((prev) => {
       if (prev) setHistory((h) => [...h.slice(-29), prev]);
@@ -236,8 +238,11 @@ export function BookEditorClient({
     setActiveSpreadIndex(0);
     setSelectedSlot(null);
     setContextMenu(null);
+    const pinCount = next.pinnedHeroIds?.length ?? 0;
     setStatusMessage(
-      `Generated ${next.pages.length} pages (${preset === "editorial100" ? "editorial mix" : preset}).`
+      `Generated ${next.pages.length} pages (${preset === "editorial100" ? "editorial mix" : preset})${
+        pinCount > 0 ? ` · kept ${pinCount} pinned 1x1` : ""
+      }.`
     );
   }, [
     specimens,
@@ -251,7 +256,9 @@ export function BookEditorClient({
     separateNightSection,
     includeSectionPages,
     plan?.coverSpecimenId,
+    plan?.pinnedHeroIds,
     plan?.excludedIds,
+    plan?.customTexts,
   ]);
 
   const spreads = useMemo(
@@ -393,8 +400,16 @@ export function BookEditorClient({
   ) => {
     updatePlan((prev) => {
       const next = [...prev.pages];
-      next[pageIndex] = { ...next[pageIndex], [field]: value };
-      return { ...prev, pages: next };
+      const updated = { ...next[pageIndex], [field]: value };
+      next[pageIndex] = updated;
+      const customTexts = { ...(prev.customTexts ?? {}) };
+      if (updated.slotKey) {
+        customTexts[updated.slotKey] = {
+          ...(customTexts[updated.slotKey] ?? {}),
+          [field]: value,
+        };
+      }
+      return { ...prev, pages: next, customTexts };
     });
   };
 
@@ -486,12 +501,27 @@ export function BookEditorClient({
     setStatusMessage("Filled blank grid slots with matching direction and scale.");
   };
 
+  const pinnedHeroSet = useMemo(
+    () => new Set(plan?.pinnedHeroIds ?? []),
+    [plan?.pinnedHeroIds]
+  );
+
   const promoteSlotToHero = (slot: SelectedSlot) => {
     const { pageIndex, slotIndex, specimenId } = slot;
     updatePlan((prev) => {
       const nextPages = prev.pages.map((p) => ({ ...p, slots: [...p.slots] }));
       const sourcePage = nextPages[pageIndex];
       if (!sourcePage) return prev;
+      const pinned = prev.pinnedHeroIds ?? [];
+      const nextPinned = pinned.includes(specimenId)
+        ? pinned
+        : [...pinned, specimenId];
+
+      // If already a 1x1 page, just pin it so it survives future regenerations.
+      if (sourcePage.layout === "1x1") {
+        return { ...prev, pinnedHeroIds: nextPinned };
+      }
+
       sourcePage.slots.splice(slotIndex, 1);
       const heroPage: BookPage = {
         id: createPageId(),
@@ -507,11 +537,20 @@ export function BookEditorClient({
         new Set([heroPage.id]),
         scaleMatching
       );
-      return { ...prev, pages: reflowed };
+      return { ...prev, pages: reflowed, pinnedHeroIds: nextPinned };
     });
     setSelectedSlot(null);
     setContextMenu(null);
-    setStatusMessage("Promoted plate to 1x1 and filled the blank slot.");
+    setStatusMessage("Pinned plate as 1x1 hero (saved across regenerations) and filled the blank slot.");
+  };
+
+  const unpinHero = (specimenId: string) => {
+    updatePlan((prev) => ({
+      ...prev,
+      pinnedHeroIds: (prev.pinnedHeroIds ?? []).filter((id) => id !== specimenId),
+    }));
+    setContextMenu(null);
+    setStatusMessage("Unpinned 1x1 hero.");
   };
 
   const removeSlotToTray = (slot: SelectedSlot) => {
@@ -529,7 +568,15 @@ export function BookEditorClient({
       const excluded = prev.excludedIds.includes(specimenId)
         ? prev.excludedIds
         : [...prev.excludedIds, specimenId];
-      return { ...prev, pages: reflowed, excludedIds: excluded };
+      const nextPinned = (prev.pinnedHeroIds ?? []).filter(
+        (id) => id !== specimenId
+      );
+      return {
+        ...prev,
+        pages: reflowed,
+        pinnedHeroIds: nextPinned,
+        excludedIds: excluded,
+      };
     });
     setSelectedSlot(null);
     setContextMenu(null);
@@ -1101,6 +1148,9 @@ export function BookEditorClient({
             {" · "}
             {layoutCounts["1x1"]}×1x1, {layoutCounts["2x2"]}×2x2,{" "}
             {layoutCounts["3x3"]}×3x3, {layoutCounts["4x4"]}×4x4
+            {pinnedHeroSet.size > 0
+              ? ` · ${pinnedHeroSet.size} pinned 1x1`
+              : ""}
           </span>
         </div>
 
@@ -1507,14 +1557,25 @@ export function BookEditorClient({
                 {menuSpecimen.capturedAt.slice(0, 10)} · {formatScaleLabel(menuSpecimen)}
               </p>
             </div>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => promoteSlotToHero(contextMenu.slot)}
-              className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
-            >
-              Promote to 1x1
-            </button>
+            {pinnedHeroSet.has(menuSpecimen.id) ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => unpinHero(menuSpecimen.id)}
+                className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+              >
+                Unpin 1x1 hero
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => promoteSlotToHero(contextMenu.slot)}
+                className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+              >
+                Promote &amp; pin 1x1
+              </button>
+            )}
             <button
               type="button"
               role="menuitem"

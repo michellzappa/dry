@@ -39,8 +39,15 @@ export type FacingAlignment = "gutter" | "outward" | "grouped" | "off";
 
 export type ScaleMatching = "cluster" | "closeToWide" | "wideToClose" | "off";
 
+export interface BookPageTextOverride {
+  title?: string;
+  subtitle?: string;
+  body?: string;
+}
+
 export interface BookPage {
   id: string;
+  slotKey?: string; // stable key for front/back matter text persistence across regenerations
   layout: PageLayout;
   title?: string;
   subtitle?: string;
@@ -60,7 +67,9 @@ export interface BookPlan {
   scaleMatching?: ScaleMatching;
   separateNightSection?: boolean;
   pages: BookPage[];
+  pinnedHeroIds?: string[];
   excludedIds: string[];
+  customTexts?: Record<string, BookPageTextOverride>;
 }
 
 export interface BookGeneratorOptions {
@@ -73,7 +82,9 @@ export interface BookGeneratorOptions {
   separateNightSection?: boolean;
   includeSectionPages: boolean;
   coverSpecimenId?: string | null;
+  pinnedHeroIds?: string[];
   excludedIds?: string[];
+  customTexts?: Record<string, BookPageTextOverride>;
 }
 
 export const FACING_ALIGNMENT_OPTIONS: Array<{
@@ -498,6 +509,19 @@ export function generateBookPlan(
   options: BookGeneratorOptions
 ): BookPlan {
   const excludedSet = new Set(options.excludedIds ?? []);
+  const pinnedHeroSet = new Set(
+    (options.pinnedHeroIds ?? []).filter((id) => !excludedSet.has(id))
+  );
+  const customTexts = options.customTexts ?? {};
+  const textFor = (
+    slotKey: string,
+    defaults: BookPageTextOverride
+  ): BookPageTextOverride => ({
+    title: customTexts[slotKey]?.title ?? defaults.title,
+    subtitle: customTexts[slotKey]?.subtitle ?? defaults.subtitle,
+    body: customTexts[slotKey]?.body ?? defaults.body,
+  });
+
   const eligible = specimens.filter((s) => {
     if (excludedSet.has(s.id)) return false;
     if (options.highResOnly && s.framing.belowResolutionFloor) return false;
@@ -562,6 +586,7 @@ export function generateBookPlan(
   const pages: BookPage[] = [
     {
       id: createPageId(),
+      slotKey: "cover",
       layout: "section",
       title: "Dry Amsterdam",
       subtitle: `${eligible.length} sightings`,
@@ -574,22 +599,29 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
+      slotKey: "essay-street",
       layout: "essay",
-      title: "A note on the street",
-      subtitle: "Michell Zappa, Amsterdam",
-      body: DEFAULT_ESSAY_BODY,
+      ...textFor("essay-street", {
+        title: "A note on the street",
+        subtitle: "Michell Zappa, Amsterdam",
+        body: DEFAULT_ESSAY_BODY,
+      }),
       slots: [],
     },
     {
       id: createPageId(),
+      slotKey: "essay-method",
       layout: "essay",
-      title: "How the model works",
-      subtitle: "On-device Vision, colour vs. brand & frame scale",
-      body: DEFAULT_METHOD_BODY,
+      ...textFor("essay-method", {
+        title: "How the model works",
+        subtitle: "On-device Vision, colour vs. brand & frame scale",
+        body: DEFAULT_METHOD_BODY,
+      }),
       slots: [],
     },
     {
       id: createPageId(),
+      slotKey: "process",
       layout: "process",
       title: "What the model sees",
       subtitle: "Sample cosine similarity & confidence score",
@@ -597,6 +629,7 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
+      slotKey: "map",
       layout: "map",
       title: "Where I spend my days",
       subtitle: "Amsterdam, 10 m grid",
@@ -604,6 +637,7 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
+      slotKey: "stats",
       layout: "stats",
       title: "Field index",
       subtitle: `${eligible.length} sightings`,
@@ -611,6 +645,7 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
+      slotKey: "distributions",
       layout: "distributions",
       title: "Distributions & vision map",
       subtitle: "Color, posture, and 2D similarity",
@@ -620,9 +655,12 @@ export function generateBookPlan(
 
   const colophonPage: BookPage = {
     id: createPageId(),
+    slotKey: "colophon",
     layout: "colophon",
-    title: "Colophon",
-    body: DEFAULT_COLOPHON_BODY,
+    ...textFor("colophon", {
+      title: "Colophon",
+      body: DEFAULT_COLOPHON_BODY,
+    }),
     slots: [],
   };
 
@@ -637,9 +675,19 @@ export function generateBookPlan(
           slots: [],
         });
       }
+      const pinnedInGroup = group.items.filter((s) => pinnedHeroSet.has(s.id));
+      const restInGroup = group.items.filter((s) => !pinnedHeroSet.has(s.id));
+      for (const hero of pinnedInGroup) {
+        pages.push({
+          id: createPageId(),
+          layout: "1x1",
+          title: group.label,
+          slots: [hero.id],
+        });
+      }
       pages.push(
         ...packChunkedAligned(
-          group.items,
+          restInGroup,
           options.preset,
           group.label,
           pages.length,
@@ -661,24 +709,30 @@ export function generateBookPlan(
       scaleMatching: options.scaleMatching,
       separateNightSection: Boolean(options.separateNightSection),
       pages,
+      pinnedHeroIds: [...pinnedHeroSet],
       excludedIds: [...excludedSet],
+      customTexts,
     };
   }
 
   // Editorial mix targeting ~targetPages (default 100):
-  // Give major chapters a 1x1 hero opener (and optional section page), then pick
+  // Give major chapters a 1x1 hero opener (plus any user-pinned 1x1 heroes), then pick
   // 2x2 / 3x3 / 4x4 dynamically to stay close to the page budget.
   const majorGroups = groups.filter(
     (g) => isNamedGroup(g.key) && g.items.length >= 8
   );
   const heroGroupKeys = new Set(majorGroups.slice(0, 14).map((g) => g.key));
 
-  const frontAndBackPages = pages.length + 1; // 5 front matter + 1 colophon
+  const frontAndBackPages = pages.length + 1; // front matter + colophon
   const plannedFixedPages =
     frontAndBackPages +
+    pinnedHeroSet.size +
     heroGroupKeys.size * (options.includeSectionPages ? 2 : 1);
   const remainingBudget = Math.max(12, options.targetPages - plannedFixedPages);
-  const nonHeroCount = Math.max(0, eligible.length - heroGroupKeys.size);
+  const nonHeroCount = Math.max(
+    0,
+    eligible.length - heroGroupKeys.size - pinnedHeroSet.size
+  );
   const avgNeededPerPage = nonHeroCount / remainingBudget;
 
   // Choose base grid + dense grid from average density needed to hit targetPages.
@@ -700,8 +754,16 @@ export function generateBookPlan(
 
   let platesLeft = nonHeroCount;
   for (const group of groups) {
-    const pool = [...group.items];
-    if (pool.length === 0) continue;
+    const pinnedInGroup: BundleSpecimen[] = [];
+    const pool: BundleSpecimen[] = [];
+    for (const item of group.items) {
+      if (pinnedHeroSet.has(item.id)) {
+        pinnedInGroup.push(item);
+      } else {
+        pool.push(item);
+      }
+    }
+    if (pinnedInGroup.length === 0 && pool.length === 0) continue;
 
     const isHeroGroup = heroGroupKeys.has(group.key);
     if (isHeroGroup && options.includeSectionPages) {
@@ -709,12 +771,23 @@ export function generateBookPlan(
         id: createPageId(),
         layout: "section",
         title: group.label,
-        subtitle: `${pool.length} sightings`,
+        subtitle: `${group.items.length} sightings`,
         slots: [],
       });
     }
 
-    if (isHeroGroup) {
+    // Place user-pinned 1x1 heroes first for this group.
+    for (const pinned of pinnedInGroup) {
+      pages.push({
+        id: createPageId(),
+        layout: "1x1",
+        title: group.label,
+        slots: [pinned.id],
+      });
+    }
+
+    // If the group had no user-pinned hero yet and qualifies as a major chapter, pick 1 automatic hero.
+    if (isHeroGroup && pinnedInGroup.length === 0) {
       const [hero] = takeAlignedBatch(
         pool,
         1,
@@ -781,8 +854,11 @@ export function generateBookPlan(
     preset: options.preset,
     facingAlignment: options.facingAlignment,
     scaleMatching: options.scaleMatching,
+    separateNightSection: Boolean(options.separateNightSection),
     pages,
+    pinnedHeroIds: [...pinnedHeroSet],
     excludedIds: [...excludedSet],
+    customTexts,
   };
 }
 
@@ -1075,6 +1151,7 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       )
       .map((p) => ({
         id: p.id,
+        slotKey: typeof p.slotKey === "string" ? p.slotKey : undefined,
         layout: p.layout,
         title: typeof p.title === "string" ? p.title : undefined,
         subtitle: typeof p.subtitle === "string" ? p.subtitle : undefined,
@@ -1103,9 +1180,16 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       scaleMatching: (parsed.scaleMatching as ScaleMatching) || "cluster",
       separateNightSection: Boolean(parsed.separateNightSection),
       pages,
+      pinnedHeroIds: Array.isArray(parsed.pinnedHeroIds)
+        ? parsed.pinnedHeroIds.filter((id): id is string => typeof id === "string")
+        : [],
       excludedIds: Array.isArray(parsed.excludedIds)
         ? parsed.excludedIds.filter((id): id is string => typeof id === "string")
         : [],
+      customTexts:
+        parsed.customTexts && typeof parsed.customTexts === "object"
+          ? parsed.customTexts
+          : undefined,
     };
   } catch {
     return null;
