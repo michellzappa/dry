@@ -962,8 +962,11 @@ export function reflowAndFillBlanks(
         if (layoutCapacity(donor.layout) <= 1 || donor.slots.length === 0) {
           continue;
         }
-        const sameChapter =
-          Boolean(page.title) && donor.title === page.title;
+        // Never leak plates across chapter boundaries (e.g. pulling Jumbo into Albert Heijn).
+        if (page.title && donor.title !== page.title) {
+          continue;
+        }
+        const sameChapter = true;
 
         for (let sIdx = 0; sIdx < donor.slots.length; sIdx += 1) {
           const spec = specimenById.get(donor.slots[sIdx]);
