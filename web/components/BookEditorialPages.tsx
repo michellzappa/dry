@@ -900,6 +900,26 @@ export function BookProcessPage({
         </div>
       )}
 
+      {/* 5-signal metadata pipeline key */}
+      <div className="grid grid-cols-5 gap-1.5 border-y border-[var(--line-hairline)] py-2 text-left">
+        {[
+          { k: "01 Shape", v: "FeaturePrint" },
+          { k: "02 Colour", v: "24-bin HSV" },
+          { k: "03 Text", v: "NL/EN OCR" },
+          { k: "04 Scale", v: "Saliency + L/R" },
+          { k: "05 Place", v: "10 m grid" },
+        ].map((item) => (
+          <div key={item.k} className="space-y-0.5">
+            <div className="mono-meta text-[8px] uppercase tracking-wider text-[var(--ink-primary)]">
+              {item.k}
+            </div>
+            <div className="mono-meta text-[8px] text-[var(--ink-muted)]">
+              {item.v}
+            </div>
+          </div>
+        ))}
+      </div>
+
       {/* Few-shot scorecard */}
       {mlSummary && (
         <div className="mono-meta grid grid-cols-3 gap-2 border-t border-[var(--line-hairline)] pt-2 text-[9px] text-[var(--ink-muted)]">

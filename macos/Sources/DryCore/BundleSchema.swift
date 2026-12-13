@@ -100,6 +100,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
     public let bagOriginConfidence: Double?
     public let bagColorSource: BundleLabelSource?
     public let bikeBrandSource: BundleLabelSource?
+    public let saddleFacingSource: BundleLabelSource?
     public let dominantColorHex: String?
     public let embeddingX: Double?
     public let embeddingY: Double?
@@ -111,6 +112,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         bagOriginConfidence: Double?,
         bagColorSource: BundleLabelSource?,
         bikeBrandSource: BundleLabelSource?,
+        saddleFacingSource: BundleLabelSource? = nil,
         dominantColorHex: String?,
         embeddingX: Double?,
         embeddingY: Double?,
@@ -121,6 +123,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         self.bagOriginConfidence = bagOriginConfidence
         self.bagColorSource = bagColorSource
         self.bikeBrandSource = bikeBrandSource
+        self.saddleFacingSource = saddleFacingSource
         self.dominantColorHex = dominantColorHex
         self.embeddingX = embeddingX
         self.embeddingY = embeddingY
@@ -133,6 +136,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         case bagOriginConfidence
         case bagColorSource
         case bikeBrandSource
+        case saddleFacingSource
         case dominantColorHex
         case embeddingX
         case embeddingY
@@ -146,6 +150,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         try container.encode(bagOriginConfidence, forKey: .bagOriginConfidence)
         try container.encode(bagColorSource, forKey: .bagColorSource)
         try container.encode(bikeBrandSource, forKey: .bikeBrandSource)
+        try container.encodeIfPresent(saddleFacingSource, forKey: .saddleFacingSource)
         try container.encode(dominantColorHex, forKey: .dominantColorHex)
         try container.encode(embeddingX, forKey: .embeddingX)
         try container.encode(embeddingY, forKey: .embeddingY)

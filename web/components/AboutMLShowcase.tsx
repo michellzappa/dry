@@ -193,6 +193,66 @@ export function AboutMLShowcase({
         </div>
       </section>
 
+      <section className="space-y-4">
+        <h2 className="section-title">How each plate is measured</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            {
+              step: "01",
+              name: "Shape",
+              signal: "Apple Vision FeaturePrint",
+              detail:
+                "Turns each 4:5 crop into a visual vector and votes across the nearest hand-labeled bags by cosine similarity.",
+            },
+            {
+              step: "02",
+              name: "Colour",
+              signal: "24-bin HSV histogram",
+              detail:
+                "Samples the centre of the saddle separately from brand so inside-out or plain blue plastic stays Blue.",
+            },
+            {
+              step: "03",
+              name: "Text",
+              signal: "Dutch & English OCR",
+              detail:
+                "Reads printed shop logos and stray text near the seat, boosting matching store candidates.",
+            },
+            {
+              step: "04",
+              name: "Scale & facing",
+              signal: "Saliency + direction",
+              detail:
+                "Attention saliency measures how much of the frame the bag fills; full-frame prints classify left vs. right facing.",
+            },
+            {
+              step: "05",
+              name: "Place & time",
+              signal: "10 m grid, zero EXIF",
+              detail:
+                "Resolves Amsterdam neighbourhoods offline, strips all camera EXIF, and snaps public map pins to 10 m.",
+            },
+          ].map((item) => (
+            <div
+              key={item.step}
+              className="flex flex-col justify-between gap-2 rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-3.5"
+            >
+              <div className="space-y-1">
+                <p className="mono-meta text-[10px] tracking-widest text-[var(--ink-muted)]">
+                  {item.step} · {item.signal}
+                </p>
+                <p className="text-sm font-medium text-[var(--ink-primary)]">
+                  {item.name}
+                </p>
+              </div>
+              <p className="text-xs leading-relaxed text-[var(--ink-muted)]">
+                {item.detail}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {exemplar && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

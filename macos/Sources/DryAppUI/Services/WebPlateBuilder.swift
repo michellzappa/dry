@@ -15,14 +15,17 @@ public struct EffectiveSpecimenTags: Sendable, Equatable {
     public let bikeBrand: String?
     public let bikeBrandSource: BundleLabelSource?
     public let bikeBrandConfidence: Double?
+    public let saddleFacing: String?
+    public let saddleFacingSource: BundleLabelSource?
+    public let saddleFacingConfidence: Double?
     public let ocrTokens: [String]
 
     public var hasAnyModelTag: Bool {
-        bagOriginSource == .model || bagColorSource == .model || bikeBrandSource == .model
+        bagOriginSource == .model || bagColorSource == .model || bikeBrandSource == .model || saddleFacingSource == .model
     }
 
     public var hasAnyHumanTag: Bool {
-        bagOriginSource == .human || bagColorSource == .human || bikeBrandSource == .human
+        bagOriginSource == .human || bagColorSource == .human || bikeBrandSource == .human || saddleFacingSource == .human
     }
 
     public init(
@@ -37,6 +40,9 @@ public struct EffectiveSpecimenTags: Sendable, Equatable {
         bikeBrand: String?,
         bikeBrandSource: BundleLabelSource?,
         bikeBrandConfidence: Double? = nil,
+        saddleFacing: String? = nil,
+        saddleFacingSource: BundleLabelSource? = nil,
+        saddleFacingConfidence: Double? = nil,
         ocrTokens: [String]
     ) {
         self.bagOrigin = bagOrigin
@@ -50,6 +56,9 @@ public struct EffectiveSpecimenTags: Sendable, Equatable {
         self.bikeBrand = bikeBrand
         self.bikeBrandSource = bikeBrandSource
         self.bikeBrandConfidence = bikeBrandConfidence
+        self.saddleFacing = saddleFacing
+        self.saddleFacingSource = saddleFacingSource
+        self.saddleFacingConfidence = saddleFacingConfidence
         self.ocrTokens = ocrTokens
     }
 }
@@ -61,6 +70,7 @@ public struct WebPlateMLContext: Sendable {
     public let records: [UUID: BagMLFeatureRecord]
     public let colorPredictions: [UUID: BagMLColorPrediction]
     public let bikeBrandPredictions: [UUID: String]
+    public let saddleFacingPredictions: [UUID: String]
     public let embeddings2D: [UUID: (x: Double, y: Double)]
     public let autoAcceptedBagOriginIDs: Set<UUID>
     public let evaluation: BagMLEvaluationSummary
@@ -73,6 +83,7 @@ public struct WebPlateMLContext: Sendable {
         records: [UUID: BagMLFeatureRecord],
         colorPredictions: [UUID: BagMLColorPrediction],
         bikeBrandPredictions: [UUID: String],
+        saddleFacingPredictions: [UUID: String] = [:],
         embeddings2D: [UUID: (x: Double, y: Double)],
         autoAcceptedBagOriginIDs: Set<UUID>,
         evaluation: BagMLEvaluationSummary,
@@ -84,6 +95,7 @@ public struct WebPlateMLContext: Sendable {
         self.records = records
         self.colorPredictions = colorPredictions
         self.bikeBrandPredictions = bikeBrandPredictions
+        self.saddleFacingPredictions = saddleFacingPredictions
         self.embeddings2D = embeddings2D
         self.autoAcceptedBagOriginIDs = autoAcceptedBagOriginIDs
         self.evaluation = evaluation
@@ -222,7 +234,7 @@ public enum WebPlateBuilder {
                     bagColor: resolvedTax.bagColor,
                     integrityRaw: specimen.integrityRaw,
                     bikeStateRaw: specimen.bikeStateRaw,
-                    saddleFacingRaw: specimen.saddleFacingRaw,
+                    saddleFacingRaw: resolvedTax.saddleFacing,
                     cameraProfile: hero.cameraProfile,
                     cameraModel: hero.cameraModel,
                     lensModel: hero.lensModel,
@@ -395,12 +407,15 @@ public enum WebPlateBuilder {
         colorPrediction: BagMLColorPrediction?,
         bikeBrandPrediction: String?,
         bikeBrandConfidence: Double? = nil,
+        saddleFacingPrediction: String? = nil,
+        saddleFacingConfidence: Double? = nil,
         ocrTokens: [String],
         isAutoAcceptedOrigin: Bool
     ) -> EffectiveSpecimenTags {
         let rawOrigin = nonEmpty(specimen.bagOrigin)
         let rawColor = nonEmpty(specimen.bagColor)
         let rawBrand = nonEmpty(specimen.bikeBrand)
+        let rawFacing = nonEmpty(specimen.saddleFacingRaw)
 
         let effectiveOrigin: String?
         let originSource: BundleLabelSource?
@@ -464,6 +479,19 @@ public enum WebPlateBuilder {
             brandSource = nil
         }
 
+        let effectiveFacing: String?
+        let facingSource: BundleLabelSource?
+        if let rawFacing {
+            effectiveFacing = rawFacing
+            facingSource = .human
+        } else if let saddleFacingPrediction = nonEmpty(saddleFacingPrediction) {
+            effectiveFacing = saddleFacingPrediction
+            facingSource = .model
+        } else {
+            effectiveFacing = nil
+            facingSource = nil
+        }
+
         return EffectiveSpecimenTags(
             bagOrigin: effectiveOrigin,
             bagOriginSource: originSource,
@@ -476,6 +504,9 @@ public enum WebPlateBuilder {
             bikeBrand: effectiveBrand,
             bikeBrandSource: brandSource,
             bikeBrandConfidence: brandSource == .model ? bikeBrandConfidence : nil,
+            saddleFacing: effectiveFacing,
+            saddleFacingSource: facingSource,
+            saddleFacingConfidence: facingSource == .model ? saddleFacingConfidence : nil,
             ocrTokens: ocrTokens
         )
     }
@@ -488,6 +519,7 @@ public enum WebPlateBuilder {
         bagOrigin: String?,
         bagColor: String?,
         bikeBrand: String?,
+        saddleFacing: String?,
         mlPayload: BundleSpecimenML?,
         handLabeledBagOrigin: Bool
     ) {
@@ -497,10 +529,11 @@ public enum WebPlateBuilder {
                 prediction: nil,
                 colorPrediction: nil,
                 bikeBrandPrediction: nil,
+                saddleFacingPrediction: nil,
                 ocrTokens: [],
                 isAutoAcceptedOrigin: false
             )
-            return (plain.bagOrigin, plain.bagColor, plain.bikeBrand, nil, plain.handLabeledBagOrigin)
+            return (plain.bagOrigin, plain.bagColor, plain.bikeBrand, plain.saddleFacing, nil, plain.handLabeledBagOrigin)
         }
 
         let record = mlContext.records[specimen.id]
@@ -509,6 +542,7 @@ public enum WebPlateBuilder {
             prediction: mlContext.predictions[specimen.id],
             colorPrediction: mlContext.colorPredictions[specimen.id],
             bikeBrandPrediction: mlContext.bikeBrandPredictions[specimen.id],
+            saddleFacingPrediction: mlContext.saddleFacingPredictions[specimen.id],
             ocrTokens: record?.ocrTokens ?? [],
             isAutoAcceptedOrigin: mlContext.autoAcceptedBagOriginIDs.contains(specimen.id)
         )
@@ -517,11 +551,13 @@ public enum WebPlateBuilder {
             || effective.bagOriginSource != nil
             || effective.bagColorSource != nil
             || effective.bikeBrandSource != nil
+            || effective.saddleFacingSource != nil
         let mlPayload: BundleSpecimenML? = hasAnyML ? BundleSpecimenML(
             bagOriginSource: effective.bagOriginSource,
             bagOriginConfidence: effective.bagOriginConfidence,
             bagColorSource: effective.bagColorSource,
             bikeBrandSource: effective.bikeBrandSource,
+            saddleFacingSource: effective.saddleFacingSource,
             dominantColorHex: effective.dominantColorHex,
             embeddingX: mlContext.embeddings2D[specimen.id]?.x,
             embeddingY: mlContext.embeddings2D[specimen.id]?.y,
@@ -529,7 +565,7 @@ public enum WebPlateBuilder {
             ocrTokens: effective.ocrTokens
         ) : nil
 
-        return (effective.bagOrigin, effective.bagColor, effective.bikeBrand, mlPayload, effective.handLabeledBagOrigin)
+        return (effective.bagOrigin, effective.bagColor, effective.bikeBrand, effective.saddleFacing, mlPayload, effective.handLabeledBagOrigin)
     }
 
     private static func nonEmpty(_ raw: String?) -> String? {

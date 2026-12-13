@@ -102,6 +102,7 @@ export const BundleSpecimenMLSchema = z
     bagOriginConfidence: z.number().min(0).max(1).nullable(),
     bagColorSource: BundleLabelSourceSchema.nullable(),
     bikeBrandSource: BundleLabelSourceSchema.nullable(),
+    saddleFacingSource: BundleLabelSourceSchema.nullable().optional(),
     dominantColorHex: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)

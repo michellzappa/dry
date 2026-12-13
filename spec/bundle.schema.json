@@ -237,6 +237,7 @@
             "bagOriginConfidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
             "bagColorSource": { "type": ["string", "null"], "enum": ["human", "model", null] },
             "bikeBrandSource": { "type": ["string", "null"], "enum": ["human", "model", null] },
+            "saddleFacingSource": { "type": ["string", "null"], "enum": ["human", "model", null] },
             "dominantColorHex": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$" },
             "embeddingX": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
             "embeddingY": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },

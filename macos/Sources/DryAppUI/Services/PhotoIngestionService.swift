@@ -64,6 +64,7 @@ struct BagMLRecomputeInput: Sendable {
     let labeled: [(label: String, record: BagMLFeatureRecord)]
     let labeledBagColors: [(label: String, record: BagMLFeatureRecord)]
     let labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)]
+    let labeledSaddleFacings: [(label: String, record: BagMLFeatureRecord)]
     let customLabels: [String]
     let dupCandidates: [BagMLDuplicateCandidate]
     let dismissedPairKeys: Set<String>
@@ -77,6 +78,8 @@ struct BagMLRecomputeOutput: Sendable {
     let colorPredictions: [UUID: BagMLColorPrediction]
     let bikeBrandPredictions: [UUID: String]
     let bikeBrandDetails: [UUID: BagMLBikeBrandPrediction]
+    let saddleFacingPredictions: [UUID: String]
+    let saddleFacingDetails: [UUID: BagMLSaddleFacingPrediction]
     let ocrTokens: [UUID: [String]]
     let embeddings2D: [UUID: (x: Double, y: Double)]?
     let duplicateSuspects: [BagMLDuplicatePair]?
@@ -152,6 +155,8 @@ public final class PhotoIngestionService {
     public var bagMLColorPredictions: [UUID: BagMLColorPrediction] = [:]
     public var bagMLBikeBrandPredictions: [UUID: String] = [:]
     public var bagMLBikeBrandDetails: [UUID: BagMLBikeBrandPrediction] = [:]
+    public var bagMLSaddleFacingPredictions: [UUID: String] = [:]
+    public var bagMLSaddleFacingDetails: [UUID: BagMLSaddleFacingPrediction] = [:]
     public var bagMLOCRTokens: [UUID: [String]] = [:]
     public var bagMLEmbeddings2D: [UUID: (x: Double, y: Double)] = [:]
     public var duplicateSuspects: [BagMLDuplicatePair] = []

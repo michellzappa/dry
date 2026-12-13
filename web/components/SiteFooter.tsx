@@ -43,7 +43,7 @@ export function SiteFooter() {
             About
           </Link>
           <Link
-            href="/about#print"
+            href="/print"
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
           >
             {siteCopy.printWaitlist.link}

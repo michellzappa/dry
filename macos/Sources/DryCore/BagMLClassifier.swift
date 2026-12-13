@@ -172,6 +172,23 @@ public struct BagMLBikeBrandPrediction: Equatable, Sendable {
     }
 }
 
+/// Predicted saddle facing direction (`left` or `right`) with confidence score.
+public struct BagMLSaddleFacingPrediction: Equatable, Sendable {
+    public let facingID: String
+    public let confidence: Double
+    public let meetsPublishThreshold: Bool
+
+    public init(
+        facingID: String,
+        confidence: Double,
+        meetsPublishThreshold: Bool
+    ) {
+        self.facingID = facingID
+        self.confidence = confidence
+        self.meetsPublishThreshold = meetsPublishThreshold
+    }
+}
+
 /// One nearest training example matched by visual similarity.
 public struct BagMLNeighborMatch: Equatable, Sendable {
     public let specimenID: UUID
@@ -997,6 +1014,58 @@ public enum BagMLClassifier {
             brandID: top.label,
             confidence: top.confidence,
             source: .visual,
+            meetsPublishThreshold: meetsThreshold
+        )
+    }
+
+    /// Infers saddle facing direction (`left` or `right`) using full-frame + saddle FeaturePrint cosine similarity.
+    /// Trains strictly on hand-verified `left` / `right` examples (requires at least 2 of each).
+    public static func predictSaddleFacingWithConfidence(
+        target: BagMLFeatureRecord,
+        labeledSaddleFacings: [(label: String, record: BagMLFeatureRecord)],
+        excludeSpecimenID: UUID? = nil
+    ) -> BagMLSaddleFacingPrediction? {
+        let targetPrimary = target.fullFeatureVector.isEmpty ? target.featureVector : target.fullFeatureVector
+        guard !targetPrimary.isEmpty else { return nil }
+
+        let usable = labeledSaddleFacings.compactMap { item -> (label: String, primary: [Float], secondary: [Float])? in
+            if let excludeSpecimenID, item.record.specimenID == excludeSpecimenID {
+                return nil
+            }
+            let normalized = item.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard normalized == "left" || normalized == "right" else { return nil }
+            let primary = item.record.fullFeatureVector.isEmpty ? item.record.featureVector : item.record.fullFeatureVector
+            guard primary.count == targetPrimary.count else { return nil }
+            let secondary = item.record.featureVector.count == target.featureVector.count ? item.record.featureVector : []
+            return (normalized, primary, secondary)
+        }
+
+        let leftCount = usable.filter { $0.label == "left" }.count
+        let rightCount = usable.filter { $0.label == "right" }.count
+        guard leftCount >= 2, rightCount >= 2 else { return nil }
+
+        let dist = scoreVisualDistribution(
+            targetPrimary: targetPrimary,
+            targetSecondary: target.featureVector,
+            secondaryWeight: 0.35,
+            trainingSamples: usable
+        )
+        guard !dist.scoresByClass.isEmpty else { return nil }
+
+        let scored: [(label: String, confidence: Double)] = dist.scoresByClass.map { label, score in
+            let clamped = min(max(score, 0.0), 1.0)
+            return (label: label, confidence: clamped)
+        }
+        let ranked = scored.sorted { lhs, rhs in
+            lhs.confidence == rhs.confidence ? lhs.label < rhs.label : lhs.confidence > rhs.confidence
+        }
+
+        guard let top = ranked.first else { return nil }
+        let runnerUp = ranked.dropFirst().first?.confidence ?? 0.0
+        let meetsThreshold = top.confidence >= 0.58 && (top.confidence - runnerUp) >= 0.14
+        return BagMLSaddleFacingPrediction(
+            facingID: top.label,
+            confidence: top.confidence,
             meetsPublishThreshold: meetsThreshold
         )
     }

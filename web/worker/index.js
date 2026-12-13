@@ -1439,7 +1439,7 @@ function renderSpecimenHtml({
           <a href="${escapeHtml(siteCopy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(siteCopy.instagramHandle)})</a>
           <a href="${escapeHtml(siteCopy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
           <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
-          <a href="/about#print" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.printWaitlist.link)}</a>
+          <a href="/print" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.printWaitlist.link)}</a>
           <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.contactLink)}</a>
           <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>

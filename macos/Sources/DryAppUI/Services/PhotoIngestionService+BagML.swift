@@ -79,6 +79,7 @@ extension PhotoIngestionService {
         var labeled: [(label: String, record: BagMLFeatureRecord)] = []
         var labeledBagColors: [(label: String, record: BagMLFeatureRecord)] = []
         var labeledBikeBrands: [(label: String, record: BagMLFeatureRecord)] = []
+        var labeledSaddleFacings: [(label: String, record: BagMLFeatureRecord)] = []
         var customLabelsSet = Set<String>()
         var dupCandidates: [BagMLDuplicateCandidate] = []
         var candidateSignatureParts: [String] = []
@@ -92,6 +93,10 @@ extension PhotoIngestionService {
                 if let brand = specimen.bikeBrand?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !brand.isEmpty {
                     labeledBikeBrands.append((brand, record))
+                }
+                if let facing = specimen.saddleFacingRaw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !facing.isEmpty {
+                    labeledSaddleFacings.append((facing, record))
                 }
             }
             if specimen.status != .archived && !(specimen.heroCapture?.missingFromPhotos ?? true) {
@@ -144,6 +149,7 @@ extension PhotoIngestionService {
             labeled: labeled,
             labeledBagColors: labeledBagColors,
             labeledBikeBrands: labeledBikeBrands,
+            labeledSaddleFacings: labeledSaddleFacings,
             customLabels: customLabels,
             dupCandidates: dupCandidates,
             dismissedPairKeys: dismissedDuplicatePairKeys,
@@ -163,6 +169,8 @@ extension PhotoIngestionService {
         var nextColorPredictions: [UUID: BagMLColorPrediction] = [:]
         var nextBikeBrandPredictions: [UUID: String] = [:]
         var nextBikeBrandDetails: [UUID: BagMLBikeBrandPrediction] = [:]
+        var nextSaddleFacingPredictions: [UUID: String] = [:]
+        var nextSaddleFacingDetails: [UUID: BagMLSaddleFacingPrediction] = [:]
         var nextOCRTokens: [UUID: [String]] = [:]
         nextPredictions.reserveCapacity(input.recordsByID.count)
         nextOCRTokens.reserveCapacity(input.recordsByID.count)
@@ -190,6 +198,16 @@ extension PhotoIngestionService {
                 nextBikeBrandDetails[specimenID] = brandDetail
                 if brandDetail.meetsPublishThreshold {
                     nextBikeBrandPredictions[specimenID] = brandDetail.brandID
+                }
+            }
+            if let facingDetail = BagMLClassifier.predictSaddleFacingWithConfidence(
+                target: record,
+                labeledSaddleFacings: input.labeledSaddleFacings,
+                excludeSpecimenID: specimenID
+            ) {
+                nextSaddleFacingDetails[specimenID] = facingDetail
+                if facingDetail.meetsPublishThreshold {
+                    nextSaddleFacingPredictions[specimenID] = facingDetail.facingID
                 }
             }
         }
@@ -228,6 +246,8 @@ extension PhotoIngestionService {
             colorPredictions: nextColorPredictions,
             bikeBrandPredictions: nextBikeBrandPredictions,
             bikeBrandDetails: nextBikeBrandDetails,
+            saddleFacingPredictions: nextSaddleFacingPredictions,
+            saddleFacingDetails: nextSaddleFacingDetails,
             ocrTokens: nextOCRTokens,
             embeddings2D: embeddings2D,
             duplicateSuspects: duplicateSuspects,
@@ -246,6 +266,8 @@ extension PhotoIngestionService {
         bagMLColorPredictions = output.colorPredictions
         bagMLBikeBrandPredictions = output.bikeBrandPredictions
         bagMLBikeBrandDetails = output.bikeBrandDetails
+        bagMLSaddleFacingPredictions = output.saddleFacingPredictions
+        bagMLSaddleFacingDetails = output.saddleFacingDetails
         bagMLOCRTokens = output.ocrTokens
         if let embeddings2D = output.embeddings2D {
             bagMLEmbeddings2D = embeddings2D
@@ -337,6 +359,7 @@ extension PhotoIngestionService {
             records: cached,
             colorPredictions: bagMLColorPredictions,
             bikeBrandPredictions: bagMLBikeBrandPredictions,
+            saddleFacingPredictions: bagMLSaddleFacingPredictions,
             embeddings2D: embeddings2D,
             autoAcceptedBagOriginIDs: autoAcceptedBagOriginIDs,
             evaluation: bagMLEvaluation,

@@ -101,6 +101,8 @@ extension PhotoIngestionService {
             colorPrediction: bagMLColorPredictions[specimen.id],
             bikeBrandPrediction: bagMLBikeBrandPredictions[specimen.id],
             bikeBrandConfidence: bagMLBikeBrandDetails[specimen.id]?.confidence,
+            saddleFacingPrediction: bagMLSaddleFacingPredictions[specimen.id],
+            saddleFacingConfidence: bagMLSaddleFacingDetails[specimen.id]?.confidence,
             ocrTokens: bagMLOCRTokens[specimen.id] ?? [],
             isAutoAcceptedOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
         )
