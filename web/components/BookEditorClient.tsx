@@ -1656,14 +1656,6 @@ export function BookEditorClient({
             <button
               type="button"
               role="menuitem"
-              onClick={() => setSpecimenAsCover(menuSpecimen.id)}
-              className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
-            >
-              Set as book cover
-            </button>
-            <button
-              type="button"
-              role="menuitem"
               onClick={() => removeSlotToTray(contextMenu.slot)}
               className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
             >
