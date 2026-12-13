@@ -57,6 +57,7 @@ export interface BookPlan {
   preset: DensityPreset;
   facingAlignment?: FacingAlignment;
   scaleMatching?: ScaleMatching;
+  separateNightSection?: boolean;
   pages: BookPage[];
   excludedIds: string[];
 }
@@ -68,6 +69,7 @@ export interface BookGeneratorOptions {
   highResOnly: boolean;
   facingAlignment: FacingAlignment;
   scaleMatching: ScaleMatching;
+  separateNightSection?: boolean;
   includeSectionPages: boolean;
   coverSpecimenId?: string | null;
   excludedIds?: string[];
@@ -490,13 +492,52 @@ export function generateBookPlan(
     return true;
   });
 
+  const isNightShot = (s: BundleSpecimen) => timeOfDayFor(s.capturedAt) === "night";
+  const nightItems =
+    options.separateNightSection && options.grouping !== "timeOfDay"
+      ? eligible.filter(isNightShot)
+      : [];
+  const mainEligible =
+    nightItems.length > 0
+      ? eligible.filter((s) => !isNightShot(s))
+      : eligible;
+
   const groups = groupSpecimens(
-    eligible,
+    mainEligible,
     taxonomy,
     options.grouping,
     options.facingAlignment,
     options.scaleMatching
   );
+
+  if (nightItems.length > 0) {
+    const scoredNight = [...nightItems].sort(
+      (a, b) => specimenHeroScore(b) - specimenHeroScore(a)
+    );
+    const nightHero = scoredNight[0];
+    let nightRest = scoredNight.slice(1);
+    if (
+      options.scaleMatching === "cluster" ||
+      options.scaleMatching === "closeToWide"
+    ) {
+      nightRest = [...nightRest].sort(
+        (a, b) => subjectScale(b) - subjectScale(a)
+      );
+    } else if (options.scaleMatching === "wideToClose") {
+      nightRest = [...nightRest].sort(
+        (a, b) => subjectScale(a) - subjectScale(b)
+      );
+    }
+    const orderedNight = nightHero ? [nightHero, ...nightRest] : nightRest;
+    groups.push({
+      key: "__night__",
+      label: "Night",
+      items:
+        options.facingAlignment === "grouped"
+          ? orderGroupedByFacing(orderedNight)
+          : orderedNight,
+    });
+  }
 
   // Book front matter:
   // p.1 (recto): Cover
@@ -599,6 +640,7 @@ export function generateBookPlan(
       preset: options.preset,
       facingAlignment: options.facingAlignment,
       scaleMatching: options.scaleMatching,
+      separateNightSection: Boolean(options.separateNightSection),
       pages,
       excludedIds: [...excludedSet],
     };
@@ -1036,6 +1078,7 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       preset: (parsed.preset as DensityPreset) || "editorial100",
       facingAlignment: (parsed.facingAlignment as FacingAlignment) || "gutter",
       scaleMatching: (parsed.scaleMatching as ScaleMatching) || "cluster",
+      separateNightSection: Boolean(parsed.separateNightSection),
       pages,
       excludedIds: Array.isArray(parsed.excludedIds)
         ? parsed.excludedIds.filter((id): id is string => typeof id === "string")

@@ -116,6 +116,8 @@ export function BookEditorClient({
   const [facingAlignment, setFacingAlignment] =
     useState<FacingAlignment>("gutter");
   const [scaleMatching, setScaleMatching] = useState<ScaleMatching>("cluster");
+  const [separateNightSection, setSeparateNightSection] =
+    useState<boolean>(true);
   const [includeSectionPages, setIncludeSectionPages] = useState<boolean>(false);
   const [highResOnly, setHighResOnly] = useState<boolean>(false);
   const [showCaptions, setShowCaptions] = useState<boolean>(false);
@@ -156,6 +158,7 @@ export function BookEditorClient({
           setTargetPages(parsed.targetPages);
           setFacingAlignment(parsed.facingAlignment || "gutter");
           setScaleMatching(parsed.scaleMatching || "cluster");
+          setSeparateNightSection(parsed.separateNightSection ?? true);
           setStatusMessage("Restored saved book plan.");
           return;
         }
@@ -171,6 +174,7 @@ export function BookEditorClient({
       highResOnly: false,
       facingAlignment: "gutter",
       scaleMatching: "cluster",
+      separateNightSection: true,
       includeSectionPages: false,
     });
     setPlan(initial);
@@ -219,6 +223,7 @@ export function BookEditorClient({
       highResOnly,
       facingAlignment,
       scaleMatching,
+      separateNightSection,
       includeSectionPages,
       coverSpecimenId: plan?.coverSpecimenId ?? null,
       excludedIds: plan?.excludedIds ?? [],
@@ -242,6 +247,7 @@ export function BookEditorClient({
     highResOnly,
     facingAlignment,
     scaleMatching,
+    separateNightSection,
     includeSectionPages,
     plan?.coverSpecimenId,
     plan?.excludedIds,
@@ -987,6 +993,14 @@ export function BookEditorClient({
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setSeparateNightSection((v) => !v)}
+              aria-pressed={separateNightSection}
+              className="toggle"
+            >
+              Group night shots
+            </button>
             <button
               type="button"
               onClick={() => setIncludeSectionPages((v) => !v)}
