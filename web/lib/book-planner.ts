@@ -286,6 +286,57 @@ export function desiredFacingForPage(
   return isVerso ? "right" : "left";
 }
 
+const BRAND_SIGNATURE_COLORS: Record<string, string[]> = {
+  "albert-heijn": ["blue"],
+  jumbo: ["yellow", "orange"],
+  lidl: ["blue", "yellow"],
+  dirk: ["red"],
+  hema: ["red", "white"],
+  etos: ["black", "white"],
+  praxis: ["yellow", "orange"],
+  kruidvat: ["red", "yellow"],
+  ikea: ["blue", "yellow"],
+};
+
+function pickChapterOpener(
+  pool: BundleSpecimen[],
+  groupKey: string,
+  pageIndex: number,
+  alignment: FacingAlignment
+): BundleSpecimen | null {
+  if (pool.length === 0) return null;
+  const sigColors = BRAND_SIGNATURE_COLORS[groupKey.toLowerCase()] ?? [];
+  const desiredFacing =
+    alignment === "gutter" || alignment === "outward"
+      ? desiredFacingForPage(pageIndex, alignment)
+      : null;
+
+  let bestIdx = 0;
+  let bestScore = -Infinity;
+  for (let i = 0; i < pool.length; i += 1) {
+    const s = pool[i];
+    let score = 0;
+    // Never open a daytime brand chapter with a nighttime shot if a daytime shot exists.
+    if (groupKey !== "__night__" && timeOfDayFor(s.capturedAt) !== "night") score += 100;
+    // Prefer the brand's signature bag color over inverted/white/grey/black outliers.
+    if (sigColors.length > 0 && s.taxonomy.bagColor && sigColors.includes(s.taxonomy.bagColor)) {
+      score += 40;
+    }
+    // Prefer full-resolution plates for 1x1 openers.
+    if (!s.framing.belowResolutionFloor) score += 20;
+    if (s.framing.effectiveLongEdgePx >= 3000) score += 10;
+    // Prefer matching page-side saddle facing.
+    if (desiredFacing && s.taxonomy.saddleFacing === desiredFacing) score += 15;
+    // Slight preference for earlier items to break ties deterministically.
+    score -= i * 0.01;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  return pool.splice(bestIdx, 1)[0] ?? null;
+}
+
 /**
  * Pulls up to `count` sequential plates from a group's pool while honoring
  * page-side seat alignment (inward toward gutter or outward toward trim).
@@ -478,6 +529,29 @@ function groupSpecimens(
     if (b.items.length !== a.items.length) return b.items.length - a.items.length;
     return a.label.localeCompare(b.label);
   });
+
+  // Collapse tiny singleton/orphan groups (< 4 plates) into "Other" so we never emit
+  // sparse 1-of-9 or 2-of-9 pages for rare brands or unbranded stragglers.
+  if (grouping === "bagOrigin") {
+    const kept: Array<{ key: string; label: string; items: BundleSpecimen[] }> = [];
+    const overflowItems: BundleSpecimen[] = [];
+    for (const g of groups) {
+      if (g.key !== "other" && g.key !== "__unlabeled__" && g.items.length < 4) {
+        overflowItems.push(...g.items);
+      } else {
+        kept.push(g);
+      }
+    }
+    if (overflowItems.length > 0) {
+      const otherGroup = kept.find((g) => g.key === "other");
+      if (otherGroup) {
+        otherGroup.items.push(...overflowItems);
+      } else {
+        kept.push({ key: "other", label: "Other", items: overflowItems });
+      }
+    }
+    return kept;
+  }
 
   return groups;
 }
@@ -809,9 +883,9 @@ export function generateBookPlan(
         slots: [openerHero.id],
       });
     } else if (isHeroGroup) {
-      const [hero] = takeAlignedBatch(
+      const hero = pickChapterOpener(
         pool,
-        1,
+        group.key,
         pages.length,
         options.facingAlignment
       );
@@ -865,7 +939,7 @@ export function generateBookPlan(
         options.targetPages - (pages.length + normalPages.length + deferredSpecialPages.length)
       );
       const currentPressure = platesLeft / pagesRemaining;
-      let layout: "2x2" | "3x3" | "4x4" = primaryGrid;
+      let layout: "1x1" | "2x2" | "3x3" | "4x4" = primaryGrid;
 
       if (currentPressure > 10.5) {
         layout = "4x4";
@@ -878,6 +952,15 @@ export function generateBookPlan(
         layout = "2x2";
       } else {
         layout = primaryGrid;
+      }
+
+      // Collapse underfilled trailing pages so we never leave half-empty grids.
+      if (pool.length === 1) {
+        layout = "1x1";
+      } else if (pool.length <= 4 && (layout === "3x3" || layout === "4x4")) {
+        layout = "2x2";
+      } else if (pool.length <= 9 && layout === "4x4") {
+        layout = "3x3";
       }
 
       const cap = layoutCapacity(layout);
