@@ -51,6 +51,23 @@ const CENTRAL_AMSTERDAM: [number, number] = [52.369, 4.889];
 const CENTRAL_ZOOM = 14;
 const CITY_ZOOM = 12;
 
+interface MapSpot {
+  spotKey: string;
+  lat: number;
+  lon: number;
+  items: MapSpecimen[];
+}
+
+function coordSpotKey(lat: number, lon: number): string {
+  return `${lat.toFixed(6)},${lon.toFixed(6)}`;
+}
+
+function bubbleRadius(count: number, isSelected: boolean): number {
+  if (count <= 1) return isSelected ? 7.5 : 5;
+  const base = Math.min(14, 5 + Math.sqrt(count - 1) * 2.5);
+  return isSelected ? base + 2 : base;
+}
+
 function validHex(value: string | null | undefined): string | null {
   if (!value) return null;
   return /^#[0-9a-fA-F]{6}$/.test(value) ? value : null;
@@ -151,6 +168,7 @@ export function AmsterdamMapClient({
   const [selectedBuurtCode, setSelectedBuurtCode] = useState<string | null>(
     null
   );
+  const [selectedSpotKey, setSelectedSpotKey] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [showAllSidebar, setShowAllSidebar] = useState(false);
 
@@ -191,11 +209,25 @@ export function AmsterdamMapClient({
     if (selectedKey) {
       return specimens.filter((s) => s.key === selectedKey);
     }
+    if (selectedSpotKey) {
+      return districtSpecimens.filter(
+        (s) =>
+          s.lat !== null &&
+          s.lon !== null &&
+          coordSpotKey(s.lat, s.lon) === selectedSpotKey
+      );
+    }
     if (selectedBuurtCode) {
       return districtSpecimens.filter((s) => s.buurtCode === selectedBuurtCode);
     }
     return districtSpecimens;
-  }, [specimens, districtSpecimens, selectedBuurtCode, selectedKey]);
+  }, [
+    specimens,
+    districtSpecimens,
+    selectedBuurtCode,
+    selectedKey,
+    selectedSpotKey,
+  ]);
 
   const sidebarSpecimens = showAllSidebar
     ? visibleSpecimens
@@ -450,6 +482,7 @@ export function AmsterdamMapClient({
           },
           click: () => {
             setSelectedKey(null);
+            setSelectedSpotKey(null);
             setShowAllSidebar(false);
             setSelectedBuurtCode((prev) => (prev === code ? null : code));
           },
@@ -482,43 +515,72 @@ export function AmsterdamMapClient({
       (s) => s.lat !== null && s.lon !== null
     );
 
+    const spotsByKey = new Map<string, MapSpot>();
     for (const item of mappedInView) {
-      const isSelected = selectedKey === item.key;
+      const lat = item.lat as number;
+      const lon = item.lon as number;
+      const spotKey = coordSpotKey(lat, lon);
+      const existing = spotsByKey.get(spotKey);
+      if (existing) {
+        existing.items.push(item);
+      } else {
+        spotsByKey.set(spotKey, { spotKey, lat, lon, items: [item] });
+      }
+    }
+
+    // Draw larger spots first so smaller nearby markers remain easy to click.
+    const spots = [...spotsByKey.values()].sort(
+      (a, b) => b.items.length - a.items.length
+    );
+
+    for (const spot of spots) {
+      const lead = spot.items[0];
+      const count = spot.items.length;
+      const isSelected =
+        selectedSpotKey === spot.spotKey ||
+        (selectedKey !== null &&
+          spot.items.some((item) => item.key === selectedKey));
       const stroke = basemapMode === "dark" ? "#0b0b0b" : "#ffffff";
       const fillColor = isSelected
         ? basemapMode === "dark"
           ? "#f59e0b"
           : "#d97706"
-        : pinColorMode === "bag" && item.bagColorHex
-          ? item.bagColorHex
+        : pinColorMode === "bag" && lead.bagColorHex
+          ? lead.bagColorHex
           : basemapMode === "dark"
             ? "#60a5fa"
             : "#1c4e80";
 
-      const marker = L.circleMarker(
-        [item.lat as number, item.lon as number],
-        {
-          radius: isSelected ? 7.5 : 5,
-          color: stroke,
-          weight: isSelected ? 2 : 1.3,
-          fillColor,
-          fillOpacity: isSelected ? 1 : 0.9,
-        }
-      );
+      const marker = L.circleMarker([spot.lat, spot.lon], {
+        radius: bubbleRadius(count, isSelected),
+        color: stroke,
+        weight: isSelected ? 2 : 1.3,
+        fillColor,
+        fillOpacity: isSelected ? 1 : count > 1 ? 0.85 : 0.9,
+      });
 
       const tooltipHtml =
-        escapeTooltip(`${item.neighborhoodLabel} (${item.capturedDate})`) +
-        (item.taxonomySummary
-          ? `<br>${escapeTooltip(item.taxonomySummary)}`
-          : "");
+        count > 1
+          ? escapeTooltip(`${count} sightings · ${lead.neighborhoodLabel}`) +
+            `<br>${escapeTooltip(`Latest ${lead.capturedDate}`)}`
+          : escapeTooltip(`${lead.neighborhoodLabel} (${lead.capturedDate})`) +
+            (lead.taxonomySummary
+              ? `<br>${escapeTooltip(lead.taxonomySummary)}`
+              : "");
       marker.bindTooltip(tooltipHtml, {
         direction: "top",
         offset: [0, -6],
       });
 
       marker.on("click", () => {
-        setSelectedBuurtCode(item.buurtCode);
-        setSelectedKey(item.key);
+        setSelectedBuurtCode(lead.buurtCode);
+        if (count === 1) {
+          setSelectedSpotKey(null);
+          setSelectedKey(lead.key);
+        } else {
+          setSelectedKey(null);
+          setSelectedSpotKey(spot.spotKey);
+        }
         setShowAllSidebar(false);
       });
 
@@ -534,6 +596,7 @@ export function AmsterdamMapClient({
       const match = specimens.find((s) => s.key.toLowerCase() === targetKey);
       if (match) {
         hasInitialAutoFitRef.current = true;
+        setSelectedSpotKey(null);
         setSelectedKey(match.key);
         setSelectedBuurtCode(match.buurtCode);
         setShowAllSidebar(false);
@@ -554,6 +617,7 @@ export function AmsterdamMapClient({
     districtSpecimens,
     mappedSpecimens,
     selectedKey,
+    selectedSpotKey,
     pinColorMode,
     basemapMode,
     fitMapToList,
@@ -562,6 +626,7 @@ export function AmsterdamMapClient({
   function handleSelectDistrict(name: string | null) {
     setSelectedDistrict(name);
     setSelectedBuurtCode(null);
+    setSelectedSpotKey(null);
     setSelectedKey(null);
     setShowAllSidebar(false);
 
@@ -677,14 +742,18 @@ export function AmsterdamMapClient({
                   ? "Loading neighborhood outlines..."
                   : hoveredBuurt
                     ? `${hoveredBuurt.wijkName} (${countsByBuurt.get(hoveredBuurt.code) || 0})`
-                    : "Click a marker to inspect a bike. Markers use bag colors when known."}
+                    : "Click a marker to inspect a bike. Larger bubbles hold multiple sightings at the same spot."}
             </span>
-            {(selectedDistrict || selectedBuurtCode || selectedKey) && (
+            {(selectedDistrict ||
+              selectedBuurtCode ||
+              selectedSpotKey ||
+              selectedKey) && (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedDistrict(null);
                   setSelectedBuurtCode(null);
+                  setSelectedSpotKey(null);
                   setSelectedKey(null);
                   setShowAllSidebar(false);
                   if (typeof window !== "undefined" && window.location.search) {

@@ -25,7 +25,7 @@ For each curated Specimen, `CropRenderer` renders the straightened, cropped Hero
 
 ### Public GPS policy
 
-The live archive always publishes `coarsen150m`: a deterministic snap to a ~150-meter grid cell in Amsterdam (~`0.00135` degrees latitude, ~`0.0022` degrees longitude), so exact street addresses near homes are not published (see [0004](../adr/0004-public-gps-coarsening.md) and [0007](../adr/0007-fixed-settings-and-print-only-export.md)). The policy is a constant in `Dry.app`, not a setting. The Worker refuses a manifest with `gpsPolicy: "exact"`, and `pnpm check:live` fails if the live manifest is exact.
+The live archive always publishes `coarsen10m`: a deterministic snap to a ~10-meter grid cell in Amsterdam (~`0.00009` degrees latitude, ~`0.000147` degrees longitude), so street-level patterns show on the map without publishing exact camera coordinates (see [0004](../adr/0004-public-gps-coarsening.md), [0007](../adr/0007-fixed-settings-and-print-only-export.md), and [0008](../adr/0008-ten-meter-map-grid.md)). The policy is a constant in `Dry.app`, not a setting. The Worker refuses a manifest with `gpsPolicy: "exact"`, and `pnpm check:live` fails if the live manifest is exact.
 
 The schema still lists `buurtCentroid`, `omit` and `exact` so that older Bundles validate.
 

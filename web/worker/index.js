@@ -16,7 +16,7 @@ const MAX_MANIFEST_BYTES = 5 * 1024 * 1024;
 const MAX_MASTER_IMAGE_BYTES = 25 * 1024 * 1024;
 const MAX_VARIANT_IMAGE_BYTES = 5 * 1024 * 1024;
 
-const GPS_POLICIES = new Set(["coarsen150m", "buurtCentroid", "exact", "omit"]);
+const GPS_POLICIES = new Set(["coarsen10m", "coarsen150m", "buurtCentroid", "exact", "omit"]);
 const CAMERA_PROFILES = new Set(["iphone15Pro5x", "iphoneAir2x", "other"]);
 const ASPECT_RATIOS = new Set(["4:5", "1:1", "3:4"]);
 
@@ -114,7 +114,7 @@ function emptyBundleManifest() {
     schemaVersion: 1,
     exportedAt: "1970-01-01T00:00:00.000Z",
     taxonomyVersion: 1,
-    gpsPolicy: "coarsen150m",
+    gpsPolicy: "coarsen10m",
     specimens: [],
   };
 }
@@ -1351,8 +1351,10 @@ function renderSpecimenHtml({
         <div class="mono-meta flex items-center gap-4">
           <span>Updated ${escapeHtml(exportedDay)}</span>
           <a href="${escapeHtml(siteCopy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.authorName)}</a>
+          <a href="${escapeHtml(siteCopy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(siteCopy.instagramHandle)})</a>
           <a href="${escapeHtml(siteCopy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
           <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
+          <a href="/about#print" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.printWaitlist.link)}</a>
           <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.contactLink)}</a>
           <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
@@ -1411,6 +1413,20 @@ async function handlePublishApi(request, env, pathname) {
       count: (bundle.specimens || []).length,
       exportedAt: exists ? bundle.exportedAt : null,
       slugs: (bundle.specimens || []).map((s) => s.slug),
+    });
+  }
+
+  if (pathname === "/api/publish/waitlist") {
+    if (request.method !== "GET") {
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+    const obj = await env.MEDIA.get("private/waitlist.json");
+    if (!obj) {
+      return jsonResponse({ count: 0, entries: [] });
+    }
+    const text = await obj.text();
+    return textResponse(text, "application/json; charset=utf-8", 200, {
+      cacheControl: "no-store",
     });
   }
 
@@ -1533,6 +1549,70 @@ export default {
     }
     if (cleaned === "/api/event") {
       return handlePlausibleEvent(request, ctx);
+    }
+
+    // Print edition waitlist capture (Cloudflare R2 private/waitlist.json).
+    if (cleaned === "/api/waitlist") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      if (!env.MEDIA) {
+        return jsonResponse({ error: "Storage unavailable." }, 503);
+      }
+      let payload;
+      try {
+        const raw = await request.text();
+        if (raw.length > 2048) {
+          return jsonResponse({ error: "Payload too large." }, 413);
+        }
+        payload = JSON.parse(raw);
+      } catch {
+        return jsonResponse({ error: "Invalid JSON." }, 400);
+      }
+
+      // Honeypot: silently accept bot submissions without recording.
+      const honeypot = typeof payload?.company === "string" ? payload.company.trim() : "";
+      if (honeypot.length > 0) {
+        return jsonResponse({ ok: true });
+      }
+
+      const rawEmail = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
+      if (
+        rawEmail.length < 5 ||
+        rawEmail.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)
+      ) {
+        return jsonResponse({ error: "Invalid email" }, 400);
+      }
+
+      let entries = [];
+      try {
+        const existing = await env.MEDIA.get("private/waitlist.json");
+        if (existing) {
+          const parsed = JSON.parse(await existing.text());
+          if (Array.isArray(parsed?.entries)) {
+            entries = parsed.entries;
+          }
+        }
+      } catch {
+        entries = [];
+      }
+
+      if (!entries.some((entry) => entry && entry.email === rawEmail)) {
+        entries.push({
+          email: rawEmail,
+          createdAt: new Date().toISOString(),
+        });
+        await env.MEDIA.put(
+          "private/waitlist.json",
+          JSON.stringify({ count: entries.length, entries }, null, 2),
+          {
+            httpMetadata: { contentType: "application/json; charset=utf-8" },
+          }
+        );
+      }
+
+      return jsonResponse({ ok: true });
     }
 
     // Authenticated publish API endpoints.
@@ -1818,6 +1898,7 @@ export default {
     const assetRes = await env.ASSETS.fetch(request);
     return withSecurityHeaders(assetRes, {
       includeVaryAccept: isTopLevelTwinRoute,
+      robotsTag: cleaned === "/book" ? "noindex, nofollow" : null,
     });
   },
 };

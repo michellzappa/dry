@@ -31,5 +31,17 @@ final class SlugAndGPSTests: XCTestCase {
         XCTAssertNotNil(coarsenedA)
         XCTAssertEqual(coarsenedA, coarsenedB)
         XCTAssertNotEqual(coarsenedA?.latitude, lat)
+
+        let fineA = GPSCoarsener.apply(policy: .coarsen10m, latitude: lat, longitude: lon)
+        let fineNear = GPSCoarsener.apply(policy: .coarsen10m, latitude: lat + 0.00001, longitude: lon + 0.00001)
+        let fineFar = GPSCoarsener.apply(policy: .coarsen10m, latitude: lat - 0.00025, longitude: lon + 0.00025)
+        XCTAssertNotNil(fineA)
+        XCTAssertEqual(fineA, fineNear)
+        XCTAssertNotEqual(fineA, fineFar)
+        XCTAssertNotEqual(fineA?.latitude, lat)
+        XCTAssertEqual(
+            GPSCoarsener.apply(policy: .coarsen150m, latitude: lat, longitude: lon),
+            GPSCoarsener.apply(policy: .coarsen150m, latitude: lat - 0.00025, longitude: lon + 0.00025)
+        )
     }
 }

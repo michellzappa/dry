@@ -47,9 +47,19 @@ export default function ArchivePage() {
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
           {siteCopy.home.intro}
         </p>
-        <a href={FEED_PATH} className="text-action inline-block">
-          {siteCopy.home.feedCta}
-        </a>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <a href={FEED_PATH} className="text-action inline-block">
+            {siteCopy.home.feedCta}
+          </a>
+          <a
+            href={siteCopy.instagramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-action inline-block"
+          >
+            {siteCopy.home.instagramCta}
+          </a>
+        </div>
       </section>
 
       <ArchiveGridClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />

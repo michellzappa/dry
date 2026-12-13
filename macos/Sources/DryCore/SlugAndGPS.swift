@@ -32,9 +32,27 @@ public enum GPSCoarsener {
         }
     }
 
+    // ~10m grid at Amsterdam latitude (52.37 N).
+    private static let latStep10m = 0.00009
+    private static let lonStep10m = 0.000147
+
     // ~150m grid at Amsterdam latitude (52.37 N).
-    private static let latStep = 0.00135
-    private static let lonStep = 0.00220
+    private static let latStep150m = 0.00135
+    private static let lonStep150m = 0.00220
+
+    private static func snap(
+        latitude: Double,
+        longitude: Double,
+        latStep: Double,
+        lonStep: Double
+    ) -> Coordinates {
+        let snappedLat = (floor(latitude / latStep) + 0.5) * latStep
+        let snappedLon = (floor(longitude / lonStep) + 0.5) * lonStep
+        return Coordinates(
+            latitude: (snappedLat * 1_000_000).rounded() / 1_000_000,
+            longitude: (snappedLon * 1_000_000).rounded() / 1_000_000
+        )
+    }
 
     public static func apply(
         policy: GPSPolicy,
@@ -50,14 +68,12 @@ public enum GPSCoarsener {
             return nil
         case .buurtCentroid:
             return buurtCentroid
+        case .coarsen10m:
+            guard let latitude, let longitude else { return nil }
+            return snap(latitude: latitude, longitude: longitude, latStep: latStep10m, lonStep: lonStep10m)
         case .coarsen150m:
             guard let latitude, let longitude else { return nil }
-            let snappedLat = (floor(latitude / latStep) + 0.5) * latStep
-            let snappedLon = (floor(longitude / lonStep) + 0.5) * lonStep
-            return Coordinates(
-                latitude: (snappedLat * 1_000_000).rounded() / 1_000_000,
-                longitude: (snappedLon * 1_000_000).rounded() / 1_000_000
-            )
+            return snap(latitude: latitude, longitude: longitude, latStep: latStep150m, lonStep: lonStep150m)
         }
     }
 }

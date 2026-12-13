@@ -28,7 +28,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 
 | Feature | Mac | Web | What it does |
 |---|:-:|:-:|---|
-| EXIF-stripped Cloudflare R2 live publish | ✓ | ✓ | Uploads changed 4:5 JPEG plates and 150-metre coarsened specimen metadata to the Worker and R2 bucket. |
+| EXIF-stripped Cloudflare R2 live publish | ✓ | ✓ | Uploads changed 4:5 JPEG plates and 10-metre coarsened specimen metadata to the Worker and R2 bucket. |
 | Public web archive and PDOK street map | – | ✓ | Serves the progressive paginated specimen grid, time-of-day and taxonomy filters with counts, central Amsterdam PDOK map, and 1200x630 share cards. |
 
 ## Export

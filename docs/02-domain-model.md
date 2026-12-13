@@ -85,7 +85,7 @@ ExportPreset stores reusable Print Pack settings. `targetRaw` and `gpsPolicyRaw`
 | `dpi` | `Int` | Target print density (default `300`). |
 | `colorSpaceRaw` | `String` | Target ICC profile (`srgb` or `displayP3`). |
 | `formatRaw` | `String` | Output file format (`jpeg` or `tiff`). |
-| `gpsPolicyRaw` | `String` | Coordinate export rule (`coarsen150m`, `buurtCentroid`, `exact`, `omit`). |
+| `gpsPolicyRaw` | `String` | Coordinate export rule (`coarsen10m`, `coarsen150m`, `buurtCentroid`, `exact`, `omit`). |
 
 ## Data invariants
 

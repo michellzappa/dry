@@ -48,7 +48,7 @@
       "id": "r2-live-publish",
       "name": "EXIF-stripped Cloudflare R2 live publish",
       "area": "Publish",
-      "summary": "Uploads changed 4:5 JPEG plates and 150-metre coarsened specimen metadata to the Worker and R2 bucket.",
+      "summary": "Uploads changed 4:5 JPEG plates and 10-metre coarsened specimen metadata to the Worker and R2 bucket.",
       "surfaces": {
         "mac": "ships",
         "web": "ships"

@@ -126,6 +126,7 @@ public enum TimeOfDayBucket: String, Codable, CaseIterable, Sendable {
 
 /// Public coordinate policy applied during Web Bundle export.
 public enum GPSPolicy: String, Codable, CaseIterable, Sendable {
+    case coarsen10m
     case coarsen150m
     case buurtCentroid
     case exact
@@ -133,6 +134,7 @@ public enum GPSPolicy: String, Codable, CaseIterable, Sendable {
 
     public var displayLabel: String {
         switch self {
+        case .coarsen10m: return "Coarsen 10m"
         case .coarsen150m: return "Coarsen 150m"
         case .buurtCentroid: return "Buurt Centroid"
         case .exact: return "Exact"

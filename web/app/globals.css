@@ -197,6 +197,34 @@ h3 {
     color: var(--ink-primary);
   }
 
+  .index-input {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    border-bottom: 1px solid var(--line-hairline);
+    border-radius: 0;
+    background: transparent;
+    padding: 0.25rem 0 0.375rem 0;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    color: var(--ink-primary);
+    transition: border-color 120ms ease;
+  }
+
+  .index-input::placeholder {
+    color: var(--ink-muted);
+  }
+
+  .index-input:hover {
+    border-bottom-color: var(--ink-muted);
+  }
+
+  .index-input:focus-visible {
+    border-bottom-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
   .index-caret {
     pointer-events: none;
     position: absolute;
@@ -308,5 +336,23 @@ h3 {
   .toggle[aria-pressed="true"]::before {
     border-color: var(--accent);
     background-color: var(--accent);
+  }
+}
+
+@media print {
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .book-print-page {
+    break-after: page;
+    page-break-after: always;
   }
 }

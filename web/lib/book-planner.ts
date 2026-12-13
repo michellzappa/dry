@@ -1,0 +1,864 @@
+import {
+  BIKE_STATE_FALLBACK_OPTIONS,
+  SADDLE_FACING_FALLBACK_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
+  formatNeighborhood,
+  labelFor,
+  timeOfDayFor,
+} from "@/lib/format";
+import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
+
+export type PageLayout = "1x1" | "2x2" | "3x3" | "4x4" | "section" | "blank";
+
+export type BookGrouping =
+  | "bagOrigin"
+  | "bagColor"
+  | "bikeBrand"
+  | "neighborhood"
+  | "bikeState"
+  | "saddleFacing"
+  | "timeOfDay"
+  | "chronological"
+  | "visual";
+
+export type DensityPreset = "editorial100" | "1x1" | "2x2" | "3x3" | "4x4";
+
+export type FacingAlignment = "gutter" | "grouped" | "off";
+
+export interface BookPage {
+  id: string;
+  layout: PageLayout;
+  title?: string;
+  subtitle?: string;
+  slots: string[];
+}
+
+export interface BookPlan {
+  schemaVersion: 1;
+  updatedAt: string;
+  title: string;
+  targetPages: number;
+  grouping: BookGrouping;
+  preset: DensityPreset;
+  facingAlignment?: FacingAlignment;
+  pages: BookPage[];
+  excludedIds: string[];
+}
+
+export interface BookGeneratorOptions {
+  targetPages: number;
+  grouping: BookGrouping;
+  preset: DensityPreset;
+  highResOnly: boolean;
+  facingAlignment: FacingAlignment;
+  includeSectionPages: boolean;
+  excludedIds?: string[];
+}
+
+export const FACING_ALIGNMENT_OPTIONS: Array<{
+  id: FacingAlignment;
+  label: string;
+}> = [
+  { id: "gutter", label: "Into gutter" },
+  { id: "grouped", label: "Grouped" },
+  { id: "off", label: "Ignore" },
+];
+
+export const BOOK_STORAGE_KEY = "dry-book-plan-v1";
+
+export const GROUPING_OPTIONS: Array<{ id: BookGrouping; label: string }> = [
+  { id: "bagOrigin", label: "Bag origin" },
+  { id: "bagColor", label: "Bag color" },
+  { id: "bikeBrand", label: "Bike brand" },
+  { id: "neighborhood", label: "Neighborhood" },
+  { id: "visual", label: "Visual flow" },
+  { id: "chronological", label: "Chronological" },
+  { id: "timeOfDay", label: "Time of day" },
+  { id: "bikeState", label: "Bike state" },
+  { id: "saddleFacing", label: "Saddle facing" },
+];
+
+export const PRESET_OPTIONS: Array<{ id: DensityPreset; label: string }> = [
+  { id: "editorial100", label: "Editorial mix" },
+  { id: "1x1", label: "1x1 Full page" },
+  { id: "2x2", label: "2x2 Grid" },
+  { id: "3x3", label: "3x3 Grid" },
+  { id: "4x4", label: "4x4 Grid" },
+];
+
+export const LAYOUT_OPTIONS: Array<{ id: PageLayout; label: string }> = [
+  { id: "1x1", label: "1x1" },
+  { id: "2x2", label: "2x2" },
+  { id: "3x3", label: "3x3" },
+  { id: "4x4", label: "4x4" },
+  { id: "section", label: "Title" },
+  { id: "blank", label: "Blank" },
+];
+
+export function layoutCapacity(layout: PageLayout): number {
+  switch (layout) {
+    case "1x1":
+      return 1;
+    case "2x2":
+      return 4;
+    case "3x3":
+      return 9;
+    case "4x4":
+      return 16;
+    case "section":
+    case "blank":
+      return 0;
+  }
+}
+
+export function layoutGridClass(layout: PageLayout): string {
+  switch (layout) {
+    case "1x1":
+      return "grid-cols-1";
+    case "2x2":
+      return "grid-cols-2";
+    case "3x3":
+      return "grid-cols-3";
+    case "4x4":
+      return "grid-cols-4";
+    default:
+      return "grid-cols-1";
+  }
+}
+
+let pageIdCounter = 0;
+
+export function createPageId(): string {
+  pageIdCounter += 1;
+  return `p-${Date.now().toString(36)}-${pageIdCounter.toString(36)}`;
+}
+
+function specimenHeroScore(s: BundleSpecimen): number {
+  let score = 0;
+  if (!s.framing.belowResolutionFloor) score += 1000;
+  score += Math.min(400, Math.round(s.framing.effectiveLongEdgePx / 10));
+  if (s.ml?.bagOriginSource === "human") score += 200;
+  if (s.taxonomy.bagOrigin) score += 80;
+  if (s.taxonomy.bikeBrand) score += 40;
+  return score;
+}
+
+const GENERIC_TRAILING_KEYS = new Set([
+  "unbranded",
+  "produce",
+  "mailer",
+  "tote",
+  "other",
+]);
+
+const UNLABELED_TRAILING_KEYS = new Set(["__unlabeled__", "unknown"]);
+
+function groupSortTier(key: string): number {
+  const lowered = key.trim().toLowerCase();
+  if (UNLABELED_TRAILING_KEYS.has(lowered)) return 2;
+  if (GENERIC_TRAILING_KEYS.has(lowered)) return 1;
+  return 0;
+}
+
+function isNamedGroup(key: string): boolean {
+  return groupSortTier(key) === 0;
+}
+
+export function pageSideForIndex(pageIndex: number): "verso" | "recto" {
+  // Page 1 (index 0) is right-hand recto; even indices are recto, odd are verso.
+  return pageIndex % 2 === 0 ? "recto" : "verso";
+}
+
+export function desiredFacingForPage(pageIndex: number): "right" | "left" {
+  // Verso (left page) faces right into the gutter; recto (right page) faces left into the gutter.
+  return pageSideForIndex(pageIndex) === "verso" ? "right" : "left";
+}
+
+/**
+ * Pulls up to `count` sequential plates from a group's pool while honoring
+ * page-side seat alignment (verso = right-facing, recto = left-facing).
+ */
+function takeAlignedBatch(
+  pool: BundleSpecimen[],
+  count: number,
+  pageIndex: number,
+  alignment: FacingAlignment
+): BundleSpecimen[] {
+  if (count <= 0 || pool.length === 0) return [];
+  if (alignment === "off" || alignment === "grouped") {
+    return pool.splice(0, count);
+  }
+
+  const desired = desiredFacingForPage(pageIndex);
+  const picked: BundleSpecimen[] = [];
+
+  // Pass 1: exact matching saddle facing, preserving sequential order.
+  for (let i = 0; i < pool.length && picked.length < count; ) {
+    if (pool[i].taxonomy.saddleFacing === desired) {
+      picked.push(pool.splice(i, 1)[0]);
+    } else {
+      i += 1;
+    }
+  }
+
+  // Pass 2: neutral/unknown facing before borrowing from the opposite direction.
+  for (let i = 0; i < pool.length && picked.length < count; ) {
+    const f = pool[i].taxonomy.saddleFacing;
+    if (f !== "left" && f !== "right") {
+      picked.push(pool.splice(i, 1)[0]);
+    } else {
+      i += 1;
+    }
+  }
+
+  // Pass 3: remaining plates if pool for this direction is exhausted.
+  while (pool.length > 0 && picked.length < count) {
+    picked.push(pool.shift()!);
+  }
+
+  return picked;
+}
+
+function orderGroupedByFacing(items: BundleSpecimen[]): BundleSpecimen[] {
+  const rightFacing = items.filter((s) => s.taxonomy.saddleFacing === "right");
+  const leftFacing = items.filter((s) => s.taxonomy.saddleFacing === "left");
+  const other = items.filter(
+    (s) =>
+      s.taxonomy.saddleFacing !== "right" && s.taxonomy.saddleFacing !== "left"
+  );
+  return [...rightFacing, ...leftFacing, ...other];
+}
+
+function groupSpecimens(
+  specimens: BundleSpecimen[],
+  taxonomy: TaxonomyCatalog,
+  grouping: BookGrouping,
+  facingAlignment: FacingAlignment
+): Array<{ key: string; label: string; items: BundleSpecimen[] }> {
+  if (grouping === "chronological") {
+    const sorted = [...specimens].sort((a, b) =>
+      a.capturedAt.localeCompare(b.capturedAt)
+    );
+    const byMonth = new Map<string, BundleSpecimen[]>();
+    for (const item of sorted) {
+      const month = item.capturedAt.slice(0, 7) || "Unknown";
+      const list = byMonth.get(month) ?? [];
+      list.push(item);
+      byMonth.set(month, list);
+    }
+    return [...byMonth.entries()].map(([month, items]) => ({
+      key: month,
+      label: month,
+      items,
+    }));
+  }
+
+  if (grouping === "visual") {
+    const withEmb = specimens.filter(
+      (s) =>
+        typeof s.ml?.embeddingX === "number" &&
+        typeof s.ml?.embeddingY === "number"
+    );
+    const withoutEmb = specimens.filter(
+      (s) =>
+        typeof s.ml?.embeddingX !== "number" ||
+        typeof s.ml?.embeddingY !== "number"
+    );
+    const ordered = [...withEmb].sort((a, b) => {
+      const angA = Math.atan2(
+        (a.ml?.embeddingY ?? 0.5) - 0.5,
+        (a.ml?.embeddingX ?? 0.5) - 0.5
+      );
+      const angB = Math.atan2(
+        (b.ml?.embeddingY ?? 0.5) - 0.5,
+        (b.ml?.embeddingX ?? 0.5) - 0.5
+      );
+      return angA - angB;
+    });
+    const combined = [...ordered, ...withoutEmb];
+    const bucketCount = Math.min(8, Math.max(1, Math.ceil(combined.length / 80)));
+    const bucketSize = Math.ceil(combined.length / bucketCount);
+    const groups: Array<{ key: string; label: string; items: BundleSpecimen[] }> =
+      [];
+    for (let i = 0; i < bucketCount; i += 1) {
+      const slice = combined.slice(i * bucketSize, (i + 1) * bucketSize);
+      if (slice.length > 0) {
+        groups.push({
+          key: `cluster-${i + 1}`,
+          label: `Sequence ${i + 1}`,
+          items: slice,
+        });
+      }
+    }
+    return groups;
+  }
+
+  const map = new Map<string, { label: string; items: BundleSpecimen[] }>();
+  for (const s of specimens) {
+    let key = "__unlabeled__";
+    let label = "Unlabeled";
+    if (grouping === "bagOrigin") {
+      if (s.taxonomy.bagOrigin) {
+        key = s.taxonomy.bagOrigin;
+        label = labelFor(key, taxonomy.bagOrigin);
+      }
+    } else if (grouping === "bagColor") {
+      if (s.taxonomy.bagColor) {
+        key = s.taxonomy.bagColor;
+        label = labelFor(key, taxonomy.bagColor);
+      }
+    } else if (grouping === "bikeBrand") {
+      if (s.taxonomy.bikeBrand) {
+        key = s.taxonomy.bikeBrand;
+        label = labelFor(key, taxonomy.bikeBrand);
+      }
+    } else if (grouping === "neighborhood") {
+      const n = formatNeighborhood(s);
+      key = n.toLowerCase();
+      label = n;
+    } else if (grouping === "bikeState") {
+      if (s.taxonomy.bikeState) {
+        key = s.taxonomy.bikeState;
+        label = labelFor(key, taxonomy.bikeState ?? BIKE_STATE_FALLBACK_OPTIONS);
+      }
+    } else if (grouping === "saddleFacing") {
+      if (s.taxonomy.saddleFacing) {
+        key = s.taxonomy.saddleFacing;
+        label = labelFor(
+          key,
+          taxonomy.saddleFacing ?? SADDLE_FACING_FALLBACK_OPTIONS
+        );
+      }
+    } else if (grouping === "timeOfDay") {
+      const tod = timeOfDayFor(s.capturedAt);
+      if (tod) {
+        key = tod;
+        label = labelFor(tod, TIME_OF_DAY_OPTIONS);
+      }
+    }
+
+    const entry = map.get(key) ?? { label, items: [] };
+    entry.items.push(s);
+    map.set(key, entry);
+  }
+
+  const groups = [...map.entries()].map(([key, { label, items }]) => {
+    const scored = [...items].sort(
+      (a, b) => specimenHeroScore(b) - specimenHeroScore(a)
+    );
+    const ordered =
+      facingAlignment === "grouped" ? orderGroupedByFacing(scored) : scored;
+    return { key, label, items: ordered };
+  });
+
+  groups.sort((a, b) => {
+    const tierDiff = groupSortTier(a.key) - groupSortTier(b.key);
+    if (tierDiff !== 0) return tierDiff;
+    if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+    return a.label.localeCompare(b.label);
+  });
+
+  return groups;
+}
+
+function packChunkedAligned(
+  items: BundleSpecimen[],
+  layout: "1x1" | "2x2" | "3x3" | "4x4",
+  chapterTitle: string,
+  startPageIndex: number,
+  alignment: FacingAlignment
+): BookPage[] {
+  const cap = layoutCapacity(layout);
+  const pool = [...items];
+  const pages: BookPage[] = [];
+  while (pool.length > 0) {
+    const pageIdx = startPageIndex + pages.length;
+    const batch = takeAlignedBatch(pool, cap, pageIdx, alignment);
+    pages.push({
+      id: createPageId(),
+      layout,
+      title: chapterTitle,
+      slots: batch.map((s) => s.id),
+    });
+  }
+  return pages;
+}
+
+export function generateBookPlan(
+  specimens: BundleSpecimen[],
+  taxonomy: TaxonomyCatalog,
+  options: BookGeneratorOptions
+): BookPlan {
+  const excludedSet = new Set(options.excludedIds ?? []);
+  const eligible = specimens.filter((s) => {
+    if (excludedSet.has(s.id)) return false;
+    if (options.highResOnly && s.framing.belowResolutionFloor) return false;
+    return true;
+  });
+
+  const groups = groupSpecimens(
+    eligible,
+    taxonomy,
+    options.grouping,
+    options.facingAlignment
+  );
+
+  const pages: BookPage[] = [
+    {
+      id: createPageId(),
+      layout: "section",
+      title: "Dry Amsterdam",
+      subtitle: `${eligible.length} sightings`,
+      slots: [],
+    },
+  ];
+
+  if (options.preset !== "editorial100") {
+    for (const group of groups) {
+      if (options.includeSectionPages && group.items.length >= 4) {
+        pages.push({
+          id: createPageId(),
+          layout: "section",
+          title: group.label,
+          subtitle: `${group.items.length} sightings`,
+          slots: [],
+        });
+      }
+      pages.push(
+        ...packChunkedAligned(
+          group.items,
+          options.preset,
+          group.label,
+          pages.length,
+          options.facingAlignment
+        )
+      );
+    }
+
+    return {
+      schemaVersion: 1,
+      updatedAt: new Date().toISOString(),
+      title: "Dry Amsterdam",
+      targetPages: options.targetPages,
+      grouping: options.grouping,
+      preset: options.preset,
+      facingAlignment: options.facingAlignment,
+      pages,
+      excludedIds: [...excludedSet],
+    };
+  }
+
+  // Editorial mix targeting ~targetPages (default 100):
+  // Give major chapters a 1x1 hero opener (and optional section page), then pick
+  // 2x2 / 3x3 / 4x4 dynamically to stay close to the page budget.
+  const majorGroups = groups.filter(
+    (g) => isNamedGroup(g.key) && g.items.length >= 8
+  );
+  const heroGroupKeys = new Set(majorGroups.slice(0, 14).map((g) => g.key));
+
+  const plannedFixedPages =
+    1 +
+    heroGroupKeys.size * (options.includeSectionPages ? 2 : 1);
+  const remainingBudget = Math.max(12, options.targetPages - plannedFixedPages);
+  const nonHeroCount = Math.max(0, eligible.length - heroGroupKeys.size);
+  const avgNeededPerPage = nonHeroCount / remainingBudget;
+
+  // Choose base grid + dense grid from average density needed to hit targetPages.
+  let primaryGrid: "2x2" | "3x3" | "4x4" = "3x3";
+  let secondaryGrid: "2x2" | "3x3" | "4x4" = "2x2";
+  if (avgNeededPerPage <= 4.2) {
+    primaryGrid = "2x2";
+    secondaryGrid = "2x2";
+  } else if (avgNeededPerPage <= 7.5) {
+    primaryGrid = "3x3";
+    secondaryGrid = "2x2";
+  } else if (avgNeededPerPage <= 11.5) {
+    primaryGrid = "3x3";
+    secondaryGrid = "4x4";
+  } else {
+    primaryGrid = "4x4";
+    secondaryGrid = "4x4";
+  }
+
+  let platesLeft = nonHeroCount;
+  for (const group of groups) {
+    const pool = [...group.items];
+    if (pool.length === 0) continue;
+
+    const isHeroGroup = heroGroupKeys.has(group.key);
+    if (isHeroGroup && options.includeSectionPages) {
+      pages.push({
+        id: createPageId(),
+        layout: "section",
+        title: group.label,
+        subtitle: `${pool.length} sightings`,
+        slots: [],
+      });
+    }
+
+    if (isHeroGroup) {
+      const [hero] = takeAlignedBatch(
+        pool,
+        1,
+        pages.length,
+        options.facingAlignment
+      );
+      if (hero) {
+        pages.push({
+          id: createPageId(),
+          layout: "1x1",
+          title: group.label,
+          slots: [hero.id],
+        });
+      }
+    }
+
+    // Dynamically adjust grid density for this group based on remaining budget.
+    let firstGridInGroup = true;
+    while (pool.length > 0) {
+      const pagesRemaining = Math.max(1, options.targetPages - pages.length);
+      const currentPressure = platesLeft / pagesRemaining;
+      let layout: "2x2" | "3x3" | "4x4" = primaryGrid;
+
+      if (currentPressure > 10.5) {
+        layout = "4x4";
+      } else if (currentPressure > 5.2) {
+        layout =
+          firstGridInGroup && isHeroGroup && secondaryGrid === "2x2"
+            ? "2x2"
+            : "3x3";
+      } else if (currentPressure <= 4.2) {
+        layout = "2x2";
+      } else {
+        layout = primaryGrid;
+      }
+
+      const cap = layoutCapacity(layout);
+      const batch = takeAlignedBatch(
+        pool,
+        cap,
+        pages.length,
+        options.facingAlignment
+      );
+      pages.push({
+        id: createPageId(),
+        layout,
+        title: group.label,
+        slots: batch.map((s) => s.id),
+      });
+      firstGridInGroup = false;
+      platesLeft = Math.max(0, platesLeft - batch.length);
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    updatedAt: new Date().toISOString(),
+    title: "Dry Amsterdam",
+    targetPages: options.targetPages,
+    grouping: options.grouping,
+    preset: options.preset,
+    facingAlignment: options.facingAlignment,
+    pages,
+    excludedIds: [...excludedSet],
+  };
+}
+
+/**
+ * Counts empty slots on grid pages (2x2, 3x3, 4x4) that have at least one plate.
+ */
+export function countGridBlanks(pages: BookPage[]): number {
+  let blanks = 0;
+  for (const p of pages) {
+    const cap = layoutCapacity(p.layout);
+    if (cap > 1 && p.slots.length > 0 && p.slots.length < cap) {
+      blanks += cap - p.slots.length;
+    }
+  }
+  return blanks;
+}
+
+/**
+ * Fills blank slots on partially filled grid pages by pulling sequential plates
+ * forward from later grid pages (preferring the same chapter and matching
+ * verso/recto saddle facing), then removes any grid pages emptied by reflow.
+ */
+export function reflowAndFillBlanks(
+  pages: BookPage[],
+  specimenById: Map<string, BundleSpecimen>,
+  alignment: FacingAlignment,
+  lockedPageIds?: Set<string>
+): BookPage[] {
+  const next = pages.map((p) => ({ ...p, slots: [...p.slots] }));
+
+  for (let i = 0; i < next.length; i += 1) {
+    const page = next[i];
+    const cap = layoutCapacity(page.layout);
+    if (cap <= 1 || lockedPageIds?.has(page.id)) continue;
+    if (page.slots.length === 0 || page.slots.length >= cap) continue;
+
+    const desired = alignment === "gutter" ? desiredFacingForPage(i) : null;
+
+    while (page.slots.length < cap) {
+      // Find best donor plate from later non-locked grid pages:
+      // Priority: (same chapter + matching facing) -> (same chapter) -> (later chapter + matching facing) -> (later chapter).
+      let bestDonor: { pageIdx: number; slotIdx: number; score: number } | null =
+        null;
+
+      for (let j = i + 1; j < next.length; j += 1) {
+        const donor = next[j];
+        if (lockedPageIds?.has(donor.id)) continue;
+        if (layoutCapacity(donor.layout) <= 1 || donor.slots.length === 0) {
+          continue;
+        }
+        const sameChapter =
+          Boolean(page.title) && donor.title === page.title;
+
+        for (let sIdx = 0; sIdx < donor.slots.length; sIdx += 1) {
+          const spec = specimenById.get(donor.slots[sIdx]);
+          const facing = spec?.taxonomy.saddleFacing;
+          const matchesFacing = desired !== null && facing === desired;
+          const isNeutral = facing !== "left" && facing !== "right";
+
+          const score =
+            (sameChapter ? 1000 : 0) +
+            (matchesFacing ? 100 : isNeutral ? 40 : 0) -
+            (j - i) * 2;
+
+          if (!bestDonor || score > bestDonor.score) {
+            bestDonor = { pageIdx: j, slotIdx: sIdx, score };
+            if (sameChapter && matchesFacing) break;
+          }
+        }
+        if (bestDonor && bestDonor.score >= 1098) break;
+      }
+
+      if (!bestDonor) break;
+      const [pulledId] = next[bestDonor.pageIdx].slots.splice(
+        bestDonor.slotIdx,
+        1
+      );
+      if (pulledId) {
+        page.slots.push(pulledId);
+      }
+    }
+  }
+
+  // Collapse grid pages that became completely empty during reflow.
+  return next.filter((p) => {
+    const cap = layoutCapacity(p.layout);
+    if (cap > 1 && p.slots.length === 0 && !lockedPageIds?.has(p.id)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function changePageLayout(
+  pages: BookPage[],
+  pageIndex: number,
+  newLayout: PageLayout
+): BookPage[] {
+  const target = pages[pageIndex];
+  if (!target || target.layout === newLayout) return pages;
+
+  const cap = layoutCapacity(newLayout);
+  const kept = target.slots.slice(0, cap);
+  const overflow = target.slots.slice(cap);
+
+  const updatedPage: BookPage = {
+    ...target,
+    layout: newLayout,
+    title:
+      newLayout === "section"
+        ? target.title || "Chapter"
+        : newLayout === "blank"
+          ? undefined
+          : target.title,
+    slots: kept,
+  };
+
+  const nextPages = [...pages];
+  nextPages[pageIndex] = updatedPage;
+
+  if (overflow.length > 0) {
+    const overflowLayout: PageLayout =
+      overflow.length === 1
+        ? "1x1"
+        : overflow.length <= 4
+          ? "2x2"
+          : overflow.length <= 9
+            ? "3x3"
+            : "4x4";
+    const overflowCap = layoutCapacity(overflowLayout);
+    const inserted: BookPage[] = [];
+    for (let i = 0; i < overflow.length; i += overflowCap) {
+      inserted.push({
+        id: createPageId(),
+        layout: overflowLayout,
+        title: target.title,
+        slots: overflow.slice(i, i + overflowCap),
+      });
+    }
+    nextPages.splice(pageIndex + 1, 0, ...inserted);
+  }
+
+  return nextPages;
+}
+
+function csvCell(value: string | number | boolean | null | undefined): string {
+  const str = value == null ? "" : String(value);
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function exportInDesignCsv(
+  plan: BookPlan,
+  specimenById: Map<string, BundleSpecimen>,
+  taxonomy: TaxonomyCatalog
+): string {
+  const header = [
+    "page",
+    "spread",
+    "side",
+    "layout",
+    "slot",
+    "chapter",
+    "slug",
+    "id",
+    "capturedDate",
+    "neighborhood",
+    "bagOrigin",
+    "bagColor",
+    "bikeBrand",
+    "saddleFacing",
+    "belowResolutionFloor",
+    "effectiveLongEdgePx",
+  ];
+
+  const rows: string[] = [header.join(",")];
+
+  plan.pages.forEach((page, index) => {
+    const pageNumber = index + 1;
+    // Page 1 is right-hand (recto), then pairs (2-3, 4-5, ...).
+    const spread = pageNumber === 1 ? 1 : Math.floor(pageNumber / 2) + 1;
+    const side = pageNumber % 2 === 1 ? "recto" : "verso";
+
+    if (page.slots.length === 0) {
+      rows.push(
+        [
+          pageNumber,
+          spread,
+          side,
+          page.layout,
+          0,
+          page.title || "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+        ]
+          .map(csvCell)
+          .join(",")
+      );
+      return;
+    }
+
+    page.slots.forEach((specimenId, slotIndex) => {
+      const s = specimenById.get(specimenId);
+      if (!s) return;
+      rows.push(
+        [
+          pageNumber,
+          spread,
+          side,
+          page.layout,
+          slotIndex + 1,
+          page.title || "",
+          s.slug,
+          s.id,
+          s.capturedAt.slice(0, 10),
+          formatNeighborhood(s),
+          s.taxonomy.bagOrigin
+            ? labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin)
+            : "",
+          s.taxonomy.bagColor
+            ? labelFor(s.taxonomy.bagColor, taxonomy.bagColor)
+            : "",
+          s.taxonomy.bikeBrand
+            ? labelFor(s.taxonomy.bikeBrand, taxonomy.bikeBrand)
+            : "",
+          s.taxonomy.saddleFacing || "",
+          s.framing.belowResolutionFloor,
+          s.framing.effectiveLongEdgePx,
+        ]
+          .map(csvCell)
+          .join(",")
+      );
+    });
+  });
+
+  return rows.join("\n") + "\n";
+}
+
+export function parseBookPlanJson(raw: string): BookPlan | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<BookPlan>;
+    if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.pages)) {
+      return null;
+    }
+    const validLayouts = new Set<PageLayout>([
+      "1x1",
+      "2x2",
+      "3x3",
+      "4x4",
+      "section",
+      "blank",
+    ]);
+    const pages: BookPage[] = parsed.pages
+      .filter(
+        (p): p is BookPage =>
+          Boolean(p) &&
+          typeof p.id === "string" &&
+          validLayouts.has(p.layout) &&
+          Array.isArray(p.slots)
+      )
+      .map((p) => ({
+        id: p.id,
+        layout: p.layout,
+        title: typeof p.title === "string" ? p.title : undefined,
+        subtitle: typeof p.subtitle === "string" ? p.subtitle : undefined,
+        slots: p.slots.filter((id): id is string => typeof id === "string"),
+      }));
+
+    return {
+      schemaVersion: 1,
+      updatedAt:
+        typeof parsed.updatedAt === "string"
+          ? parsed.updatedAt
+          : new Date().toISOString(),
+      title: typeof parsed.title === "string" ? parsed.title : "Dry Amsterdam",
+      targetPages:
+        typeof parsed.targetPages === "number" && parsed.targetPages > 0
+          ? parsed.targetPages
+          : 100,
+      grouping: (parsed.grouping as BookGrouping) || "bagOrigin",
+      preset: (parsed.preset as DensityPreset) || "editorial100",
+      facingAlignment: (parsed.facingAlignment as FacingAlignment) || "gutter",
+      pages,
+      excludedIds: Array.isArray(parsed.excludedIds)
+        ? parsed.excludedIds.filter((id): id is string => typeof id === "string")
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}

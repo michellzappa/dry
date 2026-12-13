@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const GPSPolicySchema = z.enum([
+  "coarsen10m",
   "coarsen150m",
   "buurtCentroid",
   "exact",

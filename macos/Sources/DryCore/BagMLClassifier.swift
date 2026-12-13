@@ -1100,7 +1100,7 @@ public enum BagMLClassifier {
 
     /// Two shots this close in time are a burst of one bike, whatever the GPS says
     /// (city GPS drifts tens of metres between shots seconds apart).
-    static let burstTimeDeltaSeconds: Double = 20
+    static let burstTimeDeltaSeconds: Double = 30
     static let burstMaxDistanceMeters: Double = 100
 
     /// Surfaces likely duplicate sightings for optional review using visual similarity + full-frame + tags + space/time proximity.
@@ -1131,8 +1131,22 @@ public enum BagMLClassifier {
                     if dismissedPairKeys.contains(pairKey) { continue }
                 }
 
+                let timeDelta = abs(b.capturedAt.timeIntervalSince(a.capturedAt))
+                let distMeters: Double?
+                if let latA = a.latitude, let lonA = a.longitude,
+                   let latB = b.latitude, let lonB = b.longitude {
+                    distMeters = haversineMeters(lat1: latA, lon1: lonA, lat2: latB, lon2: lonB)
+                } else {
+                    distMeters = nil
+                }
+
+                let isBurstWindow =
+                    timeDelta <= burstTimeDeltaSeconds &&
+                    (distMeters ?? 0) <= burstMaxDistanceMeters
+
                 let baseSim = duplicateVisualScore(recA, recB)
-                guard baseSim >= 0.68 else { continue }
+                let minBaseSim = isBurstWindow ? (timeDelta <= 5.0 ? 0.35 : 0.50) : 0.68
+                guard baseSim >= minBaseSim else { continue }
 
                 let bColor = normalizedTag(b.bagColor)
                 let bBrand = normalizedTag(b.bikeBrand)
@@ -1140,7 +1154,7 @@ public enum BagMLClassifier {
 
                 let brandConflict = aBrand != nil && bBrand != nil && aBrand != bBrand
                 let colorConflict = aColor != nil && bColor != nil && aColor != bColor
-                if (brandConflict || colorConflict) && baseSim < 0.96 {
+                if (brandConflict || colorConflict) && baseSim < 0.96 && !isBurstWindow {
                     continue
                 }
 
@@ -1152,21 +1166,12 @@ public enum BagMLClassifier {
                 let tagBoost = min(Double(tagMatches) * 0.025, 0.05)
                 let effectiveSim = min(max(baseSim + tagBoost, 0.0), 1.0)
 
-                let timeDelta = abs(b.capturedAt.timeIntervalSince(a.capturedAt))
-                let distMeters: Double?
-                if let latA = a.latitude, let lonA = a.longitude,
-                   let latB = b.latitude, let lonB = b.longitude {
-                    distMeters = haversineMeters(lat1: latA, lon1: lonA, lat2: latB, lon2: lonB)
-                } else {
-                    distMeters = nil
-                }
-
                 // Every pair needs closeness in time and place. Look alone never
                 // qualifies: the common blue Albert Heijn bags on black VanMoofs
                 // score 0.9+ against each other across months and neighborhoods,
                 // and grouping then chained 58 sightings into one "duplicate".
                 let qualifies: Bool
-                if timeDelta <= burstTimeDeltaSeconds && (distMeters ?? 0) <= burstMaxDistanceMeters {
+                if isBurstWindow {
                     // Shots seconds apart are one bike from two angles; GPS drift
                     // between them often exceeds the distance tiers below.
                     qualifies = true

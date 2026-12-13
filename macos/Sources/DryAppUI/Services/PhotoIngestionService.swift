@@ -132,8 +132,8 @@ public final class PhotoIngestionService {
     public let clusterConfig = ClusterConfig()
     public let resolutionFloorPx = 1600
     public let allowNetworkDownload = true
-    /// Public coordinates are always snapped to a ~150 m grid (ADR 0004).
-    public let livePublishGPSPolicy: GPSPolicy = .coarsen150m
+    /// Public coordinates are always snapped to a ~10 m grid (ADR 0008).
+    public let livePublishGPSPolicy: GPSPolicy = .coarsen10m
     public let livePublishEndpoint = PhotoIngestionService.defaultLiveEndpoint
 
     public var authorizationStatus: PHAuthorizationStatus = .notDetermined

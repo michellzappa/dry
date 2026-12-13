@@ -1,7 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
+import {
+  PrintWaitlistForm,
+  readWaitlistState,
+  subscribeWaitlistState,
+} from "@/components/PrintWaitlistForm";
 import { IndexSelect } from "@/components/ui/IndexSelect";
 import {
   type FacetAxis,
@@ -143,7 +148,20 @@ export function ArchiveGridClient({
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
+  const [waitlistHidden, setWaitlistHidden] = useState(true);
+  const [waitlistJustJoinedSlot, setWaitlistJustJoinedSlot] = useState<
+    number | null
+  >(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const state = readWaitlistState();
+      setWaitlistHidden(state.subscribed || state.dismissed);
+    };
+    sync();
+    return subscribeWaitlistState(sync);
+  }, []);
 
   const setters: Record<FacetAxis, (value: string) => void> = {
     neighborhood: setNeighborhoodFilter,
@@ -500,6 +518,19 @@ export function ArchiveGridClient({
     [filtered, visibleCount]
   );
 
+  // Expanding, 12-aligned intervals so the inline CTA always lands between
+  // full rows on 2-, 3-, and 4-column grids, and never near the very end.
+  const waitlistBreakpoints = useMemo(() => {
+    const spots = new Set<number>();
+    const candidates = [24, 108, 228, 396];
+    for (const afterCount of candidates) {
+      if (filtered.length >= afterCount + 8) {
+        spots.add(afterCount);
+      }
+    }
+    return spots;
+  }, [filtered.length]);
+
   useEffect(() => {
     const sentinel = loadMoreSentinelRef.current;
     if (!sentinel || filtered.length <= visibleCount) return;
@@ -588,45 +619,61 @@ export function ArchiveGridClient({
                 : null;
               const secondaryLabel = taxonomySummary || fallbackColorLabel;
 
+              const afterCount = idx + 1;
+              const showInlineWaitlist =
+                waitlistBreakpoints.has(afterCount) &&
+                (!waitlistHidden || waitlistJustJoinedSlot === afterCount);
+
               return (
-                <a
-                  key={specimen.id}
-                  href={`/specimen/${publicKey}`}
-                  className="group block"
-                >
-                  <figure className="space-y-2.5">
-                    <ProgressivePlateImage
-                      src={img800}
-                      alt={formatSpecimenAlt(specimen, taxonomy)}
-                      eager={idx < 8}
-                      placeholderHex={validColorHex}
+                <Fragment key={specimen.id}>
+                  <a
+                    href={`/specimen/${publicKey}`}
+                    className="group block"
+                  >
+                    <figure className="space-y-2.5">
+                      <ProgressivePlateImage
+                        src={img800}
+                        alt={formatSpecimenAlt(specimen, taxonomy)}
+                        eager={idx < 8}
+                        placeholderHex={validColorHex}
+                      />
+                      <figcaption className="space-y-0.5 text-xs">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate font-medium text-[var(--ink-primary)]">
+                            {formatNeighborhood(specimen)}
+                          </span>
+                          <span className="mono-meta shrink-0 text-[11px] text-[var(--ink-muted)]">
+                            {specimen.capturedAt.slice(0, 10)}
+                          </span>
+                        </div>
+                        {(validColorHex !== null || secondaryLabel !== null) && (
+                          <p className="flex items-center gap-1.5 truncate text-[var(--ink-muted)]">
+                            {validColorHex !== null && (
+                              <span
+                                aria-hidden="true"
+                                className="inline-block h-[7px] w-[7px] shrink-0 rounded-full border border-[var(--line-hairline)]"
+                                style={{ backgroundColor: validColorHex }}
+                              />
+                            )}
+                            {secondaryLabel !== null && (
+                              <span className="truncate">{secondaryLabel}</span>
+                            )}
+                          </p>
+                        )}
+                      </figcaption>
+                    </figure>
+                  </a>
+
+                  {showInlineWaitlist && (
+                    <PrintWaitlistForm
+                      variant="inline"
+                      slotId={`grid-${afterCount}`}
+                      mediaBaseUrl={mediaBaseUrl}
+                      onSuccess={() => setWaitlistJustJoinedSlot(afterCount)}
+                      onDismiss={() => setWaitlistJustJoinedSlot(null)}
                     />
-                    <figcaption className="space-y-0.5 text-xs">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate font-medium text-[var(--ink-primary)]">
-                          {formatNeighborhood(specimen)}
-                        </span>
-                        <span className="mono-meta shrink-0 text-[11px] text-[var(--ink-muted)]">
-                          {specimen.capturedAt.slice(0, 10)}
-                        </span>
-                      </div>
-                      {(validColorHex !== null || secondaryLabel !== null) && (
-                        <p className="flex items-center gap-1.5 truncate text-[var(--ink-muted)]">
-                          {validColorHex !== null && (
-                            <span
-                              aria-hidden="true"
-                              className="inline-block h-[7px] w-[7px] shrink-0 rounded-full border border-[var(--line-hairline)]"
-                              style={{ backgroundColor: validColorHex }}
-                            />
-                          )}
-                          {secondaryLabel !== null && (
-                            <span className="truncate">{secondaryLabel}</span>
-                          )}
-                        </p>
-                      )}
-                    </figcaption>
-                  </figure>
-                </a>
+                  )}
+                </Fragment>
               );
             })}
           </div>

@@ -25,7 +25,7 @@
     },
     "gpsPolicy": {
       "type": "string",
-      "enum": ["coarsen150m", "buurtCentroid", "exact", "omit"]
+      "enum": ["coarsen10m", "coarsen150m", "buurtCentroid", "exact", "omit"]
     },
     "mlSummary": {
       "type": ["object", "null"],

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AboutStatsClient } from "@/components/AboutStatsClient";
+import { PrintWaitlistForm } from "@/components/PrintWaitlistForm";
 import { loadTaxonomy } from "@/lib/archive";
 import { feedAlternateTypes } from "@/lib/feed";
 import siteCopy from "@/lib/site-copy.json";
@@ -66,6 +67,14 @@ export default function AboutPage() {
             {siteCopy.authorName}
           </a>
           <a
+            href={siteCopy.instagramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            Instagram ({siteCopy.instagramHandle})
+          </a>
+          <a
             href={siteCopy.repoUrl}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
           >
@@ -75,6 +84,8 @@ export default function AboutPage() {
       </section>
 
       <AboutStatsClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />
+
+      <PrintWaitlistForm mediaBaseUrl={mediaBaseUrl} />
     </div>
   );
 }

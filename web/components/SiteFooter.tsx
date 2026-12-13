@@ -23,6 +23,14 @@ export function SiteFooter() {
             {siteCopy.authorName}
           </a>
           <a
+            href={siteCopy.instagramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            Instagram ({siteCopy.instagramHandle})
+          </a>
+          <a
             href={siteCopy.repoUrl}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
           >
@@ -33,6 +41,12 @@ export function SiteFooter() {
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
           >
             About
+          </Link>
+          <Link
+            href="/about#print"
+            className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
+          >
+            {siteCopy.printWaitlist.link}
           </Link>
           <a
             href={contactHref()}
