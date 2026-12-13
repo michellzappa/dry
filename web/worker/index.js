@@ -534,6 +534,91 @@ async function verifyPublishAuth(request, env) {
   return null;
 }
 
+const BOOK_SESSION_COOKIE = "dry_book_session";
+const MAX_BOOK_PLAN_BYTES = 2 * 1024 * 1024;
+
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function timingSafeStringEqual(a, b) {
+  const encoder = new TextEncoder();
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  return crypto.subtle.timingSafeEqual(hashA, hashB);
+}
+
+function readCookie(request, name) {
+  const header = request.headers.get("Cookie") || "";
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      return part.slice(idx + 1).trim();
+    }
+  }
+  return "";
+}
+
+async function hasValidBookSession(request, env) {
+  const configured = typeof env.DRY_PUBLISH_TOKEN === "string" ? env.DRY_PUBLISH_TOKEN.trim() : "";
+  if (configured.length < 16) return false;
+
+  const authHeader = request.headers.get("Authorization") || "";
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (bearerMatch && (await timingSafeStringEqual(bearerMatch[1].trim(), configured))) {
+    return true;
+  }
+
+  const cookieVal = readCookie(request, BOOK_SESSION_COOKIE);
+  if (!cookieVal) return false;
+  const expected = await sha256Hex(`dry-book-session-v1:${configured}`);
+  return timingSafeStringEqual(cookieVal, expected);
+}
+
+function renderBookLoginHtml(hasError) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Book editor | ${escapeHtml(siteCopy.siteName)}</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #fafafa; --surface: #fff; --ink: #111; --muted: #6b6b6b; --line: #e2e2e2; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0b0b0b; --surface: #161616; --ink: #ededed; --muted: #8a8a8a; --line: #2a2a2a; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; padding: 24px; }
+    main { width: 100%; max-width: 360px; border: 1px solid var(--line); background: var(--surface); padding: 28px; }
+    h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+    p { margin: 0 0 20px; font-size: 13px; color: var(--muted); }
+    label { display: block; font: 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+    input { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); padding: 6px 0; font-size: 14px; outline: none; }
+    input:focus { border-bottom-color: var(--ink); }
+    button { margin-top: 18px; width: 100%; border: 1px solid var(--line); background: transparent; color: var(--ink); padding: 9px 12px; font: 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer; }
+    button:hover { border-color: var(--ink); }
+    .err { margin-top: 12px; font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Book editor</h1>
+    <p>Enter your Dry publish token to unlock the layout editor and R2 cloud sync.</p>
+    <form method="POST" action="/api/book-auth">
+      <label for="token">Publish token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+      <button type="submit">Unlock</button>
+    </form>
+    ${hasError ? '<p class="err" role="alert">Invalid token. Try again.</p>' : ""}
+  </main>
+</body>
+</html>`;
+}
+
 async function readLiveBundle(env) {
   if (!env.MEDIA) {
     const bundle = emptyBundleManifest();
@@ -1613,6 +1698,141 @@ export default {
       }
 
       return jsonResponse({ ok: true });
+    }
+
+    // Book editor authentication & private R2 cloud sync.
+    if (cleaned === "/api/book-auth") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      const configured = typeof env.DRY_PUBLISH_TOKEN === "string" ? env.DRY_PUBLISH_TOKEN.trim() : "";
+      if (configured.length < 16) {
+        return jsonResponse({ error: "Book auth is not configured." }, 503);
+      }
+      const contentType = (request.headers.get("Content-Type") || "").toLowerCase();
+      let provided = "";
+      let isJson = false;
+      if (contentType.includes("application/json")) {
+        isJson = true;
+        try {
+          const body = await request.json();
+          provided = typeof body?.token === "string" ? body.token.trim() : "";
+        } catch {
+          provided = "";
+        }
+      } else {
+        try {
+          const form = await request.formData();
+          const val = form.get("token");
+          provided = typeof val === "string" ? val.trim() : "";
+        } catch {
+          provided = "";
+        }
+      }
+
+      if (!provided || !(await timingSafeStringEqual(provided, configured))) {
+        if (isJson) {
+          return jsonResponse({ error: "Invalid token." }, 401);
+        }
+        return withSecurityHeaders(
+          new Response(null, { status: 303, headers: { Location: "/book?err=1" } }),
+          { cacheControl: "no-store", robotsTag: "noindex, nofollow" }
+        );
+      }
+
+      const sessionHex = await sha256Hex(`dry-book-session-v1:${configured}`);
+      const cookieHeader = `${BOOK_SESSION_COOKIE}=${sessionHex}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`;
+      if (isJson) {
+        return withSecurityHeaders(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json; charset=utf-8",
+              "Set-Cookie": cookieHeader,
+            },
+          }),
+          { cacheControl: "no-store" }
+        );
+      }
+      return withSecurityHeaders(
+        new Response(null, {
+          status: 303,
+          headers: {
+            Location: "/book",
+            "Set-Cookie": cookieHeader,
+          },
+        }),
+        { cacheControl: "no-store", robotsTag: "noindex, nofollow" }
+      );
+    }
+
+    if (cleaned === "/api/book-logout") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      const clearCookie = `${BOOK_SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+      return withSecurityHeaders(
+        new Response(null, {
+          status: 303,
+          headers: {
+            Location: "/book",
+            "Set-Cookie": clearCookie,
+          },
+        }),
+        { cacheControl: "no-store", robotsTag: "noindex, nofollow" }
+      );
+    }
+
+    if (cleaned === "/api/book-plan") {
+      if (!(await hasValidBookSession(request, env))) {
+        return jsonResponse({ error: "Unauthorized." }, 401);
+      }
+      if (!env.MEDIA) {
+        return jsonResponse({ error: "Storage unavailable." }, 503);
+      }
+      if (request.method === "GET") {
+        const obj = await env.MEDIA.get("private/book-plan.json");
+        if (!obj) {
+          return jsonResponse({ exists: false, plan: null }, 200);
+        }
+        const raw = await obj.text();
+        return textResponse(raw, "application/json; charset=utf-8", 200, {
+          cacheControl: "no-store",
+        });
+      }
+      if (request.method === "PUT") {
+        const raw = await request.text();
+        if (raw.length > MAX_BOOK_PLAN_BYTES) {
+          return jsonResponse({ error: "Book plan too large." }, 413);
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          return jsonResponse({ error: "Invalid JSON." }, 400);
+        }
+        if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed?.pages)) {
+          return jsonResponse({ error: "Invalid book plan." }, 422);
+        }
+        await env.MEDIA.put("private/book-plan.json", raw, {
+          httpMetadata: { contentType: "application/json; charset=utf-8" },
+        });
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({ error: "Method not allowed." }, 405);
+    }
+
+    // Protect /book (and its static RSC/HTML variants) behind the publish token cookie.
+    if (cleaned === "/book" || cleaned === "/book.html" || cleaned === "/book.txt" || cleaned.startsWith("/book/")) {
+      if (!(await hasValidBookSession(request, env))) {
+        const hasError = url.searchParams.get("err") === "1";
+        return textResponse(
+          request.method === "HEAD" ? null : renderBookLoginHtml(hasError),
+          "text/html; charset=utf-8",
+          401,
+          { cacheControl: "no-store", robotsTag: "noindex, nofollow" }
+        );
+      }
     }
 
     // Authenticated publish API endpoints.

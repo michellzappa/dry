@@ -141,54 +141,102 @@ export function BookEditorClient({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const initializedRef = useRef(false);
+  const cloudHydratedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Restore saved plan from localStorage or auto-generate once live specimens arrive.
+  // Restore saved plan from Cloudflare R2 (/api/book-plan), falling back to localStorage,
+  // or auto-generate once live specimens arrive.
   useEffect(() => {
     if (initializedRef.current || specimens.length === 0) return;
     initializedRef.current = true;
 
-    try {
-      const saved = window.localStorage.getItem(BOOK_STORAGE_KEY);
-      if (saved) {
-        const parsed = parseBookPlanJson(saved);
-        if (parsed && parsed.pages.length > 0) {
-          setPlan(parsed);
-          setGrouping(parsed.grouping);
-          setPreset(parsed.preset);
-          setTargetPages(parsed.targetPages);
-          setFacingAlignment(parsed.facingAlignment || "gutter");
-          setScaleMatching(parsed.scaleMatching || "cluster");
-          setSeparateNightSection(parsed.separateNightSection ?? true);
-          setStatusMessage("Restored saved book plan.");
-          return;
-        }
-      }
-    } catch {
-      // Ignore storage errors and generate a fresh dummy.
-    }
+    let cancelled = false;
 
-    const initial = generateBookPlan(specimens, taxonomy, {
-      targetPages: 100,
-      grouping: "bagOrigin",
-      preset: "editorial100",
-      highResOnly: false,
-      facingAlignment: "gutter",
-      scaleMatching: "cluster",
-      separateNightSection: true,
-      includeSectionPages: false,
-    });
-    setPlan(initial);
+    const applyLoadedPlan = (parsed: BookPlan, sourceLabel: string) => {
+      setPlan(parsed);
+      setGrouping(parsed.grouping);
+      setPreset(parsed.preset);
+      setTargetPages(parsed.targetPages);
+      setFacingAlignment(parsed.facingAlignment || "gutter");
+      setScaleMatching(parsed.scaleMatching || "cluster");
+      setSeparateNightSection(parsed.separateNightSection ?? true);
+      setStatusMessage(sourceLabel);
+    };
+
+    const loadFallbackOrGenerate = () => {
+      try {
+        const saved = window.localStorage.getItem(BOOK_STORAGE_KEY);
+        if (saved) {
+          const parsed = parseBookPlanJson(saved);
+          if (parsed && parsed.pages.length > 0) {
+            applyLoadedPlan(parsed, "Restored saved book plan.");
+            cloudHydratedRef.current = true;
+            return;
+          }
+        }
+      } catch {
+        // Ignore storage errors and generate a fresh dummy.
+      }
+
+      const initial = generateBookPlan(specimens, taxonomy, {
+        targetPages: 100,
+        grouping: "bagOrigin",
+        preset: "editorial100",
+        highResOnly: false,
+        facingAlignment: "gutter",
+        scaleMatching: "cluster",
+        separateNightSection: true,
+        includeSectionPages: false,
+      });
+      setPlan(initial);
+      cloudHydratedRef.current = true;
+    };
+
+    fetch("/api/book-plan", { cache: "no-store" })
+      .then((res) => (res.ok ? res.text() : null))
+      .then((raw) => {
+        if (cancelled) return;
+        if (raw) {
+          const parsed = parseBookPlanJson(raw);
+          if (parsed && parsed.pages.length > 0) {
+            applyLoadedPlan(parsed, "Synced book plan from Cloudflare R2.");
+            cloudHydratedRef.current = true;
+            return;
+          }
+        }
+        loadFallbackOrGenerate();
+      })
+      .catch(() => {
+        if (!cancelled) loadFallbackOrGenerate();
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [specimens, taxonomy]);
 
-  // Persist every plan update to localStorage.
+  // Persist every plan update to localStorage + debounced Cloudflare R2 sync.
   useEffect(() => {
     if (!plan) return;
+    const serialized = JSON.stringify(plan);
     try {
-      window.localStorage.setItem(BOOK_STORAGE_KEY, JSON.stringify(plan));
+      window.localStorage.setItem(BOOK_STORAGE_KEY, serialized);
     } catch {
       // Ignore quota errors.
     }
+    if (!cloudHydratedRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      fetch("/api/book-plan", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: serialized,
+      }).catch(() => {
+        // LocalStorage backup remains intact if offline.
+      });
+    }, 800);
+
+    return () => window.clearTimeout(timer);
   }, [plan]);
 
   const updatePlan = useCallback((updater: (prev: BookPlan) => BookPlan) => {
@@ -1199,6 +1247,11 @@ export function BookEditorClient({
           >
             Print PDF
           </button>
+          <form method="POST" action="/api/book-logout">
+            <button type="submit" className="text-action">
+              Lock
+            </button>
+          </form>
         </div>
       </section>
 
