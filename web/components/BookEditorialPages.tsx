@@ -41,9 +41,44 @@ interface BookMapPageProps {
   subtitle?: string;
 }
 
+// Approximate WGS84 polygon of Het IJ through central Amsterdam (north & south banks)
+// because municipal buurt boundaries meet down the centerline of the river.
+const HET_IJ_POLYGON: Array<[number, number]> = [
+  [4.845, 52.404],
+  [4.862, 52.399],
+  [4.876, 52.395],
+  [4.890, 52.389],
+  [4.899, 52.384],
+  [4.908, 52.383],
+  [4.918, 52.384],
+  [4.934, 52.386],
+  [4.955, 52.386],
+  [4.955, 52.377],
+  [4.932, 52.378],
+  [4.916, 52.379],
+  [4.905, 52.379],
+  [4.897, 52.380],
+  [4.888, 52.384],
+  [4.872, 52.390],
+  [4.855, 52.394],
+  [4.845, 52.397],
+];
+
+// Approximate WGS84 centerline of the Amstel river from Muntplein/Stopera south through De Pijp.
+const AMSTEL_LINE: Array<[number, number]> = [
+  [4.893, 52.367],
+  [4.899, 52.367],
+  [4.902, 52.364],
+  [4.904, 52.361],
+  [4.907, 52.358],
+  [4.910, 52.354],
+  [4.913, 52.349],
+  [4.914, 52.343],
+];
+
 /**
  * Print-ready vector SVG map of Amsterdam sightings (10m grid) over Amsterdam
- * neighborhood outlines from /data/amsterdam-buurten.json, framed to include the IJ.
+ * neighborhood outlines from /data/amsterdam-buurten.json, with Het IJ & Amstel plotted.
  */
 export function BookMapPage({
   specimens,
@@ -62,7 +97,7 @@ export function BookMapPage({
     };
   }, []);
 
-  const { points, buurtPaths, districtTop, mappedCount } = useMemo(() => {
+  const { points, buurtPaths, ijPath, amstelPath, ijLabelPos, districtTop, mappedCount } = useMemo(() => {
     const withCoords = specimens.filter(
       (s) =>
         typeof s.location.latitude === "number" &&
@@ -99,7 +134,15 @@ export function BookMapPage({
 
     const spots = [...spotMap.values()];
     if (spots.length === 0) {
-      return { points: [], buurtPaths: [], districtTop: [], mappedCount: 0 };
+      return {
+        points: [],
+        buurtPaths: [],
+        ijPath: "",
+        amstelPath: "",
+        ijLabelPos: null,
+        districtTop: [],
+        mappedCount: 0,
+      };
     }
 
     // Use 2%-98% trimmed bounds, extending north just enough to show the IJ channel.
@@ -176,6 +219,24 @@ export function BookMapPage({
       }))
       .filter((pt) => pt.x >= 0 && pt.x <= viewW && pt.y >= 0 && pt.y <= viewH);
 
+    const ijD =
+      "M" +
+      HET_IJ_POLYGON.map(
+        ([lon, lat]) => `${projectX(lon).toFixed(1)},${projectY(lat).toFixed(1)}`
+      ).join("L") +
+      "Z";
+
+    const amstelD =
+      "M" +
+      AMSTEL_LINE.map(
+        ([lon, lat]) => `${projectX(lon).toFixed(1)},${projectY(lat).toFixed(1)}`
+      ).join("L");
+
+    const ijLabel = {
+      x: projectX(4.903),
+      y: projectY(52.3822),
+    };
+
     const top = [...districtCounts.entries()]
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5);
@@ -183,6 +244,9 @@ export function BookMapPage({
     return {
       points: projected,
       buurtPaths: paths,
+      ijPath: ijD,
+      amstelPath: amstelD,
+      ijLabelPos: ijLabel,
       districtTop: top,
       mappedCount: withCoords.length,
     };
@@ -204,7 +268,7 @@ export function BookMapPage({
           role="img"
           aria-label="Amsterdam neighborhood map with IJ waterfront and electric bike sighting markers"
         >
-          {/* Amsterdam neighborhood outlines (IJ channel remains open paper) */}
+          {/* Amsterdam neighborhood outlines */}
           <g>
             {buurtPaths.map((poly, idx) => (
               <path
@@ -217,6 +281,48 @@ export function BookMapPage({
               />
             ))}
           </g>
+
+          {/* Het IJ & Amstel water layer */}
+          {ijPath && (
+            <g>
+              <path
+                d={amstelPath}
+                fill="none"
+                stroke="var(--bg-paper)"
+                strokeWidth="5.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d={amstelPath}
+                fill="none"
+                stroke="var(--line-hairline)"
+                strokeWidth="0.6"
+                strokeDasharray="2 2"
+                opacity="0.7"
+              />
+              <path
+                d={ijPath}
+                fill="var(--bg-paper)"
+                stroke="var(--line-hairline)"
+                strokeWidth="0.85"
+              />
+              {ijLabelPos && (
+                <text
+                  x={ijLabelPos.x}
+                  y={ijLabelPos.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="var(--ink-muted)"
+                  fontSize="7"
+                  letterSpacing="2.2"
+                  className="mono-meta"
+                >
+                  HET IJ
+                </text>
+              )}
+            </g>
+          )}
 
           {/* 10m sighting markers */}
           <g>
