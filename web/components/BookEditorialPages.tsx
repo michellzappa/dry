@@ -569,25 +569,27 @@ export function BookDistributionsPage({
         </div>
       </div>
 
-      {/* Posture & facing pills */}
-      <div className="mono-meta flex flex-wrap justify-between gap-2 border-y border-[var(--line-hairline)] py-2 text-[10px] text-[var(--ink-muted)]">
-        <div className="flex gap-3">
-          {data.states.map((s) => (
-            <span key={s.label}>
-              {s.label}{" "}
-              <strong className="text-[var(--ink-primary)]">{s.count}</strong>
-            </span>
-          ))}
+      {/* Posture & facing pills (only shown when tags exist) */}
+      {(data.states.length > 0 || data.facings.length > 0) && (
+        <div className="mono-meta flex flex-wrap justify-between gap-2 border-y border-[var(--line-hairline)] py-2 text-[10px] text-[var(--ink-muted)]">
+          <div className="flex gap-3">
+            {data.states.map((s) => (
+              <span key={s.label}>
+                {s.label}{" "}
+                <strong className="text-[var(--ink-primary)]">{s.count}</strong>
+              </span>
+            ))}
+          </div>
+          <div className="flex gap-3">
+            {data.facings.map((f) => (
+              <span key={f.label}>
+                Facing {f.label.toLowerCase()}{" "}
+                <strong className="text-[var(--ink-primary)]">{f.count}</strong>
+              </span>
+            ))}
+          </div>
         </div>
-        <div className="flex gap-3">
-          {data.facings.map((f) => (
-            <span key={f.label}>
-              Facing {f.label.toLowerCase()}{" "}
-              <strong className="text-[var(--ink-primary)]">{f.count}</strong>
-            </span>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* 2D Visual Embedding Map (PCA) */}
       <div className="space-y-1">

@@ -809,14 +809,14 @@ export function BookEditorClient({
           </div>
         </div>
 
-        {/* Physical page frame (4:5 portrait book proportion) */}
+        {/* Physical page frame (strict 4:5 portrait book proportion, identical height on both sides) */}
         <div
-          className={`relative flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4 sm:p-6 ${
+          className={`relative flex aspect-[4/5] w-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4 sm:p-6 ${
             side === "verso" ? "lg:border-r-0" : ""
           }`}
         >
           {/* Page body */}
-          <div className="my-1 flex flex-1 items-center justify-center overflow-hidden">
+          <div className="my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
             {page.layout === "blank" ? (
               <span className="mono-meta text-[11px] uppercase tracking-widest text-[var(--ink-muted)]">
                 Blank page
@@ -929,7 +929,11 @@ export function BookEditorClient({
               </div>
             ) : (
               <div
-                className={`grid w-full ${layoutGridClass(page.layout)} ${
+                className={`grid ${
+                  page.layout === "1x1"
+                    ? "h-full w-full place-items-center"
+                    : `max-h-full w-full ${layoutGridClass(page.layout)}`
+                } ${
                   page.layout === "1x1"
                     ? "gap-0"
                     : page.layout === "2x2"
@@ -970,12 +974,20 @@ export function BookEditorClient({
                         });
                       }}
                       className={`group relative flex flex-col text-left transition-opacity ${
+                        page.layout === "1x1"
+                          ? "h-full max-w-full items-center justify-center"
+                          : ""
+                      } ${
                         isSelected
                           ? "outline-2 outline-offset-2 outline-[var(--accent)]"
                           : "hover:opacity-90"
                       }`}
                     >
-                      <div className="relative aspect-[4/5] w-full overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+                      <div
+                        className={`relative aspect-[4/5] overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-paper)] ${
+                          page.layout === "1x1" ? "h-full max-w-full" : "w-full"
+                        }`}
+                      >
                         {specimen ? (
                           <>
                             <img
