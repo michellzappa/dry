@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BIKE_STATE_FALLBACK_OPTIONS,
   SADDLE_FACING_FALLBACK_OPTIONS,
@@ -12,35 +12,57 @@ import {
 } from "@/lib/format";
 import type { BundleMLSummary, BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 
+interface RawBuurtFeature {
+  buurtCode: string | null;
+  buurtName: string | null;
+  wijkName: string | null;
+  stadsdeelName: string | null;
+  polygons: number[][][][];
+}
+
+interface RawBuurtFile {
+  features: RawBuurtFeature[];
+}
+
+let cachedBuurtenPromise: Promise<RawBuurtFile | null> | null = null;
+
+function loadBuurtenGeo(): Promise<RawBuurtFile | null> {
+  if (!cachedBuurtenPromise) {
+    cachedBuurtenPromise = fetch("/data/amsterdam-buurten.json")
+      .then((res) => (res.ok ? (res.json() as Promise<RawBuurtFile>) : null))
+      .catch(() => null);
+  }
+  return cachedBuurtenPromise;
+}
+
 interface BookMapPageProps {
   specimens: BundleSpecimen[];
   title?: string;
   subtitle?: string;
 }
 
-const TILE_SIZE = 256;
-const MAP_ZOOM = 13;
-
-function lonToWorldX(lon: number, zoom: number): number {
-  return ((lon + 180) / 360) * TILE_SIZE * 2 ** zoom;
-}
-
-function latToWorldY(lat: number, zoom: number): number {
-  const rad = (lat * Math.PI) / 180;
-  const mercN = Math.log(Math.tan(Math.PI / 4 + rad / 2));
-  return ((1 - mercN / Math.PI) / 2) * TILE_SIZE * 2 ** zoom;
-}
-
 /**
- * Print-ready Kadaster / PDOK Grijs street & canal map of central Amsterdam
- * (including the IJ waterfront) with exact Web Mercator aligned 10 m sighting dots.
+ * Print-ready vector SVG map of Amsterdam sightings (10m grid) over Amsterdam
+ * neighborhood outlines from /data/amsterdam-buurten.json, framed to include the IJ.
  */
 export function BookMapPage({
   specimens,
   title = "Where I spend my days",
   subtitle = "Amsterdam, 10 m grid",
 }: BookMapPageProps) {
-  const { points, tiles, viewW, viewH, districtTop, mappedCount } = useMemo(() => {
+  const [buurten, setBuurten] = useState<RawBuurtFile | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadBuurtenGeo().then((data) => {
+      if (active && data) setBuurten(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const { points, buurtPaths, districtTop, mappedCount } = useMemo(() => {
     const withCoords = specimens.filter(
       (s) =>
         typeof s.location.latitude === "number" &&
@@ -53,6 +75,7 @@ export function BookMapPage({
       { lat: number; lon: number; count: number; color: string | null }
     >();
     const districtCounts = new Map<string, number>();
+    const activeBuurts = new Set<string>();
 
     for (const s of withCoords) {
       const lat = s.location.latitude as number;
@@ -71,61 +94,87 @@ export function BookMapPage({
       }
       const d = s.location.stadsdeelName || "Amsterdam";
       districtCounts.set(d, (districtCounts.get(d) || 0) + 1);
+      if (s.location.buurtCode) activeBuurts.add(s.location.buurtCode);
     }
 
     const spots = [...spotMap.values()];
-    // Frame central Amsterdam generously so the IJ, canal ring, Amstel, and De Pijp are all visible.
-    let minLat = 52.350;
-    let maxLat = 52.392;
-    let minLon = 4.864;
-    let maxLon = 4.926;
-
-    if (spots.length >= 10) {
-      const lats = spots.map((p) => p.lat).sort((a, b) => a - b);
-      const lons = spots.map((p) => p.lon).sort((a, b) => a - b);
-      const loIdx = Math.floor(spots.length * 0.02);
-      const hiIdx = Math.max(loIdx, Math.ceil(spots.length * 0.98) - 1);
-      minLat = Math.min(minLat, lats[loIdx] - 0.004);
-      maxLat = Math.max(maxLat, lats[hiIdx] + 0.006);
-      minLon = Math.min(minLon, lons[loIdx] - 0.006);
-      maxLon = Math.max(maxLon, lons[hiIdx] + 0.006);
+    if (spots.length === 0) {
+      return { points: [], buurtPaths: [], districtTop: [], mappedCount: 0 };
     }
 
-    const worldMinX = lonToWorldX(minLon, MAP_ZOOM);
-    const worldMaxX = lonToWorldX(maxLon, MAP_ZOOM);
-    const worldMinY = latToWorldY(maxLat, MAP_ZOOM); // North is smaller Y
-    const worldMaxY = latToWorldY(minLat, MAP_ZOOM);
+    // Use 2%-98% trimmed bounds, extending north just enough to show the IJ channel.
+    const lats = spots.map((p) => p.lat).sort((a, b) => a - b);
+    const lons = spots.map((p) => p.lon).sort((a, b) => a - b);
+    const loIdx = Math.floor(spots.length * 0.02);
+    const hiIdx = Math.max(loIdx, Math.ceil(spots.length * 0.98) - 1);
+    const padLat = Math.max(0.004, (lats[hiIdx] - lats[loIdx]) * 0.14);
+    const padLon = Math.max(0.006, (lons[hiIdx] - lons[loIdx]) * 0.14);
+    const minLat = lats[loIdx] - padLat;
+    const maxLat = Math.max(lats[hiIdx] + padLat, 52.389);
+    const minLon = lons[loIdx] - padLon;
+    const maxLon = lons[hiIdx] + padLon;
 
-    const w = Math.max(1, worldMaxX - worldMinX);
-    const h = Math.max(1, worldMaxY - worldMinY);
+    const cosLat = Math.cos((52.37 * Math.PI) / 180);
+    const spanX = Math.max(0.002, (maxLon - minLon) * cosLat);
+    const spanY = Math.max(0.002, maxLat - minLat);
 
-    const minTileX = Math.floor(worldMinX / TILE_SIZE);
-    const maxTileX = Math.floor(worldMaxX / TILE_SIZE);
-    const minTileY = Math.floor(worldMinY / TILE_SIZE);
-    const maxTileY = Math.floor(worldMaxY / TILE_SIZE);
+    const viewW = 360;
+    const viewH = 320;
+    const pad = 10;
+    const scale = Math.min(
+      (viewW - pad * 2) / spanX,
+      (viewH - pad * 2) / spanY
+    );
+    const offsetX = (viewW - spanX * scale) / 2;
+    const offsetY = (viewH - spanY * scale) / 2;
 
-    const tileList: Array<{ key: string; href: string; x: number; y: number }> =
-      [];
-    for (let tx = minTileX; tx <= maxTileX; tx += 1) {
-      for (let ty = minTileY; ty <= maxTileY; ty += 1) {
-        tileList.push({
-          key: `${MAP_ZOOM}-${tx}-${ty}`,
-          href: `https://service.pdok.nl/brt/achtergrondkaart/wmts/v2_0/grijs/EPSG:3857/${MAP_ZOOM}/${tx}/${ty}.png`,
-          x: tx * TILE_SIZE - worldMinX,
-          y: ty * TILE_SIZE - worldMinY,
-        });
+    const projectX = (lon: number) => offsetX + (lon - minLon) * cosLat * scale;
+    const projectY = (lat: number) => viewH - (offsetY + (lat - minLat) * scale);
+
+    const paths: Array<{ d: string; hasSightings: boolean }> = [];
+    if (buurten) {
+      for (const feature of buurten.features) {
+        const parts: string[] = [];
+        let intersectsView = false;
+        for (const polygon of feature.polygons) {
+          for (const ring of polygon) {
+            if (ring.length < 3) continue;
+            const coords: string[] = [];
+            const step = ring.length > 80 ? 2 : 1;
+            for (let i = 0; i < ring.length; i += step) {
+              const [lon, lat] = ring[i];
+              const x = projectX(lon);
+              const y = projectY(lat);
+              if (x >= -20 && x <= viewW + 20 && y >= -20 && y <= viewH + 20) {
+                intersectsView = true;
+              }
+              coords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+            if (coords.length >= 3) {
+              parts.push(`M${coords.join("L")}Z`);
+            }
+          }
+        }
+        if (intersectsView && parts.length > 0) {
+          paths.push({
+            d: parts.join(""),
+            hasSightings: Boolean(
+              feature.buurtCode && activeBuurts.has(feature.buurtCode)
+            ),
+          });
+        }
       }
     }
 
     const projected = spots
       .map((p) => ({
-        x: lonToWorldX(p.lon, MAP_ZOOM) - worldMinX,
-        y: latToWorldY(p.lat, MAP_ZOOM) - worldMinY,
-        r: Math.min(8, 2.6 + Math.sqrt(p.count - 1) * 1.6),
+        x: projectX(p.lon),
+        y: projectY(p.lat),
+        r: Math.min(6, 1.9 + Math.sqrt(p.count - 1) * 1.35),
         count: p.count,
         color: p.color,
       }))
-      .filter((pt) => pt.x >= 0 && pt.x <= w && pt.y >= 0 && pt.y <= h);
+      .filter((pt) => pt.x >= 0 && pt.x <= viewW && pt.y >= 0 && pt.y <= viewH);
 
     const top = [...districtCounts.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -133,13 +182,11 @@ export function BookMapPage({
 
     return {
       points: projected,
-      tiles: tileList,
-      viewW: w,
-      viewH: h,
+      buurtPaths: paths,
       districtTop: top,
       mappedCount: withCoords.length,
     };
-  }, [specimens]);
+  }, [specimens, buurten]);
 
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3">
@@ -150,24 +197,23 @@ export function BookMapPage({
         </h3>
       </div>
 
-      <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
         <svg
-          viewBox={`0 0 ${viewW.toFixed(1)} ${viewH.toFixed(1)}`}
-          preserveAspectRatio="xMidYMid slice"
+          viewBox="0 0 360 320"
           className="h-full w-full"
           role="img"
-          aria-label="Amsterdam street, canal, and IJ map with electric bike sighting markers"
+          aria-label="Amsterdam neighborhood map with IJ waterfront and electric bike sighting markers"
         >
-          {/* Dutch Kadaster / PDOK Grijs basemap tiles (shows the IJ, canals, streets) */}
-          <g className="dark:invert dark:brightness-90 dark:contrast-110">
-            {tiles.map((tile) => (
-              <image
-                key={tile.key}
-                href={tile.href}
-                x={tile.x}
-                y={tile.y}
-                width={TILE_SIZE}
-                height={TILE_SIZE}
+          {/* Amsterdam neighborhood outlines (IJ channel remains open paper) */}
+          <g>
+            {buurtPaths.map((poly, idx) => (
+              <path
+                key={idx}
+                d={poly.d}
+                fill="var(--bg-surface)"
+                fillOpacity={poly.hasSightings ? 0.95 : 0.45}
+                stroke="var(--line-hairline)"
+                strokeWidth={poly.hasSightings ? 0.7 : 0.45}
               />
             ))}
           </g>
@@ -181,16 +227,13 @@ export function BookMapPage({
                 cy={pt.y}
                 r={pt.r}
                 fill={pt.color || "var(--ink-primary)"}
-                fillOpacity={pt.count > 1 ? 0.92 : 0.86}
-                stroke="#ffffff"
-                strokeWidth="0.9"
+                fillOpacity={pt.count > 1 ? 0.88 : 0.82}
+                stroke="var(--bg-surface)"
+                strokeWidth="0.6"
               />
             ))}
           </g>
         </svg>
-        <span className="mono-meta pointer-events-none absolute bottom-1 right-1.5 bg-[var(--bg-surface)]/80 px-1 text-[8px] text-[var(--ink-muted)]">
-          &copy; Kadaster / PDOK
-        </span>
       </div>
 
       <div className="space-y-1.5">
