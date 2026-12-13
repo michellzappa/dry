@@ -103,6 +103,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
     public let dominantColorHex: String?
     public let embeddingX: Double?
     public let embeddingY: Double?
+    public let subjectFrameCoverage: Double?
     public let ocrTokens: [String]
 
     public init(
@@ -113,6 +114,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         dominantColorHex: String?,
         embeddingX: Double?,
         embeddingY: Double?,
+        subjectFrameCoverage: Double? = nil,
         ocrTokens: [String]
     ) {
         self.bagOriginSource = bagOriginSource
@@ -122,6 +124,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         self.dominantColorHex = dominantColorHex
         self.embeddingX = embeddingX
         self.embeddingY = embeddingY
+        self.subjectFrameCoverage = subjectFrameCoverage
         self.ocrTokens = ocrTokens
     }
 
@@ -133,6 +136,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         case dominantColorHex
         case embeddingX
         case embeddingY
+        case subjectFrameCoverage
         case ocrTokens
     }
 
@@ -145,6 +149,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         try container.encode(dominantColorHex, forKey: .dominantColorHex)
         try container.encode(embeddingX, forKey: .embeddingX)
         try container.encode(embeddingY, forKey: .embeddingY)
+        try container.encodeIfPresent(subjectFrameCoverage, forKey: .subjectFrameCoverage)
         try container.encode(ocrTokens, forKey: .ocrTokens)
     }
 }

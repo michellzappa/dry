@@ -108,6 +108,7 @@ export const BundleSpecimenMLSchema = z
       .nullable(),
     embeddingX: z.number().min(0).max(1).nullable(),
     embeddingY: z.number().min(0).max(1).nullable(),
+    subjectFrameCoverage: z.number().min(0).max(1).nullable().optional(),
     ocrTokens: z.array(z.string()),
   })
   .strict();

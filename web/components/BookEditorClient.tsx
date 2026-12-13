@@ -21,11 +21,13 @@ import {
   LAYOUT_OPTIONS,
   PRESET_OPTIONS,
   type PageLayout,
+  SCALE_MATCHING_OPTIONS,
+  type ScaleMatching,
   changePageLayout,
   countGridBlanks,
   createPageId,
-  desiredFacingForPage,
   exportInDesignCsv,
+  formatScaleLabel,
   generateBookPlan,
   layoutCapacity,
   layoutGridClass,
@@ -113,10 +115,16 @@ export function BookEditorClient({
   const [targetPages, setTargetPages] = useState<number>(100);
   const [facingAlignment, setFacingAlignment] =
     useState<FacingAlignment>("gutter");
+  const [scaleMatching, setScaleMatching] = useState<ScaleMatching>("cluster");
   const [includeSectionPages, setIncludeSectionPages] = useState<boolean>(false);
   const [highResOnly, setHighResOnly] = useState<boolean>(false);
   const [showCaptions, setShowCaptions] = useState<boolean>(false);
   const [showFacingHints, setShowFacingHints] = useState<boolean>(true);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    slot: SelectedSlot;
+  } | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const lastWheelFlipRef = useRef<number>(0);
 
@@ -147,6 +155,7 @@ export function BookEditorClient({
           setPreset(parsed.preset);
           setTargetPages(parsed.targetPages);
           setFacingAlignment(parsed.facingAlignment || "gutter");
+          setScaleMatching(parsed.scaleMatching || "cluster");
           setStatusMessage("Restored saved book plan.");
           return;
         }
@@ -161,6 +170,7 @@ export function BookEditorClient({
       preset: "editorial100",
       highResOnly: false,
       facingAlignment: "gutter",
+      scaleMatching: "cluster",
       includeSectionPages: false,
     });
     setPlan(initial);
@@ -208,7 +218,9 @@ export function BookEditorClient({
       preset,
       highResOnly,
       facingAlignment,
+      scaleMatching,
       includeSectionPages,
+      coverSpecimenId: plan?.coverSpecimenId ?? null,
       excludedIds: plan?.excludedIds ?? [],
     });
     setPlan((prev) => {
@@ -217,6 +229,7 @@ export function BookEditorClient({
     });
     setActiveSpreadIndex(0);
     setSelectedSlot(null);
+    setContextMenu(null);
     setStatusMessage(
       `Generated ${next.pages.length} pages (${preset === "editorial100" ? "editorial mix" : preset}).`
     );
@@ -228,7 +241,9 @@ export function BookEditorClient({
     preset,
     highResOnly,
     facingAlignment,
+    scaleMatching,
     includeSectionPages,
+    plan?.coverSpecimenId,
     plan?.excludedIds,
   ]);
 
@@ -267,10 +282,18 @@ export function BookEditorClient({
       } else if (event.key === "Escape") {
         setSelectedSlot(null);
         setSelectedTrayId(null);
+        setContextMenu(null);
       }
     };
+    const onPointerDown = () => {
+      setContextMenu(null);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("click", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("click", onPointerDown);
+    };
   }, [viewMode, spreads.length]);
 
   const placedIds = useMemo(() => {
@@ -442,15 +465,21 @@ export function BookEditorClient({
   const handleReflowBlanks = () => {
     updatePlan((prev) => ({
       ...prev,
-      pages: reflowAndFillBlanks(prev.pages, specimenById, facingAlignment),
+      pages: reflowAndFillBlanks(
+        prev.pages,
+        specimenById,
+        facingAlignment,
+        undefined,
+        scaleMatching
+      ),
     }));
     setSelectedSlot(null);
-    setStatusMessage("Filled blank grid slots with matching seat direction.");
+    setContextMenu(null);
+    setStatusMessage("Filled blank grid slots with matching direction and scale.");
   };
 
-  const handlePromoteSelectedToHero = () => {
-    if (!selectedSlot || !plan) return;
-    const { pageIndex, slotIndex, specimenId } = selectedSlot;
+  const promoteSlotToHero = (slot: SelectedSlot) => {
+    const { pageIndex, slotIndex, specimenId } = slot;
     updatePlan((prev) => {
       const nextPages = prev.pages.map((p) => ({ ...p, slots: [...p.slots] }));
       const sourcePage = nextPages[pageIndex];
@@ -467,24 +496,27 @@ export function BookEditorClient({
         nextPages,
         specimenById,
         facingAlignment,
-        new Set([heroPage.id])
+        new Set([heroPage.id]),
+        scaleMatching
       );
       return { ...prev, pages: reflowed };
     });
     setSelectedSlot(null);
+    setContextMenu(null);
     setStatusMessage("Promoted plate to 1x1 and filled the blank slot.");
   };
 
-  const handleRemoveSelectedToTray = () => {
-    if (!selectedSlot) return;
-    const { pageIndex, slotIndex, specimenId } = selectedSlot;
+  const removeSlotToTray = (slot: SelectedSlot) => {
+    const { pageIndex, slotIndex, specimenId } = slot;
     updatePlan((prev) => {
       const nextPages = prev.pages.map((p) => ({ ...p, slots: [...p.slots] }));
       nextPages[pageIndex]?.slots.splice(slotIndex, 1);
       const reflowed = reflowAndFillBlanks(
         nextPages,
         specimenById,
-        facingAlignment
+        facingAlignment,
+        undefined,
+        scaleMatching
       );
       const excluded = prev.excludedIds.includes(specimenId)
         ? prev.excludedIds
@@ -492,8 +524,28 @@ export function BookEditorClient({
       return { ...prev, pages: reflowed, excludedIds: excluded };
     });
     setSelectedSlot(null);
+    setContextMenu(null);
     setShowTray(true);
     setStatusMessage("Moved plate to tray and filled the blank slot.");
+  };
+
+  const setSpecimenAsCover = (specimenId: string) => {
+    updatePlan((prev) => ({
+      ...prev,
+      coverSpecimenId: specimenId,
+    }));
+    setContextMenu(null);
+    setStatusMessage("Updated Volume I cover plate.");
+  };
+
+  const handlePromoteSelectedToHero = () => {
+    if (!selectedSlot || !plan) return;
+    promoteSlotToHero(selectedSlot);
+  };
+
+  const handleRemoveSelectedToTray = () => {
+    if (!selectedSlot) return;
+    removeSlotToTray(selectedSlot);
   };
 
   const handleSpreadTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -723,7 +775,11 @@ export function BookEditorClient({
               </div>
             ) : page.layout === "section" && pageIndex === 0 ? (
               <div className="flex w-full flex-col items-center gap-4">
-                <DryBookCover size="lg" mediaBaseUrl={mediaBaseUrl} />
+                <DryBookCover
+                  size="lg"
+                  coverSpecimenId={plan.coverSpecimenId}
+                  mediaBaseUrl={mediaBaseUrl}
+                />
               </div>
             ) : page.layout === "section" ? (
               <div className="flex w-full max-w-xs flex-col items-center gap-2 text-center">
@@ -778,6 +834,17 @@ export function BookEditorClient({
                       onClick={() =>
                         handleSlotClick(pageIndex, slotIndex, specimenId)
                       }
+                      onContextMenu={(e) => {
+                        if (!specimenId) return;
+                        e.preventDefault();
+                        const slot = { pageIndex, slotIndex, specimenId };
+                        setSelectedSlot(slot);
+                        setContextMenu({
+                          x: Math.min(e.clientX, window.innerWidth - 220),
+                          y: Math.min(e.clientY, window.innerHeight - 190),
+                          slot,
+                        });
+                      }}
                       className={`group relative flex flex-col text-left transition-opacity ${
                         isSelected
                           ? "outline-2 outline-offset-2 outline-[var(--accent)]"
@@ -901,6 +968,17 @@ export function BookEditorClient({
               setFacingAlignment((v as FacingAlignment) || "gutter")
             }
             options={FACING_ALIGNMENT_OPTIONS.map((o) => ({
+              value: o.id,
+              label: o.label,
+            }))}
+          />
+          <IndexSelect
+            label="Zoom / scale"
+            value={scaleMatching}
+            onChange={(v) =>
+              setScaleMatching((v as ScaleMatching) || "cluster")
+            }
+            options={SCALE_MATCHING_OPTIONS.map((o) => ({
               value: o.id,
               label: o.label,
             }))}
@@ -1163,6 +1241,8 @@ export function BookEditorClient({
                     {selectedSpecimen.taxonomy.saddleFacing
                       ? ` · facing ${selectedSpecimen.taxonomy.saddleFacing}`
                       : ""}
+                    {" · "}
+                    {formatScaleLabel(selectedSpecimen)}
                   </p>
                 </div>
               </div>
@@ -1181,6 +1261,13 @@ export function BookEditorClient({
                   className="action"
                 >
                   Remove to tray
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSpecimenAsCover(selectedSpecimen.id)}
+                  className="action"
+                >
+                  Set as cover
                 </button>
                 <a
                   href={`/specimen/${publicSpecimenKey(selectedSpecimen)}`}
@@ -1374,6 +1461,63 @@ export function BookEditorClient({
           )}
         </section>
       )}
+
+      {/* Right-click context menu on plates */}
+      {contextMenu && (() => {
+        const menuSpecimen = specimenById.get(contextMenu.slot.specimenId);
+        if (!menuSpecimen) return null;
+        return (
+          <div
+            role="menu"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+            onClick={(e) => e.stopPropagation()}
+            className="no-print fixed z-50 w-52 border border-[var(--line-hairline)] bg-[var(--bg-surface)] py-1 text-xs shadow-sm"
+          >
+            <div className="border-b border-[var(--line-hairline)] px-3 py-1.5">
+              <p className="truncate font-medium text-[var(--ink-primary)]">
+                {formatNeighborhood(menuSpecimen)}
+              </p>
+              <p className="mono-meta text-[10px] text-[var(--ink-muted)]">
+                {menuSpecimen.capturedAt.slice(0, 10)} · {formatScaleLabel(menuSpecimen)}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => promoteSlotToHero(contextMenu.slot)}
+              className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+            >
+              Promote to 1x1
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => setSpecimenAsCover(menuSpecimen.id)}
+              className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+            >
+              Set as book cover
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => removeSlotToTray(contextMenu.slot)}
+              className="block w-full px-3 py-1.5 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+            >
+              Remove to tray
+            </button>
+            <a
+              role="menuitem"
+              href={`/specimen/${publicSpecimenKey(menuSpecimen)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setContextMenu(null)}
+              className="block w-full border-t border-[var(--line-hairline)] px-3 py-1.5 text-left text-[var(--ink-muted)] hover:bg-[var(--bg-paper)] hover:text-[var(--ink-primary)]"
+            >
+              Open plate
+            </a>
+          </div>
+        );
+      })()}
 
       {/* Print-only full book layout (hidden on screen, rendered for Cmd+P PDF proofs) */}
       <div className="hidden print:block">

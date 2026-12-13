@@ -36,6 +36,8 @@ export type DensityPreset = "editorial100" | "1x1" | "2x2" | "3x3" | "4x4";
 
 export type FacingAlignment = "gutter" | "grouped" | "off";
 
+export type ScaleMatching = "cluster" | "closeToWide" | "wideToClose" | "off";
+
 export interface BookPage {
   id: string;
   layout: PageLayout;
@@ -49,10 +51,12 @@ export interface BookPlan {
   schemaVersion: 1;
   updatedAt: string;
   title: string;
+  coverSpecimenId?: string | null;
   targetPages: number;
   grouping: BookGrouping;
   preset: DensityPreset;
   facingAlignment?: FacingAlignment;
+  scaleMatching?: ScaleMatching;
   pages: BookPage[];
   excludedIds: string[];
 }
@@ -63,7 +67,9 @@ export interface BookGeneratorOptions {
   preset: DensityPreset;
   highResOnly: boolean;
   facingAlignment: FacingAlignment;
+  scaleMatching: ScaleMatching;
   includeSectionPages: boolean;
+  coverSpecimenId?: string | null;
   excludedIds?: string[];
 }
 
@@ -73,6 +79,16 @@ export const FACING_ALIGNMENT_OPTIONS: Array<{
 }> = [
   { id: "gutter", label: "Into gutter" },
   { id: "grouped", label: "Grouped" },
+  { id: "off", label: "Ignore" },
+];
+
+export const SCALE_MATCHING_OPTIONS: Array<{
+  id: ScaleMatching;
+  label: string;
+}> = [
+  { id: "cluster", label: "Match per page" },
+  { id: "closeToWide", label: "Close to wide" },
+  { id: "wideToClose", label: "Wide to close" },
   { id: "off", label: "Ignore" },
 ];
 
@@ -136,7 +152,13 @@ export function layoutCapacity(layout: PageLayout): number {
 export const DEFAULT_ESSAY_BODY = [
   "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket.",
   "It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed as I went about my days in town.",
-  "This volume gathers those sightings in sequence: named bags first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work.",
+  "What began as a few quick phone photos turned into a running street catalog. This volume gathers those sightings in sequence: named bags first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work.",
+].join("\n\n");
+
+export const DEFAULT_METHOD_BODY = [
+  "Every photograph in this book was taken on my phone while walking or cycling through Amsterdam. Back on my Mac, a custom curator app reads the album without touching the originals, strips camera metadata, and snaps public map coordinates to a 10-meter grid.",
+  "Once the archive grew past a few hundred sightings, sorting by hand broke the rhythm of shooting. I trained a local Apple Vision model on my own hand-verified tags. For each 4:5 plate, it extracts a visual FeaturePrint embedding for bag shape, samples a center-saddle HSV color histogram, runs Dutch and English OCR for store names, and runs attention saliency to measure how much of the frame the bag occupies.",
+  "That same local model drives the pacing of these pages. Named bag brands lead by street frequency, with unbranded and plain bags gathered toward the back. Within each section, saddles are aligned by direction so left pages face right into the spine and right pages face left, and plates are matched by relative bag scale so tight close-ups sit together and wider street views sit together.",
 ].join("\n\n");
 
 export const DEFAULT_COLOPHON_BODY = [
@@ -145,6 +167,34 @@ export const DEFAULT_COLOPHON_BODY = [
   "Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings.",
   "dry.michellzappa.com  /  @dry.ams",
 ].join("\n\n");
+
+/**
+ * Relative scale of the bag/saddle in the 4:5 frame (0 = wide/distant, 1 = tight close-up).
+ * Uses Apple Vision attention saliency coverage when available, falling back to
+ * focal length + digital zoom proxy until the Mac app finishes backfilling.
+ */
+export function subjectScale(specimen: BundleSpecimen): number {
+  const coverage = specimen.ml?.subjectFrameCoverage;
+  if (typeof coverage === "number" && Number.isFinite(coverage)) {
+    return Math.min(1, Math.max(0, coverage));
+  }
+  const focal = specimen.camera.focalLength35mm ?? 50;
+  const zoom = specimen.camera.digitalZoomRatio ?? 1;
+  const effectiveFocal = focal * Math.max(1, zoom);
+  // Map ~24mm..240mm onto 0.1..0.9
+  return Math.min(0.9, Math.max(0.1, (effectiveFocal - 24) / 240));
+}
+
+export function formatScaleLabel(specimen: BundleSpecimen): string {
+  const coverage = specimen.ml?.subjectFrameCoverage;
+  if (typeof coverage === "number" && Number.isFinite(coverage)) {
+    return `${Math.round(coverage * 100)}% frame`;
+  }
+  if (specimen.camera.focalLength35mm) {
+    return `${specimen.camera.focalLength35mm}mm`;
+  }
+  return "est. scale";
+}
 
 export function layoutGridClass(layout: PageLayout): string {
   switch (layout) {
@@ -268,7 +318,8 @@ function groupSpecimens(
   specimens: BundleSpecimen[],
   taxonomy: TaxonomyCatalog,
   grouping: BookGrouping,
-  facingAlignment: FacingAlignment
+  facingAlignment: FacingAlignment,
+  scaleMatching: ScaleMatching
 ): Array<{ key: string; label: string; items: BundleSpecimen[] }> {
   if (grouping === "chronological") {
     const sorted = [...specimens].sort((a, b) =>
@@ -381,9 +432,17 @@ function groupSpecimens(
     const scored = [...items].sort(
       (a, b) => specimenHeroScore(b) - specimenHeroScore(a)
     );
-    const ordered =
-      facingAlignment === "grouped" ? orderGroupedByFacing(scored) : scored;
-    return { key, label, items: ordered };
+    const hero = scored[0];
+    let rest = scored.slice(1);
+    if (scaleMatching === "cluster" || scaleMatching === "closeToWide") {
+      rest = [...rest].sort((a, b) => subjectScale(b) - subjectScale(a));
+    } else if (scaleMatching === "wideToClose") {
+      rest = [...rest].sort((a, b) => subjectScale(a) - subjectScale(b));
+    }
+    const ordered = hero ? [hero, ...rest] : rest;
+    const finalItems =
+      facingAlignment === "grouped" ? orderGroupedByFacing(ordered) : ordered;
+    return { key, label, items: finalItems };
   });
 
   groups.sort((a, b) => {
@@ -435,15 +494,18 @@ export function generateBookPlan(
     eligible,
     taxonomy,
     options.grouping,
-    options.facingAlignment
+    options.facingAlignment,
+    options.scaleMatching
   );
 
   // Book front matter:
   // p.1 (recto): Cover
   // p.2 (verso): Blank inside cover
-  // p.3 (recto): A few words from Michell
-  // p.4 (verso): Amsterdam sightings map
-  // p.5 (recto): Taxonomy graphs & color spectrum
+  // p.3 (recto): A note on the street
+  // p.4 (verso): How this book was made (Vision model, direction & scale matching)
+  // p.5 (recto): Amsterdam sightings map
+  // p.6 (verso): Field index graphs
+  // p.7 (recto): Distributions & 2D vision map
   const pages: BookPage[] = [
     {
       id: createPageId(),
@@ -463,6 +525,14 @@ export function generateBookPlan(
       title: "A note on the street",
       subtitle: "Michell Zappa, Amsterdam",
       body: DEFAULT_ESSAY_BODY,
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      layout: "essay",
+      title: "How this book was sequenced",
+      subtitle: "On-device Vision, direction & frame scale",
+      body: DEFAULT_METHOD_BODY,
       slots: [],
     },
     {
@@ -523,10 +593,12 @@ export function generateBookPlan(
       schemaVersion: 1,
       updatedAt: new Date().toISOString(),
       title: "Dry Amsterdam",
+      coverSpecimenId: options.coverSpecimenId ?? null,
       targetPages: options.targetPages,
       grouping: options.grouping,
       preset: options.preset,
       facingAlignment: options.facingAlignment,
+      scaleMatching: options.scaleMatching,
       pages,
       excludedIds: [...excludedSet],
     };
@@ -642,10 +714,12 @@ export function generateBookPlan(
     schemaVersion: 1,
     updatedAt: new Date().toISOString(),
     title: "Dry Amsterdam",
+    coverSpecimenId: options.coverSpecimenId ?? null,
     targetPages: options.targetPages,
     grouping: options.grouping,
     preset: options.preset,
     facingAlignment: options.facingAlignment,
+    scaleMatching: options.scaleMatching,
     pages,
     excludedIds: [...excludedSet],
   };
@@ -667,14 +741,16 @@ export function countGridBlanks(pages: BookPage[]): number {
 
 /**
  * Fills blank slots on partially filled grid pages by pulling sequential plates
- * forward from later grid pages (preferring the same chapter and matching
- * verso/recto saddle facing), then removes any grid pages emptied by reflow.
+ * forward from later grid pages (preferring the same chapter, matching
+ * verso/recto saddle facing, and closest relative bag scale), then removes any
+ * grid pages emptied by reflow.
  */
 export function reflowAndFillBlanks(
   pages: BookPage[],
   specimenById: Map<string, BundleSpecimen>,
   alignment: FacingAlignment,
-  lockedPageIds?: Set<string>
+  lockedPageIds?: Set<string>,
+  scaleMatching: ScaleMatching = "cluster"
 ): BookPage[] {
   const next = pages.map((p) => ({ ...p, slots: [...p.slots] }));
 
@@ -685,10 +761,16 @@ export function reflowAndFillBlanks(
     if (page.slots.length === 0 || page.slots.length >= cap) continue;
 
     const desired = alignment === "gutter" ? desiredFacingForPage(i) : null;
+    const existingScales = page.slots
+      .map((id) => specimenById.get(id))
+      .filter((s): s is BundleSpecimen => Boolean(s))
+      .map(subjectScale);
+    const avgScale =
+      existingScales.length > 0
+        ? existingScales.reduce((a, b) => a + b, 0) / existingScales.length
+        : null;
 
     while (page.slots.length < cap) {
-      // Find best donor plate from later non-locked grid pages:
-      // Priority: (same chapter + matching facing) -> (same chapter) -> (later chapter + matching facing) -> (later chapter).
       let bestDonor: { pageIdx: number; slotIdx: number; score: number } | null =
         null;
 
@@ -706,18 +788,21 @@ export function reflowAndFillBlanks(
           const facing = spec?.taxonomy.saddleFacing;
           const matchesFacing = desired !== null && facing === desired;
           const isNeutral = facing !== "left" && facing !== "right";
+          const scaleBonus =
+            scaleMatching !== "off" && avgScale !== null && spec
+              ? (1 - Math.abs(subjectScale(spec) - avgScale)) * 80
+              : 0;
 
           const score =
             (sameChapter ? 1000 : 0) +
-            (matchesFacing ? 100 : isNeutral ? 40 : 0) -
+            (matchesFacing ? 100 : isNeutral ? 40 : 0) +
+            scaleBonus -
             (j - i) * 2;
 
           if (!bestDonor || score > bestDonor.score) {
             bestDonor = { pageIdx: j, slotIdx: sIdx, score };
-            if (sameChapter && matchesFacing) break;
           }
         }
-        if (bestDonor && bestDonor.score >= 1098) break;
       }
 
       if (!bestDonor) break;
@@ -939,6 +1024,10 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
           ? parsed.updatedAt
           : new Date().toISOString(),
       title: typeof parsed.title === "string" ? parsed.title : "Dry Amsterdam",
+      coverSpecimenId:
+        typeof parsed.coverSpecimenId === "string"
+          ? parsed.coverSpecimenId
+          : null,
       targetPages:
         typeof parsed.targetPages === "number" && parsed.targetPages > 0
           ? parsed.targetPages
@@ -946,6 +1035,7 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       grouping: (parsed.grouping as BookGrouping) || "bagOrigin",
       preset: (parsed.preset as DensityPreset) || "editorial100",
       facingAlignment: (parsed.facingAlignment as FacingAlignment) || "gutter",
+      scaleMatching: (parsed.scaleMatching as ScaleMatching) || "cluster",
       pages,
       excludedIds: Array.isArray(parsed.excludedIds)
         ? parsed.excludedIds.filter((id): id is string => typeof id === "string")

@@ -309,7 +309,8 @@ public final class PhotoIngestionService {
             guard let hero = specimen.heroCapture, !hero.missingFromPhotos else { continue }
             let framing = lockedFourByFiveFraming(for: specimen)
             let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: hero.localIdentifier, framing: framing)
-            if bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp) == nil {
+            let cached = bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp)
+            if cached == nil || cached?.subjectFrameCoverage == nil {
                 return true
             }
         }

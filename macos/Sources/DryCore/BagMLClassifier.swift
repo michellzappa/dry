@@ -11,6 +11,8 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
     public let fullFeatureVector: [Float]
     public let colorHistogram: [Float]
     public let ocrTokens: [String]
+    /// Fraction of the 4:5 frame occupied by the primary salient subject (bag/saddle), in 0...1.
+    public let subjectFrameCoverage: Double?
     public let extractedAt: Date
 
     private enum CodingKeys: String, CodingKey {
@@ -20,6 +22,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         case fullFeatureVector
         case colorHistogram
         case ocrTokens
+        case subjectFrameCoverage
         case extractedAt
     }
 
@@ -30,6 +33,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         fullFeatureVector: [Float] = [],
         colorHistogram: [Float],
         ocrTokens: [String],
+        subjectFrameCoverage: Double? = nil,
         extractedAt: Date = Date()
     ) {
         self.specimenID = specimenID
@@ -38,6 +42,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         self.fullFeatureVector = fullFeatureVector
         self.colorHistogram = colorHistogram
         self.ocrTokens = ocrTokens
+        self.subjectFrameCoverage = subjectFrameCoverage
         self.extractedAt = extractedAt
     }
 
@@ -49,6 +54,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         fullFeatureVector = try container.decodeIfPresent([Float].self, forKey: .fullFeatureVector) ?? []
         colorHistogram = try container.decode([Float].self, forKey: .colorHistogram)
         ocrTokens = try container.decode([String].self, forKey: .ocrTokens)
+        subjectFrameCoverage = try container.decodeIfPresent(Double.self, forKey: .subjectFrameCoverage)
         extractedAt = try container.decode(Date.self, forKey: .extractedAt)
     }
 }

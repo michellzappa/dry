@@ -950,7 +950,8 @@ final class CentaurCorrectionTests: XCTestCase {
                 imageFingerprint: fp,
                 featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
                 colorHistogram: makeBlueHistogram(),
-                ocrTokens: []
+                ocrTokens: [],
+                subjectFrameCoverage: 0.32
             )
         )
 

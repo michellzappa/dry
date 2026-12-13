@@ -240,6 +240,7 @@
             "dominantColorHex": { "type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$" },
             "embeddingX": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
             "embeddingY": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "subjectFrameCoverage": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
             "ocrTokens": {
               "type": "array",
               "items": { "type": "string" }

@@ -525,6 +525,7 @@ public enum WebPlateBuilder {
             dominantColorHex: effective.dominantColorHex,
             embeddingX: mlContext.embeddings2D[specimen.id]?.x,
             embeddingY: mlContext.embeddings2D[specimen.id]?.y,
+            subjectFrameCoverage: record?.subjectFrameCoverage,
             ocrTokens: effective.ocrTokens
         ) : nil
 

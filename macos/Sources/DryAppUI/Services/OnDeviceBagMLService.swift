@@ -133,8 +133,10 @@ public final class OnDeviceBagMLService: Sendable {
             let fullFeatureRequest = VNGenerateImageFeaturePrintRequest()
             fullFeatureRequest.imageCropAndScaleOption = .scaleFit
 
+            let saliencyRequest = VNGenerateAttentionBasedSaliencyImageRequest()
+
             let fullHandler = VNImageRequestHandler(cgImage: cropped, options: [:])
-            try fullHandler.perform([textRequest, fullFeatureRequest])
+            try fullHandler.perform([textRequest, fullFeatureRequest, saliencyRequest])
 
             let fullFeatureVector: [Float]
             if let fullObservation = fullFeatureRequest.results?.first as? VNFeaturePrintObservation {
@@ -143,6 +145,10 @@ public final class OnDeviceBagMLService: Sendable {
             } else {
                 fullFeatureVector = []
             }
+
+            let subjectFrameCoverage = Self.computeSubjectFrameCoverage(
+                from: saliencyRequest.results?.first as? VNSaliencyImageObservation
+            )
 
             let ocrTokens = (textRequest.results ?? [])
                 .compactMap { $0.topCandidates(1).first?.string }
@@ -156,6 +162,7 @@ public final class OnDeviceBagMLService: Sendable {
                 fullFeatureVector: fullFeatureVector,
                 colorHistogram: colorHistogram,
                 ocrTokens: ocrTokens,
+                subjectFrameCoverage: subjectFrameCoverage,
                 extractedAt: Date()
             )
         }.value
@@ -373,6 +380,47 @@ public final class OnDeviceBagMLService: Sendable {
         default:
             throw OnDeviceBagMLError.unsupportedFeatureElementType
         }
+    }
+
+    /// Measures how much of the 4:5 frame the primary salient subject (bag/saddle) occupies (0...1).
+    private static func computeSubjectFrameCoverage(from observation: VNSaliencyImageObservation?) -> Double? {
+        guard let observation else { return nil }
+        if let objects = observation.salientObjects, !objects.isEmpty {
+            let center = CGPoint(x: 0.5, y: 0.5)
+            // Prefer the largest salient box containing or closest to the frame center.
+            let ranked = objects.sorted { lhs, rhs in
+                let lhsContains = lhs.boundingBox.contains(center)
+                let rhsContains = rhs.boundingBox.contains(center)
+                if lhsContains != rhsContains { return lhsContains }
+                return (lhs.boundingBox.width * lhs.boundingBox.height) > (rhs.boundingBox.width * rhs.boundingBox.height)
+            }
+            if let primary = ranked.first {
+                let area = Double(primary.boundingBox.width * primary.boundingBox.height)
+                let clamped = min(max(area, 0.01), 1.0)
+                return (clamped * 10_000).rounded() / 10_000
+            }
+        }
+
+        // Fallback: fraction of saliency heatmap pixels above 0.5 intensity.
+        let buffer = observation.pixelBuffer
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+        guard width > 0, height > 0 else { return nil }
+
+        var activeCount = 0
+        for y in 0..<height {
+            let row = base.advanced(by: y * bytesPerRow).assumingMemoryBound(to: Float32.self)
+            for x in 0..<width where row[x] >= 0.5 {
+                activeCount += 1
+            }
+        }
+        let ratio = Double(activeCount) / Double(width * height)
+        let clamped = min(max(ratio, 0.01), 1.0)
+        return (clamped * 10_000).rounded() / 10_000
     }
 
     private static func sanitizeFolderToken(_ raw: String) -> String {
