@@ -716,12 +716,12 @@ export function generateBookPlan(
   }
 
   // Editorial mix targeting ~targetPages (default 100):
-  // Give major chapters a 1x1 hero opener (plus any user-pinned 1x1 heroes), then pick
-  // 2x2 / 3x3 / 4x4 dynamically to stay close to the page budget.
+  // Start every chapter (named brands with >= 4 plates + Night chapter) with a large 1x1 hero opener
+  // (plus any user-pinned 1x1 heroes), then pick 2x2 / 3x3 / 4x4 dynamically to stay close to the page budget.
   const majorGroups = groups.filter(
-    (g) => isNamedGroup(g.key) && g.items.length >= 8
+    (g) => (isNamedGroup(g.key) || g.key === "__night__") && g.items.length >= 4
   );
-  const heroGroupKeys = new Set(majorGroups.slice(0, 14).map((g) => g.key));
+  const heroGroupKeys = new Set(majorGroups.slice(0, 22).map((g) => g.key));
 
   const frontAndBackPages = pages.length + 1; // front matter + colophon
   const plannedFixedPages =

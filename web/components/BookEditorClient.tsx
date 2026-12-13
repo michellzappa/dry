@@ -231,9 +231,21 @@ export function BookEditorClient({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: serialized,
-      }).catch(() => {
-        // LocalStorage backup remains intact if offline.
-      });
+      })
+        .then((res) => {
+          if (res.ok) {
+            setStatusMessage(
+              `Synced to R2 (${plan.pages.length}p${
+                (plan.pinnedHeroIds?.length ?? 0) > 0
+                  ? ` · ${plan.pinnedHeroIds?.length} pinned 1x1`
+                  : ""
+              }).`
+            );
+          }
+        })
+        .catch(() => {
+          // LocalStorage backup remains intact if offline.
+        });
     }, 800);
 
     return () => window.clearTimeout(timer);
