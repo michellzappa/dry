@@ -8,7 +8,18 @@ import {
 } from "@/lib/format";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 
-export type PageLayout = "1x1" | "2x2" | "3x3" | "4x4" | "section" | "blank";
+export type PageLayout =
+  | "1x1"
+  | "2x2"
+  | "3x3"
+  | "4x4"
+  | "section"
+  | "blank"
+  | "essay"
+  | "map"
+  | "stats"
+  | "distributions"
+  | "colophon";
 
 export type BookGrouping =
   | "bagOrigin"
@@ -30,6 +41,7 @@ export interface BookPage {
   layout: PageLayout;
   title?: string;
   subtitle?: string;
+  body?: string;
   slots: string[];
 }
 
@@ -91,6 +103,11 @@ export const LAYOUT_OPTIONS: Array<{ id: PageLayout; label: string }> = [
   { id: "2x2", label: "2x2" },
   { id: "3x3", label: "3x3" },
   { id: "4x4", label: "4x4" },
+  { id: "essay", label: "Essay" },
+  { id: "map", label: "Map" },
+  { id: "stats", label: "Graphs" },
+  { id: "distributions", label: "Distribs" },
+  { id: "colophon", label: "Colophon" },
   { id: "section", label: "Title" },
   { id: "blank", label: "Blank" },
 ];
@@ -107,9 +124,27 @@ export function layoutCapacity(layout: PageLayout): number {
       return 16;
     case "section":
     case "blank":
+    case "essay":
+    case "map":
+    case "stats":
+    case "distributions":
+    case "colophon":
       return 0;
   }
 }
+
+export const DEFAULT_ESSAY_BODY = [
+  "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket.",
+  "It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed as I went about my days in town.",
+  "This volume gathers those sightings in sequence: named bags first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work.",
+].join("\n\n");
+
+export const DEFAULT_COLOPHON_BODY = [
+  "Dry Amsterdam, Volume I",
+  "Photographed in Amsterdam by Michell Zappa.",
+  "Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings.",
+  "dry.michellzappa.com  /  @dry.ams",
+].join("\n\n");
 
 export function layoutGridClass(layout: PageLayout): string {
   switch (layout) {
@@ -403,6 +438,12 @@ export function generateBookPlan(
     options.facingAlignment
   );
 
+  // Book front matter:
+  // p.1 (recto): Cover
+  // p.2 (verso): Blank inside cover
+  // p.3 (recto): A few words from Michell
+  // p.4 (verso): Amsterdam sightings map
+  // p.5 (recto): Taxonomy graphs & color spectrum
   const pages: BookPage[] = [
     {
       id: createPageId(),
@@ -411,7 +452,49 @@ export function generateBookPlan(
       subtitle: `${eligible.length} sightings`,
       slots: [],
     },
+    {
+      id: createPageId(),
+      layout: "blank",
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      layout: "essay",
+      title: "A note on the street",
+      subtitle: "Michell Zappa, Amsterdam",
+      body: DEFAULT_ESSAY_BODY,
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      layout: "map",
+      title: "Where I spend my days",
+      subtitle: "Amsterdam, 10 m grid",
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      layout: "stats",
+      title: "Field index",
+      subtitle: `${eligible.length} sightings`,
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      layout: "distributions",
+      title: "Distributions & vision map",
+      subtitle: "Color, posture, and 2D similarity",
+      slots: [],
+    },
   ];
+
+  const colophonPage: BookPage = {
+    id: createPageId(),
+    layout: "colophon",
+    title: "Colophon",
+    body: DEFAULT_COLOPHON_BODY,
+    slots: [],
+  };
 
   if (options.preset !== "editorial100") {
     for (const group of groups) {
@@ -434,6 +517,7 @@ export function generateBookPlan(
         )
       );
     }
+    pages.push(colophonPage);
 
     return {
       schemaVersion: 1,
@@ -456,8 +540,9 @@ export function generateBookPlan(
   );
   const heroGroupKeys = new Set(majorGroups.slice(0, 14).map((g) => g.key));
 
+  const frontAndBackPages = pages.length + 1; // 5 front matter + 1 colophon
   const plannedFixedPages =
-    1 +
+    frontAndBackPages +
     heroGroupKeys.size * (options.includeSectionPages ? 2 : 1);
   const remainingBudget = Math.max(12, options.targetPages - plannedFixedPages);
   const nonHeroCount = Math.max(0, eligible.length - heroGroupKeys.size);
@@ -550,6 +635,8 @@ export function generateBookPlan(
       platesLeft = Math.max(0, platesLeft - batch.length);
     }
   }
+
+  pages.push(colophonPage);
 
   return {
     schemaVersion: 1,
@@ -822,6 +909,11 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
       "4x4",
       "section",
       "blank",
+      "essay",
+      "map",
+      "stats",
+      "distributions",
+      "colophon",
     ]);
     const pages: BookPage[] = parsed.pages
       .filter(
@@ -836,6 +928,7 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
         layout: p.layout,
         title: typeof p.title === "string" ? p.title : undefined,
         subtitle: typeof p.subtitle === "string" ? p.subtitle : undefined,
+        body: typeof p.body === "string" ? p.body : undefined,
         slots: p.slots.filter((id): id is string => typeof id === "string"),
       }));
 

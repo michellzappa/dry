@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  BookDistributionsPage,
+  BookMapPage,
+  BookStatsPage,
+} from "@/components/BookEditorialPages";
 import { DryBookCover } from "@/components/DryBookCover";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { IndexSelect } from "@/components/ui/IndexSelect";
@@ -292,6 +297,11 @@ export function BookEditorClient({
       "4x4": 0,
       section: 0,
       blank: 0,
+      essay: 0,
+      map: 0,
+      stats: 0,
+      distributions: 0,
+      colophon: 0,
     };
     if (!plan) return counts;
     for (const p of plan.pages) {
@@ -347,7 +357,7 @@ export function BookEditorClient({
 
   const handleUpdatePageText = (
     pageIndex: number,
-    field: "title" | "subtitle",
+    field: "title" | "subtitle" | "body",
     value: string
   ) => {
     updatePlan((prev) => {
@@ -644,6 +654,73 @@ export function BookEditorClient({
               <span className="mono-meta text-[11px] uppercase tracking-widest text-[var(--ink-muted)]">
                 Blank page
               </span>
+            ) : page.layout === "essay" ? (
+              <div className="flex h-full w-full flex-col justify-between gap-3 py-2 text-left">
+                <div className="space-y-1">
+                  <input
+                    type="text"
+                    value={page.title || ""}
+                    onChange={(e) =>
+                      handleUpdatePageText(pageIndex, "title", e.target.value)
+                    }
+                    placeholder="Title"
+                    aria-label={`Essay title for page ${pageNum}`}
+                    className="index-input text-base font-semibold tracking-tight"
+                  />
+                </div>
+                <textarea
+                  value={page.body || ""}
+                  onChange={(e) =>
+                    handleUpdatePageText(pageIndex, "body", e.target.value)
+                  }
+                  aria-label={`Essay text for page ${pageNum}`}
+                  className="h-full w-full flex-1 resize-none border-0 bg-transparent text-xs leading-relaxed text-[var(--ink-primary)] focus:outline-none sm:text-[13px]"
+                />
+                <input
+                  type="text"
+                  value={page.subtitle || ""}
+                  onChange={(e) =>
+                    handleUpdatePageText(pageIndex, "subtitle", e.target.value)
+                  }
+                  placeholder="Signature"
+                  aria-label={`Essay signature for page ${pageNum}`}
+                  className="index-input mono-meta text-[11px] text-[var(--ink-muted)]"
+                />
+              </div>
+            ) : page.layout === "map" ? (
+              <BookMapPage
+                specimens={specimens}
+                title={page.title}
+                subtitle={page.subtitle}
+              />
+            ) : page.layout === "stats" ? (
+              <BookStatsPage
+                specimens={specimens}
+                taxonomy={taxonomy}
+                title={page.title}
+                subtitle={page.subtitle}
+              />
+            ) : page.layout === "distributions" ? (
+              <BookDistributionsPage
+                specimens={specimens}
+                taxonomy={taxonomy}
+                mlSummary={bundle.mlSummary}
+                title={page.title}
+                subtitle={page.subtitle}
+              />
+            ) : page.layout === "colophon" ? (
+              <div className="flex h-full w-full flex-col justify-end gap-3 pb-4 text-left">
+                <p className="meta-label">{page.title || "Colophon"}</p>
+                <textarea
+                  value={page.body || ""}
+                  onChange={(e) =>
+                    handleUpdatePageText(pageIndex, "body", e.target.value)
+                  }
+                  rows={8}
+                  aria-label={`Colophon text for page ${pageNum}`}
+                  className="mono-meta w-full resize-none border-0 bg-transparent text-[11px] leading-relaxed text-[var(--ink-muted)] focus:outline-none"
+                />
+              </div>
             ) : page.layout === "section" && pageIndex === 0 ? (
               <div className="flex w-full flex-col items-center gap-4">
                 <DryBookCover size="lg" mediaBaseUrl={mediaBaseUrl} />
@@ -1177,10 +1254,15 @@ export function BookEditorClient({
               }
               return (
                 <div className="flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-1.5">
-                  {page.layout === "section" ? (
+                  {page.layout === "section" ||
+                  page.layout === "essay" ||
+                  page.layout === "map" ||
+                  page.layout === "stats" ||
+                  page.layout === "distributions" ||
+                  page.layout === "colophon" ? (
                     <div className="flex flex-1 flex-col items-center justify-center px-1 text-center">
                       <span className="line-clamp-2 text-[9px] font-semibold leading-tight text-[var(--ink-primary)]">
-                        {page.title || "Section"}
+                        {page.title || page.layout}
                       </span>
                     </div>
                   ) : page.layout === "blank" ? (
@@ -1304,7 +1386,49 @@ export function BookEditorClient({
               <span>Dry Amsterdam</span>
             </div>
             <div className="my-4 flex flex-1 items-center justify-center">
-              {page.layout === "section" ? (
+              {page.layout === "essay" ? (
+                <div className="mx-auto max-w-md space-y-4 text-left">
+                  <h2 className="text-xl font-semibold">{page.title}</h2>
+                  {(page.body || "").split(/\n\n+/).map((para, pIdx) => (
+                    <p key={pIdx} className="text-sm leading-relaxed">
+                      {para}
+                    </p>
+                  ))}
+                  {page.subtitle && (
+                    <p className="mono-meta pt-2 text-xs text-[#6b6b6b]">
+                      {page.subtitle}
+                    </p>
+                  )}
+                </div>
+              ) : page.layout === "map" ? (
+                <BookMapPage
+                  specimens={specimens}
+                  title={page.title}
+                  subtitle={page.subtitle}
+                />
+              ) : page.layout === "stats" ? (
+                <BookStatsPage
+                  specimens={specimens}
+                  taxonomy={taxonomy}
+                  title={page.title}
+                  subtitle={page.subtitle}
+                />
+              ) : page.layout === "distributions" ? (
+                <BookDistributionsPage
+                  specimens={specimens}
+                  taxonomy={taxonomy}
+                  mlSummary={bundle.mlSummary}
+                  title={page.title}
+                  subtitle={page.subtitle}
+                />
+              ) : page.layout === "colophon" ? (
+                <div className="mt-auto w-full max-w-md space-y-2 text-left">
+                  <p className="meta-label">{page.title || "Colophon"}</p>
+                  <p className="mono-meta whitespace-pre-line text-xs leading-relaxed text-[#6b6b6b]">
+                    {page.body}
+                  </p>
+                </div>
+              ) : page.layout === "section" ? (
                 <div className="text-center">
                   <h2 className="text-2xl font-semibold">{page.title}</h2>
                   {page.subtitle && (
