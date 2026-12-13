@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BIKE_STATE_FALLBACK_OPTIONS,
   SADDLE_FACING_FALLBACK_OPTIONS,
@@ -11,6 +11,29 @@ import {
 } from "@/lib/format";
 import type { BundleMLSummary, BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 
+interface RawBuurtFeature {
+  buurtCode: string | null;
+  buurtName: string | null;
+  wijkName: string | null;
+  stadsdeelName: string | null;
+  polygons: number[][][][];
+}
+
+interface RawBuurtFile {
+  features: RawBuurtFeature[];
+}
+
+let cachedBuurtenPromise: Promise<RawBuurtFile | null> | null = null;
+
+function loadBuurtenGeo(): Promise<RawBuurtFile | null> {
+  if (!cachedBuurtenPromise) {
+    cachedBuurtenPromise = fetch("/data/amsterdam-buurten.json")
+      .then((res) => (res.ok ? (res.json() as Promise<RawBuurtFile>) : null))
+      .catch(() => null);
+  }
+  return cachedBuurtenPromise;
+}
+
 interface BookMapPageProps {
   specimens: BundleSpecimen[];
   title?: string;
@@ -18,16 +41,27 @@ interface BookMapPageProps {
 }
 
 /**
- * Print-ready monochrome SVG map of Amsterdam sightings (10m grid).
- * Projects WGS84 coordinates using Amsterdam's latitude cosine scale so
- * aspect ratio matches the city's true proportions with zero tile dependency.
+ * Print-ready SVG map of Amsterdam sightings (10m grid) over Amsterdam
+ * neighborhood/canal outlines from /data/amsterdam-buurten.json.
  */
 export function BookMapPage({
   specimens,
   title = "Where I spend my days",
   subtitle = "Amsterdam, 10 m grid",
 }: BookMapPageProps) {
-  const { points, districtTop, mappedCount } = useMemo(() => {
+  const [buurten, setBuurten] = useState<RawBuurtFile | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadBuurtenGeo().then((data) => {
+      if (active && data) setBuurten(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const { points, buurtPaths, districtTop, mappedCount } = useMemo(() => {
     const withCoords = specimens.filter(
       (s) =>
         typeof s.location.latitude === "number" &&
@@ -35,12 +69,12 @@ export function BookMapPage({
         !s.location.outsideAmsterdam
     );
 
-    // Group coincident snapped spots so repeated locations get larger dots.
     const spotMap = new Map<
       string,
       { lat: number; lon: number; count: number; color: string | null }
     >();
     const districtCounts = new Map<string, number>();
+    const activeBuurts = new Set<string>();
 
     for (const s of withCoords) {
       const lat = s.location.latitude as number;
@@ -59,22 +93,25 @@ export function BookMapPage({
       }
       const d = s.location.stadsdeelName || "Amsterdam";
       districtCounts.set(d, (districtCounts.get(d) || 0) + 1);
+      if (s.location.buurtCode) activeBuurts.add(s.location.buurtCode);
     }
 
     const spots = [...spotMap.values()];
     if (spots.length === 0) {
-      return { points: [], districtTop: [], mappedCount: 0 };
+      return { points: [], buurtPaths: [], districtTop: [], mappedCount: 0 };
     }
 
-    // Use 2%–98% trimmed bounds so one outlier doesn't crush central Amsterdam.
+    // Use 2%-98% trimmed bounds with a little breathing room around central Amsterdam.
     const lats = spots.map((p) => p.lat).sort((a, b) => a - b);
     const lons = spots.map((p) => p.lon).sort((a, b) => a - b);
     const loIdx = Math.floor(spots.length * 0.02);
     const hiIdx = Math.max(loIdx, Math.ceil(spots.length * 0.98) - 1);
-    const minLat = lats[loIdx];
-    const maxLat = lats[hiIdx];
-    const minLon = lons[loIdx];
-    const maxLon = lons[hiIdx];
+    const padLat = Math.max(0.004, (lats[hiIdx] - lats[loIdx]) * 0.14);
+    const padLon = Math.max(0.006, (lons[hiIdx] - lons[loIdx]) * 0.14);
+    const minLat = lats[loIdx] - padLat;
+    const maxLat = lats[hiIdx] + padLat;
+    const minLon = lons[loIdx] - padLon;
+    const maxLon = lons[hiIdx] + padLon;
 
     const cosLat = Math.cos((52.37 * Math.PI) / 180);
     const spanX = Math.max(0.002, (maxLon - minLon) * cosLat);
@@ -82,7 +119,7 @@ export function BookMapPage({
 
     const viewW = 360;
     const viewH = 320;
-    const pad = 20;
+    const pad = 10;
     const scale = Math.min(
       (viewW - pad * 2) / spanX,
       (viewH - pad * 2) / spanY
@@ -90,20 +127,54 @@ export function BookMapPage({
     const offsetX = (viewW - spanX * scale) / 2;
     const offsetY = (viewH - spanY * scale) / 2;
 
+    const projectX = (lon: number) => offsetX + (lon - minLon) * cosLat * scale;
+    const projectY = (lat: number) => viewH - (offsetY + (lat - minLat) * scale);
+
+    const paths: Array<{ d: string; hasSightings: boolean }> = [];
+    if (buurten) {
+      for (const feature of buurten.features) {
+        const parts: string[] = [];
+        let intersectsView = false;
+        for (const polygon of feature.polygons) {
+          for (const ring of polygon) {
+            if (ring.length < 3) continue;
+            const coords: string[] = [];
+            // Light decimation on dense rings keeps SVG super snappy for print & flatplan.
+            const step = ring.length > 80 ? 2 : 1;
+            for (let i = 0; i < ring.length; i += step) {
+              const [lon, lat] = ring[i];
+              const x = projectX(lon);
+              const y = projectY(lat);
+              if (x >= -20 && x <= viewW + 20 && y >= -20 && y <= viewH + 20) {
+                intersectsView = true;
+              }
+              coords.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+            }
+            if (coords.length >= 3) {
+              parts.push(`M${coords.join("L")}Z`);
+            }
+          }
+        }
+        if (intersectsView && parts.length > 0) {
+          paths.push({
+            d: parts.join(""),
+            hasSightings: Boolean(
+              feature.buurtCode && activeBuurts.has(feature.buurtCode)
+            ),
+          });
+        }
+      }
+    }
+
     const projected = spots
-      .filter(
-        (p) =>
-          p.lat >= minLat - spanY * 0.12 &&
-          p.lat <= maxLat + spanY * 0.12 &&
-          p.lon >= minLon - (spanX / cosLat) * 0.12 &&
-          p.lon <= maxLon + (spanX / cosLat) * 0.12
-      )
       .map((p) => ({
-        x: offsetX + (p.lon - minLon) * cosLat * scale,
-        y: viewH - (offsetY + (p.lat - minLat) * scale),
-        r: Math.min(6.5, 1.8 + Math.sqrt(p.count - 1) * 1.4),
+        x: projectX(p.lon),
+        y: projectY(p.lat),
+        r: Math.min(6, 1.9 + Math.sqrt(p.count - 1) * 1.35),
         count: p.count,
-      }));
+        color: p.color,
+      }))
+      .filter((pt) => pt.x >= 0 && pt.x <= viewW && pt.y >= 0 && pt.y <= viewH);
 
     const top = [...districtCounts.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -111,10 +182,11 @@ export function BookMapPage({
 
     return {
       points: projected,
+      buurtPaths: paths,
       districtTop: top,
       mappedCount: withCoords.length,
     };
-  }, [specimens]);
+  }, [specimens, buurten]);
 
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3">
@@ -125,40 +197,42 @@ export function BookMapPage({
         </h3>
       </div>
 
-      <div className="flex flex-1 items-center justify-center border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+      <div className="flex flex-1 items-center justify-center overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
         <svg
           viewBox="0 0 360 320"
           className="h-full w-full"
           role="img"
-          aria-label="Amsterdam sightings scatter map"
+          aria-label="Amsterdam neighborhood map with electric bike sighting markers"
         >
-          {/* Subtle coordinate crosshair grid */}
-          <line
-            x1="180"
-            y1="12"
-            x2="180"
-            y2="308"
-            stroke="var(--line-hairline)"
-            strokeWidth="0.75"
-          />
-          <line
-            x1="12"
-            y1="160"
-            x2="348"
-            y2="160"
-            stroke="var(--line-hairline)"
-            strokeWidth="0.75"
-          />
-          {points.map((pt, idx) => (
-            <circle
-              key={idx}
-              cx={pt.x}
-              cy={pt.y}
-              r={pt.r}
-              fill="var(--ink-primary)"
-              fillOpacity={pt.count > 1 ? 0.78 : 0.62}
-            />
-          ))}
+          {/* Amsterdam neighborhood & canal landmass outlines */}
+          <g>
+            {buurtPaths.map((poly, idx) => (
+              <path
+                key={idx}
+                d={poly.d}
+                fill="var(--bg-surface)"
+                fillOpacity={poly.hasSightings ? 0.95 : 0.45}
+                stroke="var(--line-hairline)"
+                strokeWidth={poly.hasSightings ? 0.7 : 0.45}
+              />
+            ))}
+          </g>
+
+          {/* 10m sighting markers */}
+          <g>
+            {points.map((pt, idx) => (
+              <circle
+                key={idx}
+                cx={pt.x}
+                cy={pt.y}
+                r={pt.r}
+                fill={pt.color || "var(--ink-primary)"}
+                fillOpacity={pt.count > 1 ? 0.88 : 0.82}
+                stroke="var(--bg-surface)"
+                strokeWidth="0.6"
+              />
+            ))}
+          </g>
         </svg>
       </div>
 
