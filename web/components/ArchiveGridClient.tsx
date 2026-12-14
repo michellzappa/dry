@@ -613,7 +613,7 @@ export function ArchiveGridClient({
   // full rows on 2-, 3-, and 4-column grids, and never near the very end.
   const waitlistBreakpoints = useMemo(() => {
     const spots = new Set<number>();
-    const candidates = [24, 108, 228, 396];
+    const candidates = [12, 72, 168, 324];
     for (const afterCount of candidates) {
       if (filtered.length >= afterCount + 8) {
         spots.add(afterCount);

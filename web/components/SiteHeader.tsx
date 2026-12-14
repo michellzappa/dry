@@ -83,7 +83,7 @@ export function SiteHeader() {
             href={localizePath("/print", locale)}
             className={navLinkClass(barePath === "/print")}
           >
-            {locale === "nl" ? "Boek" : "Print"}
+            {locale === "nl" ? "Boek" : "Book"}
           </Link>
           <Link
             href={localizePath("/about", locale)}

@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { DryBookCover } from "@/components/DryBookCover";
-import { type Locale, getSiteCopy, getUiCopy } from "@/lib/i18n";
+import { type Locale, getSiteCopy, getUiCopy, localizePath } from "@/lib/i18n";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const WAITLIST_SUBSCRIBED_KEY = "dry-print-waitlist-subscribed";
@@ -139,15 +140,32 @@ export function PrintWaitlistForm({
       >
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-6">
-            <DryBookCover size="md" mediaBaseUrl={mediaBaseUrl} />
+            <Link
+              href={localizePath("/print", locale)}
+              aria-label={ui.print.volumeHeading(siteCopy.siteName)}
+              className="shrink-0 transition-opacity hover:opacity-90"
+            >
+              <DryBookCover size="md" mediaBaseUrl={mediaBaseUrl} />
+            </Link>
             <div className="max-w-md space-y-1.5">
               <p className="meta-label">{copy.heading}</p>
               <p className="text-base font-medium tracking-tight text-[var(--ink-primary)]">
-                {ui.print.volumeHeading(siteCopy.siteName)}
+                <Link
+                  href={localizePath("/print", locale)}
+                  className="hover:underline underline-offset-4"
+                >
+                  {ui.print.volumeHeading(siteCopy.siteName)}
+                </Link>
               </p>
               <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
                 {copy.body}
               </p>
+              <Link
+                href={localizePath("/print", locale)}
+                className="text-action inline-block pt-1"
+              >
+                {locale === "nl" ? "Blader door het boek" : "Preview the book"}
+              </Link>
             </div>
           </div>
 

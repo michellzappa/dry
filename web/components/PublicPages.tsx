@@ -28,6 +28,12 @@ export function ArchivePageView({ locale = "en" }: { locale?: Locale }) {
           {siteCopy.home.intro}
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <Link
+            href={localizePath("/print", locale)}
+            className="text-action inline-block"
+          >
+            {locale === "nl" ? "Boek Deel I" : "Volume I book"}
+          </Link>
           <a href={FEED_PATH} className="text-action inline-block">
             {siteCopy.home.feedCta}
           </a>
@@ -152,6 +158,11 @@ export function PrintPageView({ locale = "en" }: { locale?: Locale }) {
         <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
           {ui.print.intro}
         </p>
+        <div>
+          <a href="#print" className="text-action inline-block">
+            {ui.print.viewer.joinWaitlist}
+          </a>
+        </div>
       </section>
 
       <BookPreviewClient
