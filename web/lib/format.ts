@@ -29,6 +29,20 @@ const amsterdamHourFormatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Europe/Amsterdam",
 });
 
+const amsterdamClockFormatter = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+  timeZone: "Europe/Amsterdam",
+});
+
+/** 24-hour HH:MM in Amsterdam time, or null for an invalid timestamp. */
+export function formatAmsterdamTime(capturedAt: string): string | null {
+  const date = new Date(capturedAt);
+  if (Number.isNaN(date.getTime())) return null;
+  return amsterdamClockFormatter.format(date);
+}
+
 export function timeOfDayFor(capturedAt: string): TimeOfDayBucket | null {
   const date = new Date(capturedAt);
   if (Number.isNaN(date.getTime())) return null;

@@ -39,6 +39,9 @@ export function SiteHeader() {
           <Link href="/map" className={navLinkClass(pathname === "/map")}>
             Map
           </Link>
+          <Link href="/print" className={navLinkClass(pathname === "/print")}>
+            Print
+          </Link>
           <Link href="/about" className={navLinkClass(pathname === "/about")}>
             About
           </Link>
