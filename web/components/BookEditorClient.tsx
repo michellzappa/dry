@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookDistributionsPage,
   BookMapPage,
+  BookMethodPage,
   BookProcessPage,
   BookStatsPage,
+  methodVariantForSlotKey,
 } from "@/components/BookEditorialPages";
 import { DryBookCover } from "@/components/DryBookCover";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
@@ -868,6 +870,17 @@ export function BookEditorClient({
               <span className="mono-meta text-[11px] uppercase tracking-widest text-[var(--ink-muted)]">
                 Blank page
               </span>
+            ) : page.layout === "essay" && methodVariantForSlotKey(page.slotKey) ? (
+              <BookMethodPage
+                variant={methodVariantForSlotKey(page.slotKey)!}
+                title={page.title}
+                subtitle={page.subtitle}
+                body={page.body}
+                specimens={specimens}
+                taxonomy={taxonomy}
+                mlSummary={bundle.mlSummary}
+                mediaBaseUrl={mediaBaseUrl}
+              />
             ) : page.layout === "essay" ? (
               <div className="flex h-full w-full flex-col justify-between gap-3 py-2 text-left">
                 <div className="space-y-1">
@@ -1755,7 +1768,20 @@ export function BookEditorClient({
               <span>Dry Amsterdam</span>
             </div>
             <div className="my-4 flex flex-1 items-center justify-center">
-              {page.layout === "essay" ? (
+              {page.layout === "essay" && methodVariantForSlotKey(page.slotKey) ? (
+                <div className="h-full w-full">
+                  <BookMethodPage
+                    variant={methodVariantForSlotKey(page.slotKey)!}
+                    title={page.title}
+                    subtitle={page.subtitle}
+                    body={page.body}
+                    specimens={specimens}
+                    taxonomy={taxonomy}
+                    mlSummary={bundle.mlSummary}
+                    mediaBaseUrl={mediaBaseUrl}
+                  />
+                </div>
+              ) : page.layout === "essay" ? (
                 <div className="mx-auto max-w-md space-y-4 text-left">
                   <h2 className="text-xl font-semibold">{page.title}</h2>
                   {(page.body || "").split(/\n\n+/).map((para, pIdx) => (

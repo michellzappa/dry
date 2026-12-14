@@ -172,28 +172,39 @@ export function layoutCapacity(layout: PageLayout): number {
 export const DEFAULT_ESSAY_BODY = [
   "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast got to me.",
   "The oldest photo in this book is from March 2024, days after I last moved back to Amsterdam. I do not own an electric bike and I barely cycle; I get around almost entirely on foot in my own buurt. Walking the same streets every day, I started noticing covered saddles everywhere and dropping the shots into an Apple Photos album. For a long time that was all it was: a messy, chronological pile of photos on my phone, full of duplicates, uneven framing, and my own walking bias.",
-  "Sorting hundreds of shots by hand would have killed the project, so I used AI to build a small Mac app, and inside it trained a local vision model to sort the jumble for me. I tag a handful of bags myself, and the software handles the rest: grouping duplicates, reading printed shop names, separating bag colour from store brand, and measuring which way each saddle faces and how much of the frame it fills.",
-  "That made it possible to present the collection in a sensible order instead of the jumble it was made in. Named bags come first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work, and a closing sequence photographed after dark.",
+  "Sorting hundreds of shots by hand would have killed the curiosity, so I treated it as a centaur project: half human, half machine. I used AI to build a small Mac app around a local vision model, learning with the software as I went. I decide what matters and tag a handful of bags myself; the machine handles the work I could never do manually, grouping duplicates, reading printed shop names, separating bag colour from store brand, and measuring which way each saddle faces and how much of the frame it fills.",
+  "What came out the other side is not a complete survey of Amsterdam, just one walker's record of a small local habit. Nearly half the bikes in these pages were photographed on days when it did not rain at all. The bags just stay on, waiting for the next cloud.",
 ].join("\n\n");
 
 export const DEFAULT_ESSAY_BODY_NL = [
   "In Amsterdam laten mensen elektrische fietsen van duizenden euro's het hele jaar op straat staan, de helft van de tijd niet eens ergens aan vast, en houden ze het zadel droog met een supermarkttasje of wat voor stukje plastic er in hun zak zat. Daar is echt alledaags vertrouwen voor nodig, en een heel Nederlandse nuchterheid, om die combinatie volkomen gewoon te vinden. Dat contrast liet me niet meer los.",
   "De oudste foto in dit boek is van maart 2024, een paar dagen nadat ik voor het laatst terugverhuisde naar Amsterdam. Ik heb geen elektrische fiets en fiets nauwelijks; ik verplaats me bijna volledig te voet door mijn eigen buurt. Omdat ik elke dag door dezelfde straten loop, begonnen de bedekte zadels me overal op te vallen en verzamelde ik ze in een Apple Foto's-album. Lange tijd was het niets meer dan een rommelige, chronologische stapel foto's op mijn telefoon, vol dubbele opnamen, wisselende uitsneden en mijn eigen looproutes.",
-  "Honderden foto's met de hand uitzoeken had het project de das omgedaan, dus gebruikte ik AI om een kleine Mac-app te bouwen, met daarin een lokaal beeldmodel om die wirwar voor mij te ordenen. Ik label zelf een handvol tasjes en de software doet de rest: dubbele opnamen samenvoegen, gedrukte winkelnamen lezen, taskleur loshouden van merk, en meten welke kant het zadel op wijst en hoeveel van het kader het vult.",
-  "Zo kon ik de verzameling op een logische manier presenteren, los van de chaos waarin de foto's zijn gemaakt. Eerst de herkenbare winkeltasjes op volgorde van hoe vaak ze op straat opduiken, daarna de merkloze en losse stukken plastic die hetzelfde stille werk doen, en tot slot een reeks gefotografeerd na zonsondergang.",
+  "Honderden foto's met de hand uitzoeken had de nieuwsgierigheid de das omgedaan, dus pakte ik het aan als een centaur-project: half mens, half machine. Ik gebruikte AI om een kleine Mac-app te bouwen rond een lokaal beeldmodel, en leerde gaandeweg met de software mee. Ik bepaal wat telt en label zelf een handvol tasjes; de machine doet het werk waar je met de hand niet aan begint: dubbele opnamen samenvoegen, gedrukte winkelnamen lezen, taskleur loshouden van merk, en meten welke kant het zadel op wijst en hoeveel van het kader het vult.",
+  "Wat eruit kwam is geen volledig onderzoek naar Amsterdam, alleen het verslag van een voetganger over een kleine lokale gewoonte. Bijna de helft van de fietsen in dit boek werd gefotografeerd op dagen zonder een druppel regen. De tasjes blijven gewoon zitten, wachtend op de volgende bui.",
 ].join("\n\n");
 
-export const DEFAULT_METHOD_BODY = [
-  "A cloud vision API knows nothing about Dutch supermarket bags, so I trained a small few-shot classifier on my Mac that learns only from tags I have checked myself. For each 4:5 plate, Apple Vision extracts a FeaturePrint embedding, a 24-bin center-saddle colour histogram, Dutch and English OCR, and an attention-saliency score for how much of the frame the bag fills. Every untagged bike is scored by cosine similarity against my hand-labeled ground truth.",
-  "Colour and brand stay separate. Albert Heijn blue and Jumbo yellow are tempting shortcuts, yet many bags are inside out or plain unbranded plastic. A blue bag with no shop the model can see stays just Blue. The OCR reads whatever sits near the seat: a Greek duty-free bag, a flyer for a Spice gig, and even VERBODEN HIER RIJWIELEN from a no-parking sign.",
-  "The same local signals pace this book. Named brands lead by street frequency, unbranded variations collect toward the back, saddles align by direction across spreads (facing in toward the spine or outward to the trim), and pages match by relative bag scale so tight close-ups sit together and wider street views sit together.",
+export const DEFAULT_METHOD_1_BODY = [
+  "A general cloud vision API knows nothing about Dutch supermarket bags. Ask it to label a crumpled blue saddle cover and it returns 'plastic' or 'bicycle'. Instead, I built a small centaur tool on my Mac using Apple Vision: I bring the curiosity and the ground truth, and the model extends what I can notice and sort. It runs locally, learns only from tags I have verified myself, and never overrides a human label or trains on its own guesses.",
+  "For every 4:5 crop, the app extracts five local signals: a Vision FeaturePrint vector for shape and texture, a 24-bin colour histogram sampled from the centre of the saddle (16 hues plus 8 greyscale steps from black to white), Dutch and English OCR for any printed lettering, an attention-saliency score for how much of the frame the bag fills, and a left/right orientation score.",
 ].join("\n\n");
 
-export const DEFAULT_METHOD_BODY_NL = [
-  "Een algemene cloud-API weet niets van Nederlandse supermarkttasjes, dus trainde ik op mijn Mac een klein few-shot-model dat uitsluitend leert van labels die ik zelf heb gecontroleerd. Voor elke 4:5-plaat berekent Apple Vision een FeaturePrint-vector, een 24-bins kleurhistogram van het midden van het zadel, Nederlandse en Engelse OCR en een opvallendheidsscore voor hoeveel van het kader het tasje vult. Elke ongelabelde fiets wordt via cosinusgelijkenis vergeleken met mijn handmatig gecontroleerde voorbeelden.",
-  "Kleur en merk blijven gescheiden. Albert Heijn-blauw en Jumbo-geel zijn verleidelijke aannames, maar veel tasjes zitten binnenstebuiten of zijn merkloos plastic. Een blauw tasje zonder zichtbare winkel blijft gewoon Blauw. De OCR leest alles wat rond het zadel opduikt: een Griekse taxfree-tas, een flyer voor een concert, en zelfs VERBODEN HIER RIJWIELEN van een bord ernaast.",
-  "Diezelfde lokale signalen bepalen het ritme van dit boek. Herkenbare merken openen op volgorde van straatfrequentie, merkloze varianten verzamelen zich achterin, zadels richten zich over spreads op elkaar (naar de rug toe of naar de snijrand) en pagina's groeperen op beeldschaal zodat close-ups en wijdere straatbeelden bij elkaar blijven.",
+export const DEFAULT_METHOD_1_BODY_NL = [
+  "Een algemene cloud-API weet niets van Nederlandse supermarkttasjes. Vraag je om een verkreukelde blauwe zadelhoes te benoemen, dan komt er 'plastic' of 'fiets' terug. Daarom bouwde ik op mijn Mac een klein centaur-hulpmiddel met Apple Vision: ik lever de nieuwsgierigheid en de voorbeelden, het model vergroot wat ik kan zien en ordenen. Het draait lokaal, leert uitsluitend van labels die ik zelf heb gecontroleerd, en overschrijft nooit een menselijk oordeel.",
+  "Voor elke 4:5-uitsnede haalt de app vijf lokale signalen uit het beeld: een FeaturePrint-vector voor vorm en textuur, een 24-bins kleurhistogram uit het midden van het zadel (16 tinten plus 8 grijswaarden van zwart naar wit), Nederlandse en Engelse OCR voor elke zichtbare letter, een opvallendheidsscore voor hoeveel van het kader het tasje vult, en een links/rechts-richting.",
 ].join("\n\n");
+
+export const DEFAULT_METHOD_2_BODY = [
+  "When a new bike arrives, the model does not rely on fixed rules. It measures cosine similarity between the new photo's FeaturePrint and every hand-verified plate in my library, then ranks the closest neighbours. Because colour and shop origin stay on separate axes, a blue bag turned inside out remains just Blue instead of being forced into Albert Heijn. A yellow plastic scrap is never assumed to be Jumbo unless the print or folds back it up.",
+  "Before any guess appears on the site or in this book, it has to clear a confidence threshold tested by leave-one-out cross-validation: hiding each verified plate in turn and checking whether the rest of the library predicts it accurately. Unsure guesses stay blank until I look at them.",
+].join("\n\n");
+
+export const DEFAULT_METHOD_2_BODY_NL = [
+  "Wanneer een nieuwe fiets binnenkomt, gebruikt het model geen vaste regels. Het meet de cosinusgelijkenis tussen de FeaturePrint van de nieuwe foto en elke handmatig gecontroleerde plaat in de bibliotheek. Doordat kleur en winkel gescheiden blijven, blijft een binnenstebuiten gekeerd blauw tasje gewoon Blauw in plaats van automatisch Albert Heijn. Elke gok moet een drempelwaarde halen, getoetst met leave-one-out kruisvalidatie.",
+  "Diezelfde lokale signalen bepalen ook het ritme van dit boek. Herkenbare merken openen op straatfrequentie, merkloze tasjes clusteren op kleur en beeldgelijkenis, opvallendheid groepeert close-ups bij close-ups, en zadels richten zich over de spreads naar de rug of juist naar de snijrand.",
+].join("\n\n");
+
+export const DEFAULT_METHOD_BODY = DEFAULT_METHOD_1_BODY;
+export const DEFAULT_METHOD_BODY_NL = DEFAULT_METHOD_1_BODY_NL;
 
 export const DEFAULT_COLOPHON_BODY = [
   "Dry Amsterdam, Volume I / Deel I",
@@ -915,7 +926,7 @@ export function generateBookPlan(
       layout: "essay",
       ...textFor("essay-street", {
         title: "A note on the street",
-        subtitle: "Michell Zappa, Amsterdam",
+        subtitle: "",
         body: DEFAULT_ESSAY_BODY,
       }),
       slots: [],
@@ -933,32 +944,46 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
-      slotKey: "essay-method",
+      slotKey: "essay-method-1",
       layout: "essay",
-      ...textFor("essay-method", {
+      ...textFor("essay-method-1", {
         title: "How the model works",
-        subtitle: "On-device Vision, colour vs. brand & frame scale",
-        body: DEFAULT_METHOD_BODY,
+        subtitle: "I · Centaur loop & signals",
+        body: DEFAULT_METHOD_1_BODY,
       }),
       slots: [],
     },
     {
       id: createPageId(),
-      slotKey: "essay-method-nl",
+      slotKey: "essay-method-1-nl",
       layout: "essay",
-      ...textFor("essay-method-nl", {
+      ...textFor("essay-method-1-nl", {
         title: "Hoe het model werkt",
-        subtitle: "Lokaal Vision-model, kleur vs. merk & beeldschaal",
-        body: DEFAULT_METHOD_BODY_NL,
+        subtitle: "I · Centaur-loop & signalen",
+        body: DEFAULT_METHOD_1_BODY_NL,
       }),
       slots: [],
     },
     {
       id: createPageId(),
-      slotKey: "process",
-      layout: "process",
-      title: "What the model sees / Wat het model ziet",
-      subtitle: "Cosine similarity & confidence / Cosinusgelijkenis & score",
+      slotKey: "essay-method-2",
+      layout: "essay",
+      ...textFor("essay-method-2", {
+        title: "Similarity & separation",
+        subtitle: "II · Embeddings & colour vs. brand",
+        body: DEFAULT_METHOD_2_BODY,
+      }),
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      slotKey: "essay-method-2-nl",
+      layout: "essay",
+      ...textFor("essay-method-2-nl", {
+        title: "Gelijkenis & scheiding",
+        subtitle: "II · Embeddings & paginaritme",
+        body: DEFAULT_METHOD_2_BODY_NL,
+      }),
       slots: [],
     },
     {
@@ -1298,6 +1323,30 @@ export function generateBookPlan(
           options.facingAlignment
         );
         batch = pickedHero ? [pickedHero] : [];
+      } else if (firstGridInGroup && isHeroGroup && layout === "2x2" && pool.length >= 4) {
+        // Frontload the 4 strongest plates in the chapter onto the opening 2x2 page
+        // so the first spread after the 1x1 hero never starts with weak/distant shots.
+        const pageIdx = pages.length + normalPages.length;
+        const preferred = options.facingAlignment
+          ? desiredFacingForPage(pageIdx, options.facingAlignment)
+          : null;
+        const ranked = pool
+          .map((s, idx) => ({
+            s,
+            idx,
+            score:
+              specimenHeroScore(s) +
+              (preferred && s.taxonomy.saddleFacing === preferred ? 18 : 0),
+          }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 4);
+        const chosenIndices = new Set(ranked.map((r) => r.idx));
+        batch = ranked.map((r) => r.s);
+        for (let idx = pool.length - 1; idx >= 0; idx -= 1) {
+          if (chosenIndices.has(idx)) {
+            pool.splice(idx, 1);
+          }
+        }
       } else {
         batch = takeAlignedBatch(
           pool,
@@ -1715,32 +1764,50 @@ export function exportInDesignCsv(
 }
 
 /**
- * Upgrades an older English-only saved BookPlan so its front matter has
- * facing EN/NL essay spreads (preserving recto/verso parity for all plate pages).
+ * Upgrades an older saved BookPlan so its front matter has:
+ * - monochrome data-map frontispiece (p. 3)
+ * - facing EN/NL street essay signed once (pp. 4-5)
+ * - 2-spread (4-page) illustrated "How the model works" visual essay (pp. 6-9)
+ * - full-color map, field index, and distributions (pp. 10-12)
  */
 export function ensureBilingualFrontMatter(plan: BookPlan): BookPlan {
   const hasNlStreet = plan.pages.some((p) => p.slotKey === "essay-street-nl");
-  const hasNlMethod = plan.pages.some((p) => p.slotKey === "essay-method-nl");
-  if (hasNlStreet && hasNlMethod) {
+  const hasMethod2 = plan.pages.some((p) => p.slotKey === "essay-method-2-nl");
+  const hasFrontispiece = plan.pages.some(
+    (p) => p.slotKey === "map-frontispiece"
+  );
+  const streetNeedsRefresh = plan.pages.some(
+    (p) =>
+      p.slotKey === "essay-street" &&
+      (Boolean(p.subtitle) ||
+        !p.body ||
+        !p.body.includes("centaur project") ||
+        !p.body.includes("did not rain at all"))
+  );
+
+  if (hasNlStreet && hasMethod2 && hasFrontispiece && !streetNeedsRefresh) {
     return plan;
   }
 
   const hasEnStreet = plan.pages.some((p) => p.slotKey === "essay-street");
-  const hasEnMethod = plan.pages.some((p) => p.slotKey === "essay-method");
-  if (!hasEnStreet && !hasEnMethod) {
+  const hasAnyMethod = plan.pages.some(
+    (p) =>
+      p.slotKey === "essay-method" ||
+      p.slotKey === "essay-method-1"
+  );
+  if (!hasEnStreet && !hasAnyMethod) {
     return plan;
   }
 
   const nextPages: BookPage[] = [];
-  let frontispiecePlaced = plan.pages.some(
-    (p) => p.slotKey === "map-frontispiece"
-  );
+  let frontispiecePlaced = hasFrontispiece;
+  let methodInserted = false;
 
   for (let i = 0; i < plan.pages.length; i += 1) {
     const p = plan.pages[i];
 
     // Place a silent monochrome data-map frontispiece on p.3 (recto) right after blank inside
-    // cover so p.4-5 and p.6-7 are facing EN/NL spreads, while keeping the full-color map after the essays.
+    // cover so p.4-5, p.6-7, and p.8-9 are facing EN/NL spreads.
     if (
       !frontispiecePlaced &&
       p.slotKey === "essay-street" &&
@@ -1768,17 +1835,18 @@ export function ensureBilingualFrontMatter(plan: BookPlan): BookPlan {
       const upgradedBody =
         !p.body ||
         p.body.includes("days after I moved back to Amsterdam") ||
-        p.body.includes("Living in town, I see them every day")
+        p.body.includes("Living in town, I see them every day") ||
+        p.body.includes("photographed after dark")
           ? DEFAULT_ESSAY_BODY
           : p.body;
-      nextPages.push({ ...p, body: upgradedBody });
+      nextPages.push({ ...p, subtitle: "", body: upgradedBody });
       if (!hasNlStreet) {
         nextPages.push({
           id: createPageId(),
           slotKey: "essay-street-nl",
           layout: "essay",
           title: "Notitie van de straat",
-          subtitle: p.subtitle || "Michell Zappa, Amsterdam",
+          subtitle: "Michell Zappa, Amsterdam",
           body: DEFAULT_ESSAY_BODY_NL,
           slots: [],
         });
@@ -1786,28 +1854,74 @@ export function ensureBilingualFrontMatter(plan: BookPlan): BookPlan {
       continue;
     }
 
-    if (p.slotKey === "essay-method") {
-      nextPages.push(p);
-      if (!hasNlMethod) {
-        nextPages.push({
-          id: createPageId(),
-          slotKey: "essay-method-nl",
-          layout: "essay",
-          title: "Hoe het model werkt",
-          subtitle: "Lokaal Vision-model, kleur vs. merk & beeldschaal",
-          body: DEFAULT_METHOD_BODY_NL,
-          slots: [],
-        });
+    if (p.slotKey === "essay-street-nl") {
+      const upgradedNl =
+        !p.body || p.body.includes("na zonsondergang")
+          ? DEFAULT_ESSAY_BODY_NL
+          : p.body;
+      nextPages.push({
+        ...p,
+        subtitle: p.subtitle || "Michell Zappa, Amsterdam",
+        body: upgradedNl,
+      });
+      continue;
+    }
+
+    // Upgrade legacy single-spread essay-method (+ separate process page) into the
+    // 2-spread (4-page) illustrated "How the model works" visual essay.
+    if (p.slotKey === "essay-method" || p.slotKey === "essay-method-1") {
+      if (!methodInserted) {
+        nextPages.push(
+          {
+            id: createPageId(),
+            slotKey: "essay-method-1",
+            layout: "essay",
+            title: "How the model works",
+            subtitle: "I · Centaur loop & signals",
+            body: DEFAULT_METHOD_1_BODY,
+            slots: [],
+          },
+          {
+            id: createPageId(),
+            slotKey: "essay-method-1-nl",
+            layout: "essay",
+            title: "Hoe het model werkt",
+            subtitle: "I · Centaur-loop & signalen",
+            body: DEFAULT_METHOD_1_BODY_NL,
+            slots: [],
+          },
+          {
+            id: createPageId(),
+            slotKey: "essay-method-2",
+            layout: "essay",
+            title: "Similarity & separation",
+            subtitle: "II · Embeddings & colour vs. brand",
+            body: DEFAULT_METHOD_2_BODY,
+            slots: [],
+          },
+          {
+            id: createPageId(),
+            slotKey: "essay-method-2-nl",
+            layout: "essay",
+            title: "Gelijkenis & scheiding",
+            subtitle: "II · Embeddings & paginaritme",
+            body: DEFAULT_METHOD_2_BODY_NL,
+            slots: [],
+          }
+        );
+        methodInserted = true;
       }
       continue;
     }
 
-    if (p.slotKey === "process" && p.title === "What the model sees") {
-      nextPages.push({
-        ...p,
-        title: "What the model sees / Wat het model ziet",
-        subtitle: "Cosine similarity & confidence / Cosinusgelijkenis & score",
-      });
+    if (
+      p.slotKey === "essay-method-nl" ||
+      p.slotKey === "essay-method-1-nl" ||
+      p.slotKey === "essay-method-2" ||
+      p.slotKey === "essay-method-2-nl" ||
+      p.slotKey === "process"
+    ) {
+      // Absorbed into the 4-page illustrated method sequence above.
       continue;
     }
 

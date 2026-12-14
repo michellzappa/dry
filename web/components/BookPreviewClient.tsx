@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookDistributionsPage,
   BookMapPage,
+  BookMethodPage,
   BookProcessPage,
   BookStatsPage,
+  methodVariantForSlotKey,
 } from "@/components/BookEditorialPages";
 import { DryBookCover } from "@/components/DryBookCover";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
@@ -239,6 +241,17 @@ export function BookPreviewClient({
         <div className="my-1 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
           {page.layout === "blank" ? (
             <span className="sr-only">{ui.blankPage}</span>
+          ) : page.layout === "essay" && methodVariantForSlotKey(page.slotKey) ? (
+            <BookMethodPage
+              variant={methodVariantForSlotKey(page.slotKey)!}
+              title={page.title}
+              subtitle={page.subtitle}
+              body={page.body}
+              specimens={specimens}
+              taxonomy={taxonomy}
+              mlSummary={bundle.mlSummary}
+              mediaBaseUrl={mediaBaseUrl}
+            />
           ) : page.layout === "essay" ? (
             <article className="flex h-full w-full flex-col justify-between gap-2 py-0.5 text-left">
               <div className="space-y-2">

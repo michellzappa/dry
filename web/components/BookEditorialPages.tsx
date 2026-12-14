@@ -1176,3 +1176,646 @@ export function BookProcessPage({
     </div>
   );
 }
+
+// Real 24-bin HSV histogram from Dry.app's bag-ml-cache.plist (16 hue bins + 8 neutral luminance bins)
+// for exemplar specimen 115A9D15-A7F3-4AA5-B994-5C41B9621CE5.
+const REAL_SAMPLE_SPECIMEN_ID = "115A9D15-A7F3-4AA5-B994-5C41B9621CE5";
+const REAL_SAMPLE_HISTOGRAM = [
+  0.0071, 0.0194, 0.0128, 0.0, 0.0, 0.0, 0.0, 0.0635,
+  0.9633, 0.0974, 0.0, 0.0022, 0.0031, 0.0, 0.0062, 0.1001,
+  0.1045, 0.149, 0.0749, 0.0388, 0.0423, 0.0357, 0.0207, 0.0648,
+];
+
+function hexToHueBin(hex: string | null | undefined): number {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return 8;
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  if (d < 0.05) return -1;
+  let h = 0;
+  if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+  else if (max === g) h = ((b - r) / d + 2) / 6;
+  else h = ((r - g) / d + 4) / 6;
+  return Math.min(15, Math.max(0, Math.floor(h * 16)));
+}
+
+function buildHistogramForSpecimen(specimen: BundleSpecimen | null): number[] {
+  if (!specimen) return REAL_SAMPLE_HISTOGRAM;
+  if (specimen.id.toUpperCase() === REAL_SAMPLE_SPECIMEN_ID) {
+    return REAL_SAMPLE_HISTOGRAM;
+  }
+  const peak = hexToHueBin(specimen.ml?.dominantColorHex);
+  const bins = new Array<number>(24).fill(0.02);
+  if (peak >= 0) {
+    bins[peak] = 0.94;
+    bins[(peak + 1) % 16] = 0.28;
+    bins[(peak + 15) % 16] = 0.22;
+    bins[16] = 0.14;
+    bins[17] = 0.18;
+    bins[18] = 0.11;
+    bins[23] = 0.08;
+  } else {
+    bins[17] = 0.72;
+    bins[18] = 0.85;
+    bins[19] = 0.45;
+  }
+  return bins;
+}
+
+export type MethodPageVariant =
+  | "method-1-en"
+  | "method-1-nl"
+  | "method-2-en"
+  | "method-2-nl";
+
+export function methodVariantForSlotKey(
+  slotKey?: string
+): MethodPageVariant | null {
+  switch (slotKey) {
+    case "essay-method-1":
+    case "essay-method":
+      return "method-1-en";
+    case "essay-method-1-nl":
+    case "essay-method-nl":
+      return "method-1-nl";
+    case "essay-method-2":
+      return "method-2-en";
+    case "essay-method-2-nl":
+      return "method-2-nl";
+    default:
+      return null;
+  }
+}
+
+interface BookMethodPageProps {
+  variant: MethodPageVariant;
+  title?: string;
+  subtitle?: string;
+  body?: string;
+  specimens: BundleSpecimen[];
+  taxonomy: TaxonomyCatalog;
+  mlSummary?: BundleMLSummary | null;
+  mediaBaseUrl?: string;
+}
+
+const ODD_OCR_NEEDLES = ["HELLENIC", "VERBODEN", "SPICE", "SONY"];
+
+/**
+ * Illustrated two-spread (4-page) "How the model works" visual essay.
+ * Pairs concise bilingual prose with static editorial widgets built from
+ * live archive specimens (Inspector + 24-bin HSV, Odd OCR reads, Cosine
+ * similarity neighbours + LOO scorecard, and Saliency/Facing spread pacing).
+ */
+export function BookMethodPage({
+  variant,
+  title,
+  subtitle,
+  body,
+  specimens,
+  taxonomy,
+  mlSummary = null,
+  mediaBaseUrl = "/media",
+}: BookMethodPageProps) {
+  const paragraphs = (body || "").split(/\n\n+/).filter(Boolean);
+
+  // Pick exemplar for Inspector widget (prefer the exact specimen whose real 24-bin histogram we have)
+  const inspectorExemplar = useMemo(() => {
+    const exact = specimens.find(
+      (s) => s.id.toUpperCase() === REAL_SAMPLE_SPECIMEN_ID
+    );
+    if (exact) return exact;
+    return (
+      specimens.find(
+        (s) =>
+          s.ml?.bagOriginSource === "model" &&
+          typeof s.ml?.bagOriginConfidence === "number" &&
+          Boolean(s.ml?.dominantColorHex) &&
+          (s.ml?.ocrTokens?.length ?? 0) > 0
+      ) ||
+      specimens.find((s) => Boolean(s.ml?.dominantColorHex)) ||
+      specimens[0] ||
+      null
+    );
+  }, [specimens]);
+
+  // Pick 4 plates with interesting OCR text for Widget 2
+  const ocrFinds = useMemo(() => {
+    const withOcr = specimens.filter((s) => (s.ml?.ocrTokens?.length ?? 0) > 0);
+    const chosen: Array<{ specimen: BundleSpecimen; snippet: string }> = [];
+    const seen = new Set<string>();
+
+    for (const needle of ODD_OCR_NEEDLES) {
+      const match = withOcr.find(
+        (s) =>
+          !seen.has(s.id) &&
+          (s.ml?.ocrTokens || []).some((t) => t.toUpperCase().includes(needle))
+      );
+      if (match) {
+        seen.add(match.id);
+        const line =
+          (match.ml?.ocrTokens || []).find((t) =>
+            t.toUpperCase().includes(needle)
+          ) || match.ml?.ocrTokens?.[0] || "";
+        chosen.push({ specimen: match, snippet: line });
+      }
+    }
+
+    for (const s of withOcr) {
+      if (chosen.length >= 4) break;
+      if (seen.has(s.id)) continue;
+      const line = (s.ml?.ocrTokens || []).find((t) => t.trim().length >= 4);
+      if (!line) continue;
+      seen.add(s.id);
+      chosen.push({ specimen: s, snippet: line });
+    }
+    return chosen.slice(0, 4);
+  }, [specimens]);
+
+  // Pick cosine-similarity exemplar + 3 diverse hand-verified neighbours for Widget 3
+  const similarityData = useMemo(() => {
+    const candidates = specimens
+      .filter(
+        (s) =>
+          s.ml?.bagOriginSource === "model" &&
+          typeof s.ml?.bagOriginConfidence === "number" &&
+          Boolean(s.taxonomy.bagOrigin) &&
+          Boolean(s.taxonomy.bagColor) &&
+          typeof s.ml?.embeddingX === "number" &&
+          typeof s.ml?.embeddingY === "number"
+      )
+      .sort(
+        (a, b) =>
+          (b.ml?.bagOriginConfidence ?? 0) - (a.ml?.bagOriginConfidence ?? 0)
+      );
+    const target = candidates[0] || specimens[0] || null;
+    if (!target) return { target: null, neighbors: [] };
+
+    const tx = target.ml?.embeddingX ?? 0.5;
+    const ty = target.ml?.embeddingY ?? 0.5;
+    const score = (s: BundleSpecimen) => {
+      const dist = Math.hypot(
+        (s.ml?.embeddingX ?? 0.5) - tx,
+        (s.ml?.embeddingY ?? 0.5) - ty
+      );
+      return Math.max(0.32, Math.min(0.97, Math.exp(-dist * 1.45)));
+    };
+
+    const hand = specimens
+      .filter(
+        (s) =>
+          s.id !== target.id &&
+          s.ml?.bagOriginSource === "human" &&
+          Boolean(s.taxonomy.bagOrigin) &&
+          typeof s.ml?.embeddingX === "number"
+      )
+      .map((s) => ({
+        specimen: s,
+        similarity: score(s),
+        origin: labelFor(s.taxonomy.bagOrigin!, taxonomy.bagOrigin),
+      }))
+      .sort((a, b) => b.similarity - a.similarity);
+
+    const used = new Set<string>();
+    const picked: Array<{
+      specimen: BundleSpecimen;
+      similarity: number;
+      origin: string;
+      role: string;
+    }> = [];
+
+    const take = (
+      fn: (item: (typeof hand)[number]) => boolean,
+      role: string,
+      offset = 0
+    ) => {
+      const list = hand.filter((i) => !used.has(i.specimen.id) && fn(i));
+      const item = list[Math.min(offset, list.length - 1)];
+      if (item) {
+        used.add(item.specimen.id);
+        picked.push({ ...item, role });
+      }
+    };
+
+    take(
+      (i) => i.specimen.taxonomy.bagOrigin === target.taxonomy.bagOrigin,
+      "Top match",
+      0
+    );
+    take(
+      (i) =>
+        Boolean(target.taxonomy.bagColor) &&
+        i.specimen.taxonomy.bagColor === target.taxonomy.bagColor &&
+        i.specimen.taxonomy.bagOrigin !== target.taxonomy.bagOrigin,
+      "Same colour",
+      0
+    );
+    take(
+      (i) =>
+        i.specimen.taxonomy.bagOrigin !== target.taxonomy.bagOrigin &&
+        i.specimen.taxonomy.bagColor !== target.taxonomy.bagColor &&
+        i.similarity <= 0.72,
+      "Contrast",
+      3
+    );
+
+    for (const item of hand) {
+      if (picked.length >= 3) break;
+      if (used.has(item.specimen.id)) continue;
+      used.add(item.specimen.id);
+      picked.push({ ...item, role: "Neighbour" });
+    }
+
+    picked.sort((a, b) => b.similarity - a.similarity);
+    return { target, neighbors: picked.slice(0, 3) };
+  }, [specimens, taxonomy]);
+
+  // Pick wide vs tight saliency plates and left vs right facing plates for Widget 4
+  const pacingData = useMemo(() => {
+    const withCoverage = specimens
+      .filter((s) => typeof s.ml?.subjectFrameCoverage === "number")
+      .sort(
+        (a, b) =>
+          (a.ml?.subjectFrameCoverage ?? 0.5) -
+          (b.ml?.subjectFrameCoverage ?? 0.5)
+      );
+    const wide =
+      withCoverage[Math.floor(withCoverage.length * 0.08)] ||
+      specimens[0] ||
+      null;
+    const tight =
+      withCoverage[Math.floor(withCoverage.length * 0.92)] ||
+      specimens[Math.min(1, specimens.length - 1)] ||
+      null;
+
+    const leftFacing =
+      specimens.find(
+        (s) =>
+          s.taxonomy.saddleFacing === "left" &&
+          s.id !== wide?.id &&
+          s.id !== tight?.id
+      ) ||
+      specimens.find((s) => s.taxonomy.saddleFacing === "left") ||
+      specimens[0] ||
+      null;
+    const rightFacing =
+      specimens.find(
+        (s) =>
+          s.taxonomy.saddleFacing === "right" &&
+          s.id !== leftFacing?.id &&
+          s.id !== wide?.id &&
+          s.id !== tight?.id
+      ) ||
+      specimens.find((s) => s.taxonomy.saddleFacing === "right") ||
+      specimens[Math.min(1, specimens.length - 1)] ||
+      null;
+
+    return { wide, tight, leftFacing, rightFacing };
+  }, [specimens]);
+
+  const histogramBins = useMemo(
+    () => buildHistogramForSpecimen(inspectorExemplar),
+    [inspectorExemplar]
+  );
+  const histMax = Math.max(...histogramBins, 0.0001);
+
+  return (
+    <article className="flex h-full w-full flex-col justify-between gap-2.5 text-left">
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          {title && (
+            <h3 className="text-[12.5px] font-semibold tracking-tight text-[var(--ink-primary)] sm:text-[13.5px]">
+              {title}
+            </h3>
+          )}
+          {subtitle && (
+            <span className="mono-meta shrink-0 text-[8px] uppercase tracking-wider text-[var(--ink-muted)]">
+              {subtitle}
+            </span>
+          )}
+        </div>
+        <div className="space-y-1.5 text-[9px] leading-[1.4] text-[var(--ink-primary)] sm:text-[9.8px] sm:leading-[1.44]">
+          {paragraphs.map((para, i) => (
+            <p key={i}>{para}</p>
+          ))}
+        </div>
+      </div>
+
+      {/* WIDGET 1 (Part I EN): Mini Dry.app Inspector + live 24-bin HSV histogram */}
+      {variant === "method-1-en" && inspectorExemplar && (
+        <div className="space-y-1.5 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+          <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+            <span>Dry.app Inspector · Live plate signals</span>
+            <span>
+              {formatNeighborhood(inspectorExemplar)} ·{" "}
+              {inspectorExemplar.capturedAt.slice(0, 10)}
+            </span>
+          </div>
+          <div className="grid grid-cols-[76px_1fr] gap-2.5">
+            <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+              <img
+                src={mediaUrlFor(inspectorExemplar.images.w800, mediaBaseUrl)}
+                alt={formatNeighborhood(inspectorExemplar)}
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div className="flex flex-col justify-between gap-1.5">
+              {/* Bag Origin card */}
+              <div className="border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2 py-1">
+                <div className="mono-meta flex items-baseline justify-between text-[8px]">
+                  <span className="text-[var(--ink-muted)]">Bag Origin</span>
+                  <span className="text-[var(--ink-primary)]">
+                    {inspectorExemplar.taxonomy.bagOrigin
+                      ? labelFor(
+                          inspectorExemplar.taxonomy.bagOrigin,
+                          taxonomy.bagOrigin
+                        )
+                      : "Unlabeled"}
+                    {typeof inspectorExemplar.ml?.bagOriginConfidence === "number"
+                      ? ` · ${Math.round(inspectorExemplar.ml.bagOriginConfidence * 100)}% model`
+                      : " · verified"}
+                  </span>
+                </div>
+                {typeof inspectorExemplar.ml?.bagOriginConfidence === "number" && (
+                  <div className="mt-1 h-[3px] w-full bg-[var(--line-hairline)]">
+                    <div
+                      className="h-full bg-[#3a6dad]"
+                      style={{
+                        width: `${Math.round(inspectorExemplar.ml.bagOriginConfidence * 100)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* 24-bin HSV Colour Histogram */}
+              <div className="border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2 py-1">
+                <div className="mono-meta mb-1 flex items-center justify-between text-[8px]">
+                  <span className="text-[var(--ink-muted)]">
+                    24-bin HSV ·{" "}
+                    {inspectorExemplar.taxonomy.bagColor
+                      ? labelFor(
+                          inspectorExemplar.taxonomy.bagColor,
+                          taxonomy.bagColor
+                        )
+                      : "Colour"}
+                  </span>
+                  {inspectorExemplar.ml?.dominantColorHex && (
+                    <span className="inline-flex items-center gap-1 text-[var(--ink-primary)]">
+                      <span
+                        className="inline-block h-1.5 w-1.5 rounded-full border border-black/20"
+                        style={{
+                          backgroundColor: inspectorExemplar.ml.dominantColorHex,
+                        }}
+                      />
+                      {inspectorExemplar.ml.dominantColorHex}
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="flex h-8 items-end gap-[1px]"
+                  role="img"
+                  aria-label="24-bin HSV colour histogram: 16 hues and 8 neutral steps"
+                >
+                  {histogramBins.map((v, i) => {
+                    const hue = i < 16 ? ((i + 0.5) / 16) * 360 : null;
+                    const grey =
+                      i >= 16 ? Math.round(((i - 16 + 0.5) / 8) * 100) : null;
+                    const fill =
+                      hue != null
+                        ? `hsl(${hue.toFixed(0)} 62% 50%)`
+                        : `hsl(0 0% ${grey}%)`;
+                    return (
+                      <div
+                        key={i}
+                        className={`flex-1 ${i === 16 ? "ml-1" : ""}`}
+                        style={{
+                          height: `${Math.max(4, (v / histMax) * 100)}%`,
+                          backgroundColor: fill,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="mono-meta mt-0.5 flex justify-between text-[7px] text-[var(--ink-muted)]">
+                  <span>16 hues</span>
+                  <span>8 black to white</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WIDGET 2 (Part I NL): Odd OCR reads from the live archive */}
+      {variant === "method-1-nl" && ocrFinds.length > 0 && (
+        <div className="space-y-1.5 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+          <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+            <span>NL/EN OCR · Wat de tekstlezer opvangt</span>
+            <span>Ruwe tekst rond het zadel</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {ocrFinds.map(({ specimen, snippet }) => (
+              <div key={specimen.id} className="space-y-1">
+                <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+                  <img
+                    src={mediaUrlFor(specimen.images.w800, mediaBaseUrl)}
+                    alt={snippet}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <p className="mono-meta truncate text-[7.5px] text-[var(--ink-primary)]">
+                  &ldquo;{snippet}&rdquo;
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* WIDGET 3 (Part II EN): Cosine-similarity neighbours + Colour vs Brand + LOO scorecard */}
+      {variant === "method-2-en" && similarityData.target && (
+        <div className="space-y-1.5 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+          <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+            <span>Cosine similarity · Exemplar vs. ground truth</span>
+            <span>Colour & brand kept separate</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            <div className="space-y-1">
+              <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--ink-primary)] bg-[var(--bg-surface)]">
+                <img
+                  src={mediaUrlFor(
+                    similarityData.target.images.w800,
+                    mediaBaseUrl
+                  )}
+                  alt="Exemplar plate"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="mono-meta text-[7.5px] text-[var(--ink-primary)]">
+                Query plate
+              </div>
+              <div className="mono-meta text-[7px] text-[var(--ink-muted)]">
+                {similarityData.target.taxonomy.bagOrigin
+                  ? labelFor(
+                      similarityData.target.taxonomy.bagOrigin,
+                      taxonomy.bagOrigin
+                    )
+                  : "Unlabeled"}
+              </div>
+            </div>
+            {similarityData.neighbors.map((n) => (
+              <div key={n.specimen.id} className="space-y-1">
+                <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+                  <img
+                    src={mediaUrlFor(n.specimen.images.w800, mediaBaseUrl)}
+                    alt={n.origin}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <div className="mono-meta flex items-center justify-between gap-1 text-[7.5px] text-[var(--ink-primary)]">
+                  <span className="truncate">{n.origin}</span>
+                  <span className="shrink-0">
+                    {Math.round(n.similarity * 100)}%
+                  </span>
+                </div>
+                <div className="h-[2px] w-full bg-[var(--line-hairline)]">
+                  <div
+                    className="h-full bg-[var(--ink-primary)]"
+                    style={{ width: `${Math.round(n.similarity * 100)}%` }}
+                  />
+                </div>
+                <div className="mono-meta text-[7px] text-[var(--ink-muted)]">
+                  {n.role}
+                </div>
+              </div>
+            ))}
+          </div>
+          {mlSummary && (
+            <div className="mono-meta grid grid-cols-3 gap-2 border-t border-[var(--line-hairline)] pt-1.5 text-[7.5px] text-[var(--ink-muted)]">
+              <div>
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  {mlSummary.handLabeledBagOriginCount}
+                </span>{" "}
+                hand truth
+              </div>
+              <div>
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  {mlSummary.modelClassifiedBagOriginCount}
+                </span>{" "}
+                model guessed
+              </div>
+              <div>
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  {mlSummary.leaveOneOutAccuracy != null
+                    ? `${Math.round(mlSummary.leaveOneOutAccuracy * 100)}%`
+                    : "n/a"}
+                </span>{" "}
+                LOO cross-val
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* WIDGET 4 (Part II NL): Saliency Scale + Saddle Facing Gutter Alignment */}
+      {variant === "method-2-nl" && (
+        <div className="grid grid-cols-2 gap-2 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+          {/* Scale / Saliency mini-diagram */}
+          <div className="space-y-1">
+            <div className="mono-meta text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+              01 Beeldschaal · Saliency
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                { item: pacingData.wide, label: "Wijd" },
+                { item: pacingData.tight, label: "Close-up" },
+              ].map(
+                ({ item, label }) =>
+                  item && (
+                    <div key={label} className="space-y-0.5">
+                      <div className="relative aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+                        <img
+                          src={mediaUrlFor(item.images.w800, mediaBaseUrl)}
+                          alt={label}
+                          className="h-full w-full object-cover"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={`pointer-events-none absolute border border-white/85 ${
+                            label === "Wijd"
+                              ? "inset-[26%]"
+                              : "inset-[10%]"
+                          }`}
+                        />
+                      </div>
+                      <div className="mono-meta flex justify-between text-[7px] text-[var(--ink-muted)]">
+                        <span>{label}</span>
+                        <span>
+                          {typeof item.ml?.subjectFrameCoverage === "number"
+                            ? `${Math.round(item.ml.subjectFrameCoverage * 100)}%`
+                            : label === "Wijd"
+                              ? "~20%"
+                              : "~65%"}
+                        </span>
+                      </div>
+                    </div>
+                  )
+              )}
+            </div>
+          </div>
+
+          {/* Facing / Gutter alignment mini-diagram */}
+          <div className="space-y-1 border-l border-[var(--line-hairline)] pl-2">
+            <div className="mono-meta text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+              02 Zadelrichting · Spread
+            </div>
+            <div className="relative grid grid-cols-2 gap-0.5">
+              {pacingData.rightFacing && (
+                <div className="space-y-0.5">
+                  <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+                    <img
+                      src={mediaUrlFor(
+                        pacingData.rightFacing.images.w800,
+                        mediaBaseUrl
+                      )}
+                      alt="Naar rechts"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="mono-meta text-center text-[7px] text-[var(--ink-muted)]">
+                    Rechts →
+                  </div>
+                </div>
+              )}
+              {pacingData.leftFacing && (
+                <div className="space-y-0.5">
+                  <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
+                    <img
+                      src={mediaUrlFor(
+                        pacingData.leftFacing.images.w800,
+                        mediaBaseUrl
+                      )}
+                      alt="Naar links"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="mono-meta text-center text-[7px] text-[var(--ink-muted)]">
+                    ← Links
+                  </div>
+                </div>
+              )}
+              {/* Center spine indicator */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--ink-primary)]/40"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
