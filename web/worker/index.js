@@ -1968,6 +1968,113 @@ export default {
       return jsonResponse({ error: "Method not allowed." }, 405);
     }
 
+    // Authenticated Studio -> Murmur handoff: uploads rendered PNG/Reel to Murmur R2
+    // and queues a draft post under prj_dry (@dry.ams) for human approval in Murmur.
+    if (cleaned === "/api/book/murmur") {
+      if (request.method !== "POST") {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      if (!(await hasValidBookSession(request, env))) {
+        return jsonResponse({ error: "Unauthorized." }, 401);
+      }
+      const murmurUrl = (env.MURMUR_API_URL || "").trim().replace(/\/+$/, "");
+      const murmurToken = (env.MURMUR_API_TOKEN || "").trim();
+      if (!murmurUrl || !murmurToken) {
+        return jsonResponse(
+          {
+            error:
+              "Murmur bridge not configured yet. Set MURMUR_API_URL and MURMUR_API_TOKEN secrets on dry-archive Worker.",
+          },
+          503
+        );
+      }
+      let payload;
+      try {
+        payload = await request.json();
+      } catch {
+        return jsonResponse({ error: "Invalid JSON." }, 400);
+      }
+      const caption = typeof payload?.caption === "string" ? payload.caption.trim() : "";
+      const dataBase64 = typeof payload?.dataBase64 === "string" ? payload.dataBase64 : "";
+      const filename =
+        typeof payload?.filename === "string" && payload.filename.trim()
+          ? payload.filename.trim()
+          : "dry-studio.png";
+      const contentType =
+        typeof payload?.contentType === "string" && payload.contentType.trim()
+          ? payload.contentType.trim()
+          : "image/png";
+      const aspect =
+        typeof payload?.aspect === "string" && payload.aspect.trim()
+          ? payload.aspect.trim()
+          : "4:5";
+      if (!caption || !dataBase64) {
+        return jsonResponse({ error: "Missing caption or media payload." }, 422);
+      }
+
+      const authHeaders = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${murmurToken}`,
+      };
+
+      const uploadResp = await fetch(`${murmurUrl}/api/media/upload`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          projectId: "prj_dry",
+          filename,
+          contentType,
+          dataBase64,
+          aspect,
+          alt: caption.split("\n")[0]?.slice(0, 240) || "Dry Amsterdam",
+        }),
+      });
+      if (!uploadResp.ok) {
+        const detail = await uploadResp.text().catch(() => "");
+        return jsonResponse(
+          { error: `Murmur media upload failed (${uploadResp.status}): ${detail.slice(0, 200)}` },
+          502
+        );
+      }
+      const uploaded = await uploadResp.json();
+      const mediaKey = uploaded?.key || uploaded?.media?.key;
+      if (!mediaKey) {
+        return jsonResponse({ error: "Murmur media upload returned no key." }, 502);
+      }
+
+      const postResp = await fetch(`${murmurUrl}/api/posts`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          projectId: "prj_dry",
+          idea: caption,
+          sourceKind: "manual",
+          variants: [
+            {
+              accountId: "acc_dry_ig_brand",
+              lane: "slideshow",
+              targets: ["instagram"],
+              text: caption,
+              mediaKeys: [mediaKey],
+            },
+          ],
+        }),
+      });
+      if (!postResp.ok) {
+        const detail = await postResp.text().catch(() => "");
+        return jsonResponse(
+          { error: `Murmur post creation failed (${postResp.status}): ${detail.slice(0, 200)}` },
+          502
+        );
+      }
+      const created = await postResp.json();
+      return jsonResponse({
+        ok: true,
+        mediaKey,
+        postId: created?.post?.id || created?.id || null,
+      });
+    }
+
     // Public read-only projection of the current book dummy for the /print preview viewer.
     if (cleaned === "/api/book-preview.json") {
       if (!isReadMethod) {

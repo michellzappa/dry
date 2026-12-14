@@ -67,6 +67,7 @@ export function StudioCardsClient({
   };
   const [includeFooterOnPng, setIncludeFooterOnPng] = useState(isPostcard);
   const [isExporting, setIsExporting] = useState(false);
+  const [isSendingToMurmur, setIsSendingToMurmur] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   useEffect(() => {
@@ -158,78 +159,81 @@ export function StudioCardsClient({
     }));
   };
 
+  const renderCardBlob = async (): Promise<{ blob: Blob; filename: string }> => {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+
+    ctx.fillStyle = "#f4f3ef";
+    ctx.fillRect(0, 0, W, H);
+
+    const pad = isPostcard ? 44 : 16;
+    const footerH = isPostcard && includeFooterOnPng ? 52 : 0;
+    const availW = W - pad * 2;
+    const availH = H - pad * 2 - footerH;
+    const cols = layoutMeta.cols;
+    const gap = cols === 1 ? 0 : cols === 2 ? 16 : cols === 3 ? 12 : 10;
+
+    const cellW = Math.floor((availW - gap * (cols - 1)) / cols);
+    const cellH = Math.floor(cellW * 1.25);
+    const totalH = cellH * cols + gap * (cols - 1);
+    const scale = totalH > availH ? availH / totalH : 1;
+    const drawCellW = Math.floor(cellW * scale);
+    const drawCellH = Math.floor(cellH * scale);
+    const drawTotalW = drawCellW * cols + gap * (cols - 1);
+    const drawTotalH = drawCellH * cols + gap * (cols - 1);
+    const startX = Math.floor((W - drawTotalW) / 2);
+    const startY = Math.floor(pad + (availH - drawTotalH) / 2);
+
+    const urls = activePlates.map((s) =>
+      mediaUrlFor(cols <= 2 ? s.images.w1600 : s.images.w800, mediaBaseUrl)
+    );
+    const imgs = await Promise.all(urls.map(loadCanvasImage));
+
+    for (let i = 0; i < imgs.length; i += 1) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = startX + c * (drawCellW + gap);
+      const y = startY + r * (drawCellH + gap);
+      drawCoverImage(ctx, imgs[i], x, y, drawCellW, drawCellH);
+      ctx.strokeStyle = "rgba(17, 17, 17, 0.12)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, drawCellW - 1, drawCellH - 1);
+    }
+
+    if (isPostcard && includeFooterOnPng) {
+      ctx.fillStyle = "#5a5a5a";
+      ctx.font = "500 22px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textBaseline = "middle";
+      const footerY = H - pad / 2 - footerH / 2 + 8;
+      ctx.textAlign = "left";
+      ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY);
+      ctx.textAlign = "right";
+      ctx.fillText("dry.amsterdam  ·  @dry.ams", startX + drawTotalW, footerY);
+    }
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/png")
+    );
+    if (!blob) throw new Error("Failed to encode PNG");
+    const slug = filter.bagOrigin || filter.bagColor || "amsterdam";
+    return { blob, filename: `dry-${slug}-${layout}-1080x1350.png` };
+  };
+
   const handleDownloadIgPng = async () => {
     if (activePlates.length === 0 || isExporting) return;
     setIsExporting(true);
     setExportStatus("Rendering 1080×1350 PNG...");
     try {
-      const W = 1080;
-      const H = 1350;
-      const canvas = document.createElement("canvas");
-      canvas.width = W;
-      canvas.height = H;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Canvas unavailable");
-
-      // Paper background matching Dry style guide
-      ctx.fillStyle = "#f4f3ef";
-      ctx.fillRect(0, 0, W, H);
-
-      const pad = isPostcard ? 44 : 16;
-      const footerH = isPostcard && includeFooterOnPng ? 52 : 0;
-      const availW = W - pad * 2;
-      const availH = H - pad * 2 - footerH;
-      const cols = layoutMeta.cols;
-      const gap = cols === 1 ? 0 : cols === 2 ? 16 : cols === 3 ? 12 : 10;
-
-      // Fit exact 4:5 cells cleanly inside availW x availH
-      const cellW = Math.floor((availW - gap * (cols - 1)) / cols);
-      const cellH = Math.floor(cellW * 1.25);
-      const totalH = cellH * cols + gap * (cols - 1);
-      const scale = totalH > availH ? availH / totalH : 1;
-      const drawCellW = Math.floor(cellW * scale);
-      const drawCellH = Math.floor(cellH * scale);
-      const drawTotalW = drawCellW * cols + gap * (cols - 1);
-      const drawTotalH = drawCellH * cols + gap * (cols - 1);
-      const startX = Math.floor((W - drawTotalW) / 2);
-      const startY = Math.floor(pad + (availH - drawTotalH) / 2);
-
-      const urls = activePlates.map((s) =>
-        mediaUrlFor(cols <= 2 ? s.images.w1600 : s.images.w800, mediaBaseUrl)
-      );
-      const imgs = await Promise.all(urls.map(loadCanvasImage));
-
-      for (let i = 0; i < imgs.length; i += 1) {
-        const r = Math.floor(i / cols);
-        const c = i % cols;
-        const x = startX + c * (drawCellW + gap);
-        const y = startY + r * (drawCellH + gap);
-        drawCoverImage(ctx, imgs[i], x, y, drawCellW, drawCellH);
-        ctx.strokeStyle = "rgba(17, 17, 17, 0.12)";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, y + 0.5, drawCellW - 1, drawCellH - 1);
-      }
-
-      if (isPostcard && includeFooterOnPng) {
-        ctx.fillStyle = "#5a5a5a";
-        ctx.font = "500 22px ui-monospace, SFMono-Regular, Menlo, monospace";
-        ctx.textBaseline = "middle";
-        const footerY = H - pad / 2 - footerH / 2 + 8;
-        ctx.textAlign = "left";
-        ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY);
-        ctx.textAlign = "right";
-        ctx.fillText("dry.amsterdam  ·  @dry.ams", startX + drawTotalW, footerY);
-      }
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/png")
-      );
-      if (!blob) throw new Error("Failed to encode PNG");
+      const { blob, filename } = await renderCardBlob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const slug = filter.bagOrigin || filter.bagColor || "amsterdam";
       a.href = url;
-      a.download = `dry-${slug}-${layout}-1080x1350.png`;
+      a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
       setExportStatus("Downloaded 1080×1350 PNG.");
@@ -239,6 +243,47 @@ export function StudioCardsClient({
       );
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleSendToMurmur = async () => {
+    if (activePlates.length === 0 || isSendingToMurmur) return;
+    setIsSendingToMurmur(true);
+    setExportStatus("Rendering & sending to Murmur...");
+    try {
+      const { blob, filename } = await renderCardBlob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read PNG bytes."));
+        reader.readAsDataURL(blob);
+      });
+      const resp = await fetch("/api/book/murmur", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename,
+          contentType: "image/png",
+          dataBase64: dataUrl,
+          aspect: "4:5",
+          caption: igCaptionText.trim() || defaultAutoSubtitle,
+        }),
+      });
+      const json = (await resp.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        postId?: string;
+      } | null;
+      if (!resp.ok || !json?.ok) {
+        throw new Error(json?.error || `Murmur returned HTTP ${resp.status}`);
+      }
+      setExportStatus("Queued in Murmur (Dry Amsterdam · @dry.ams).");
+    } catch (err) {
+      setExportStatus(
+        err instanceof Error ? err.message : "Could not send to Murmur."
+      );
+    } finally {
+      setIsSendingToMurmur(false);
     }
   };
 
@@ -331,14 +376,24 @@ export function StudioCardsClient({
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              className="action"
-              disabled={isExporting || activePlates.length === 0}
-              onClick={handleDownloadIgPng}
-            >
-              {isExporting ? "Rendering..." : "Download 1080×1350 PNG"}
-            </button>
+            <>
+              <button
+                type="button"
+                className="action"
+                disabled={isSendingToMurmur || activePlates.length === 0}
+                onClick={handleSendToMurmur}
+              >
+                {isSendingToMurmur ? "Sending..." : "Send to Murmur"}
+              </button>
+              <button
+                type="button"
+                className="choice"
+                disabled={isExporting || activePlates.length === 0}
+                onClick={handleDownloadIgPng}
+              >
+                {isExporting ? "Rendering..." : "Download 1080×1350 PNG"}
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -56,7 +56,9 @@ export function StudioPostsClient({
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState<string | null>(null);
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
+  const [renderedBlob, setRenderedBlob] = useState<Blob | null>(null);
   const [renderedFileName, setRenderedFileName] = useState<string>("dry-reel.mp4");
+  const [isSendingToMurmur, setIsSendingToMurmur] = useState(false);
   const [igCaptionVariant, setIgCaptionVariant] = useState(0);
   const [igCaptionText, setIgCaptionText] = useState("");
   const [copiedCaption, setCopiedCaption] = useState(false);
@@ -294,6 +296,7 @@ export function StudioPostsClient({
       const slug = filter.bagOrigin || filter.bagColor || "amsterdam";
       const fileName = `dry-reel-${slug}-${sequence.length}plates.${ext}`;
       setRenderedVideoUrl(url);
+      setRenderedBlob(blob);
       setRenderedFileName(fileName);
       setRenderProgress(`Ready: ${ext.toUpperCase()} (${totalDurationSec}s).`);
     } catch (err) {
@@ -302,6 +305,45 @@ export function StudioPostsClient({
       );
     } finally {
       setIsRendering(false);
+    }
+  };
+
+  const handleSendReelToMurmur = async () => {
+    if (!renderedBlob || isSendingToMurmur) return;
+    setIsSendingToMurmur(true);
+    setRenderProgress("Uploading Reel to Murmur...");
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read video bytes."));
+        reader.readAsDataURL(renderedBlob);
+      });
+      const resp = await fetch("/api/book/murmur", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: renderedFileName,
+          contentType: renderedBlob.type || "video/mp4",
+          dataBase64: dataUrl,
+          aspect: "9:16",
+          caption: igCaptionText.trim() || `${headline} ${subline}`,
+        }),
+      });
+      const json = (await resp.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+      if (!resp.ok || !json?.ok) {
+        throw new Error(json?.error || `Murmur returned HTTP ${resp.status}`);
+      }
+      setRenderProgress("Queued Reel in Murmur (Dry Amsterdam · @dry.ams).");
+    } catch (err) {
+      setRenderProgress(
+        err instanceof Error ? err.message : "Could not send Reel to Murmur."
+      );
+    } finally {
+      setIsSendingToMurmur(false);
     }
   };
 
@@ -455,13 +497,23 @@ export function StudioPostsClient({
               {isRendering ? "Rendering Reel..." : "Render 9:16 Reel"}
             </button>
             {renderedVideoUrl && (
-              <a
-                href={renderedVideoUrl}
-                download={renderedFileName}
-                className="choice"
-              >
-                Download video
-              </a>
+              <>
+                <button
+                  type="button"
+                  className="action"
+                  disabled={isSendingToMurmur}
+                  onClick={handleSendReelToMurmur}
+                >
+                  {isSendingToMurmur ? "Sending..." : "Send to Murmur"}
+                </button>
+                <a
+                  href={renderedVideoUrl}
+                  download={renderedFileName}
+                  className="choice"
+                >
+                  Download video
+                </a>
+              </>
             )}
             <button
               type="button"
