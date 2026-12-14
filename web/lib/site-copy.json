@@ -35,8 +35,8 @@
   "map": {
     "title": "Map | Dry Amsterdam",
     "heading": "Where I spend my days",
-    "description": "Every dot is somewhere I happened to walk or cycle, so this map is as biased as it gets. Maybe the next edition should be crowdsourced.",
-    "intro": "Every dot here is somewhere I happened to walk or cycle, so this map is as biased as it gets. It shows my own routines in central Amsterdam, not an even survey of the city. Maybe the next edition should be crowdsourced.",
+    "description": "Every dot is somewhere I happened to walk in my own buurt, so this map is as biased as it gets. Maybe the next edition should be crowdsourced.",
+    "intro": "Every dot here is somewhere I happened to walk in my own buurt, so this map is as biased as it gets. I barely cycle and do not own an e-bike; these are simply my daily routes on foot in central Amsterdam, not an even survey of the city. Maybe the next edition should be crowdsourced.",
     "ogHeadline": "Where I spend my days in central Amsterdam.",
     "ogAlt": "Amsterdam map of covered electric bike saddle sightings photographed by Michell Zappa"
   },

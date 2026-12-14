@@ -171,14 +171,14 @@ export function layoutCapacity(layout: PageLayout): number {
 
 export const DEFAULT_ESSAY_BODY = [
   "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast got to me.",
-  "Living in town, I see them every day, so I started photographing them and dropping the shots into an Apple Photos album. The oldest one is from March 2024, days after I last moved back to Amsterdam. For a long time that was all it was: a messy, chronological pile of photos on my phone, full of duplicates, uneven framing, and whatever else I happened to pass.",
+  "The oldest photo in this book is from March 2024, days after I last moved back to Amsterdam. I do not own an electric bike and I barely cycle; I get around almost entirely on foot in my own buurt. Walking the same streets every day, I started noticing covered saddles everywhere and dropping the shots into an Apple Photos album. For a long time that was all it was: a messy, chronological pile of photos on my phone, full of duplicates, uneven framing, and my own walking bias.",
   "Sorting hundreds of shots by hand would have killed the project, so I used AI to build a small Mac app, and inside it trained a local vision model to sort the jumble for me. I tag a handful of bags myself, and the software handles the rest: grouping duplicates, reading printed shop names, separating bag colour from store brand, and measuring which way each saddle faces and how much of the frame it fills.",
   "That made it possible to present the collection in a sensible order instead of the jumble it was made in. Named bags come first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work, and a closing sequence photographed after dark.",
 ].join("\n\n");
 
 export const DEFAULT_ESSAY_BODY_NL = [
   "In Amsterdam laten mensen elektrische fietsen van duizenden euro's het hele jaar op straat staan, de helft van de tijd niet eens ergens aan vast, en houden ze het zadel droog met een supermarkttasje of wat voor stukje plastic er in hun zak zat. Daar is echt alledaags vertrouwen voor nodig, en een heel Nederlandse nuchterheid, om die combinatie volkomen gewoon te vinden. Dat contrast liet me niet meer los.",
-  "Omdat ik in de stad woon zie ik ze elke dag, dus begon ik ze te fotograferen en de foto's in een Apple Foto's-album te verzamelen. De oudste is van maart 2024, een paar dagen nadat ik voor het laatst terugverhuisde naar Amsterdam. Lange tijd was het niets meer dan een rommelige, chronologische stapel foto's op mijn telefoon, vol dubbele opnamen, wisselende uitsneden en alles wat ik toevallig passeerde.",
+  "De oudste foto in dit boek is van maart 2024, een paar dagen nadat ik voor het laatst terugverhuisde naar Amsterdam. Ik heb geen elektrische fiets en fiets nauwelijks; ik verplaats me bijna volledig te voet door mijn eigen buurt. Omdat ik elke dag door dezelfde straten loop, begonnen de bedekte zadels me overal op te vallen en verzamelde ik ze in een Apple Foto's-album. Lange tijd was het niets meer dan een rommelige, chronologische stapel foto's op mijn telefoon, vol dubbele opnamen, wisselende uitsneden en mijn eigen looproutes.",
   "Honderden foto's met de hand uitzoeken had het project de das omgedaan, dus gebruikte ik AI om een kleine Mac-app te bouwen, met daarin een lokaal beeldmodel om die wirwar voor mij te ordenen. Ik label zelf een handvol tasjes en de software doet de rest: dubbele opnamen samenvoegen, gedrukte winkelnamen lezen, taskleur loshouden van merk, en meten welke kant het zadel op wijst en hoeveel van het kader het vult.",
   "Zo kon ik de verzameling op een logische manier presenteren, los van de chaos waarin de foto's zijn gemaakt. Eerst de herkenbare winkeltasjes op volgorde van hoe vaak ze op straat opduiken, daarna de merkloze en losse stukken plastic die hetzelfde stille werk doen, en tot slot een reeks gefotografeerd na zonsondergang.",
 ].join("\n\n");
@@ -1766,9 +1766,11 @@ export function ensureBilingualFrontMatter(plan: BookPlan): BookPlan {
 
     if (p.slotKey === "essay-street") {
       const upgradedBody =
-        p.body && p.body.includes("days after I moved back to Amsterdam")
+        !p.body ||
+        p.body.includes("days after I moved back to Amsterdam") ||
+        p.body.includes("Living in town, I see them every day")
           ? DEFAULT_ESSAY_BODY
-          : p.body || DEFAULT_ESSAY_BODY;
+          : p.body;
       nextPages.push({ ...p, body: upgradedBody });
       if (!hasNlStreet) {
         nextPages.push({
