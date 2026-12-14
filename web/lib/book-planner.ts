@@ -288,6 +288,36 @@ function groupSortTier(key: string): number {
   return 0;
 }
 
+const MISC_COLOR_ORDER: Record<string, number> = {
+  clear: 0,
+  white: 1,
+  grey: 2,
+  black: 3,
+  blue: 4,
+  green: 5,
+  yellow: 6,
+  orange: 7,
+  red: 8,
+  multicolor: 9,
+  other: 10,
+};
+
+function colorRankFor(s: BundleSpecimen): number {
+  const c = s.taxonomy.bagColor?.trim().toLowerCase();
+  if (c && Object.prototype.hasOwnProperty.call(MISC_COLOR_ORDER, c)) {
+    return MISC_COLOR_ORDER[c];
+  }
+  return 99;
+}
+
+function hexLightness(hex: string | null | undefined): number {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return 0.5;
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
 function isNamedGroup(key: string): boolean {
   return groupSortTier(key) === 0;
 }
@@ -536,7 +566,20 @@ function groupSpecimens(
     );
     const hero = scored[0];
     let rest = scored.slice(1);
-    if (scaleMatching === "cluster") {
+    if (!isNamedGroup(key) && grouping !== "bagColor") {
+      // Cluster misc/unbranded/unlabeled bags by bagColor (clear together, white together,
+      // blue together, etc.) and smooth lightness within each color, so improving color tags
+      // automatically tightens the misc spreads.
+      rest = [...rest].sort((a, b) => {
+        const cDiff = colorRankFor(a) - colorRankFor(b);
+        if (cDiff !== 0) return cDiff;
+        const lDiff =
+          hexLightness(b.ml?.dominantColorHex) -
+          hexLightness(a.ml?.dominantColorHex);
+        if (Math.abs(lDiff) >= 0.08) return lDiff;
+        return specimenHeroScore(b) - specimenHeroScore(a);
+      });
+    } else if (scaleMatching === "cluster") {
       // Group into scale bands with crisp mid-scale shots first (so p.10 opens with
       // strong, balanced plates instead of extreme cropped/blurry close-ups), and
       // rank by hero quality within each band so dense grids absorb weaker shots.
@@ -904,7 +947,9 @@ export function generateBookPlan(
   }
 
   let platesLeft = nonHeroCount;
-  for (const group of groups) {
+  for (let groupIdx = 0; groupIdx < groups.length; groupIdx += 1) {
+    const group = groups[groupIdx];
+    const isFinalGroup = groupIdx === groups.length - 1;
     const pinnedInGroup: BundleSpecimen[] = [];
     const grouped2x2InGroup: BundleSpecimen[] = [];
     const pool: BundleSpecimen[] = [];
@@ -926,6 +971,24 @@ export function generateBookPlan(
       pool.length === 0
     ) {
       continue;
+    }
+
+    // Reserve the strongest full-res plate of the final chapter as a deliberate
+    // 1x1 closing hero right before the colophon so the book always ends on a high.
+    let closingHero: BundleSpecimen | null = null;
+    if (isFinalGroup && pool.length >= 2) {
+      let bestIdx = 0;
+      let bestScore = -Infinity;
+      for (let i = 0; i < pool.length; i += 1) {
+        const s = pool[i];
+        const score = specimenHeroScore(s);
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+      closingHero = pool.splice(bestIdx, 1)[0] ?? null;
+      platesLeft = Math.max(0, platesLeft - (closingHero ? 1 : 0));
     }
 
     const isHeroGroup = heroGroupKeys.has(group.key);
@@ -1168,6 +1231,15 @@ export function generateBookPlan(
       for (const entry of woven) {
         pages.push(entry.page);
       }
+    }
+
+    if (closingHero) {
+      pages.push({
+        id: createPageId(),
+        layout: "1x1",
+        title: group.label,
+        slots: [closingHero.id],
+      });
     }
   }
 
