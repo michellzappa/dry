@@ -12,6 +12,7 @@ import {
   type StudioThemePreset,
   drawCoverImage,
   filterAndSortStudioSpecimens,
+  generateInstagramCaption,
   loadCanvasImage,
 } from "@/lib/studio-filter";
 import {
@@ -56,6 +57,9 @@ export function StudioPostsClient({
   const [renderProgress, setRenderProgress] = useState<string | null>(null);
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
   const [renderedFileName, setRenderedFileName] = useState<string>("dry-reel.mp4");
+  const [igCaptionVariant, setIgCaptionVariant] = useState(0);
+  const [igCaptionText, setIgCaptionText] = useState("");
+  const [copiedCaption, setCopiedCaption] = useState(false);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -95,6 +99,30 @@ export function StudioPostsClient({
     () => pool.slice(0, Math.min(plateCount, pool.length)),
     [pool, plateCount]
   );
+
+  useEffect(() => {
+    setIgCaptionText(
+      generateInstagramCaption(
+        sequence,
+        filter,
+        taxonomy,
+        weatherDataset,
+        igCaptionVariant
+      )
+    );
+    setCopiedCaption(false);
+  }, [sequence, filter, taxonomy, weatherDataset, igCaptionVariant]);
+
+  const handleCopyIgCaption = async () => {
+    if (!igCaptionText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(igCaptionText);
+      setCopiedCaption(true);
+      window.setTimeout(() => setCopiedCaption(false), 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   const totalPreviewSteps =
     sequence.length + (includeFinaleGrid && sequence.length >= 9 ? 1 : 0) + 1;
@@ -452,6 +480,37 @@ export function StudioPostsClient({
             <p className="mono-meta text-xs text-[var(--ink-muted)]">
               {renderProgress}
             </p>
+          )}
+
+          {sequence.length > 0 && (
+            <div className="space-y-2 border-t border-[var(--line-hairline)] pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="meta-label">Generated IG caption</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    className="rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+                    onClick={() => setIgCaptionVariant((v) => v + 1)}
+                  >
+                    Next style
+                  </button>
+                  <button
+                    type="button"
+                    className="choice"
+                    onClick={handleCopyIgCaption}
+                  >
+                    {copiedCaption ? "Copied" : "Copy caption"}
+                  </button>
+                </div>
+              </div>
+              <textarea
+                value={igCaptionText}
+                onChange={(e) => setIgCaptionText(e.target.value)}
+                rows={4}
+                aria-label="Generated Instagram Reel caption"
+                className="w-full resize-none border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-2.5 font-mono text-xs leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+              />
+            </div>
           )}
         </div>
 

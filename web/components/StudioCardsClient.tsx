@@ -13,6 +13,7 @@ import {
   type StudioThemePreset,
   drawCoverImage,
   filterAndSortStudioSpecimens,
+  generateInstagramCaption,
   loadCanvasImage,
 } from "@/lib/studio-filter";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
@@ -50,6 +51,9 @@ export function StudioCardsClient({
   const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
   const [slotOffsets, setSlotOffsets] = useState<Record<number, number>>({});
   const [caption, setCaption] = useState("Vol. I (2024-2026)");
+  const [igCaptionVariant, setIgCaptionVariant] = useState(0);
+  const [igCaptionText, setIgCaptionText] = useState("");
+  const [copiedCaption, setCopiedCaption] = useState(false);
 
   const applyTheme = (theme: StudioThemePreset) => {
     setActiveThemeId(theme.id);
@@ -61,7 +65,7 @@ export function StudioCardsClient({
       ...theme.filter,
     }));
   };
-  const [includeFooterOnPng, setIncludeFooterOnPng] = useState(true);
+  const [includeFooterOnPng, setIncludeFooterOnPng] = useState(isPostcard);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
@@ -105,6 +109,32 @@ export function StudioCardsClient({
     }
     return chosen;
   }, [pool, layoutMeta.count, slotOffsets]);
+
+  // Regenerate IG caption whenever active plates, filter, or style variant change
+  useEffect(() => {
+    if (isPostcard) return;
+    setIgCaptionText(
+      generateInstagramCaption(
+        activePlates,
+        filter,
+        taxonomy,
+        weatherDataset,
+        igCaptionVariant
+      )
+    );
+    setCopiedCaption(false);
+  }, [isPostcard, activePlates, filter, taxonomy, weatherDataset, igCaptionVariant]);
+
+  const handleCopyIgCaption = async () => {
+    if (!igCaptionText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(igCaptionText);
+      setCopiedCaption(true);
+      window.setTimeout(() => setCopiedCaption(false), 1800);
+    } catch {
+      // Fallback ignored
+    }
+  };
 
   const defaultAutoSubtitle = useMemo(() => {
     const parts: string[] = [];
@@ -449,6 +479,38 @@ export function StudioCardsClient({
         </div>
         )}
       </div>
+
+      {/* Generative IG Caption box (IG Posts mode only) */}
+      {!isPostcard && activePlates.length > 0 && (
+        <div className="no-print mx-auto max-w-xl space-y-2 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="meta-label">Generated IG caption</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+                onClick={() => setIgCaptionVariant((v) => v + 1)}
+              >
+                Next style
+              </button>
+              <button
+                type="button"
+                className="action"
+                onClick={handleCopyIgCaption}
+              >
+                {copiedCaption ? "Copied" : "Copy caption"}
+              </button>
+            </div>
+          </div>
+          <textarea
+            value={igCaptionText}
+            onChange={(e) => setIgCaptionText(e.target.value)}
+            rows={4}
+            aria-label="Generated Instagram caption"
+            className="w-full resize-none border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-2.5 font-mono text-xs leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+          />
+        </div>
+      )}
 
       {/* Print CSS for clean 2-page A6 postcard export */}
       <style jsx global>{`

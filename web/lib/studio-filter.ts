@@ -1,5 +1,5 @@
-import { timeOfDayFor } from "@/lib/format";
-import type { BundleSpecimen } from "@/lib/schema";
+import { formatNeighborhood, labelFor, timeOfDayFor } from "@/lib/format";
+import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 import { type WeatherDataset, rainBucketFor } from "@/lib/weather";
 
 export type StudioSortMode = "strongest" | "newest" | "color" | "shuffle";
@@ -264,4 +264,161 @@ export function drawCoverImage(
     sy = (sh - ch) / 2;
   }
   ctx.drawImage(img, sx, sy, cw, ch, dx, dy, dw, dh);
+}
+
+/**
+ * Generates deadpan, Swiss-archive Instagram captions directly from the active
+ * plates, filter state, neighborhoods, date span, and historical weather.
+ */
+export function generateInstagramCaption(
+  plates: BundleSpecimen[],
+  filter: StudioFilterState,
+  taxonomy: TaxonomyCatalog,
+  weatherDataset: WeatherDataset | null,
+  variant = 0
+): string {
+  if (plates.length === 0) return "";
+
+  const n = plates.length;
+  const originLabel =
+    filter.bagOrigin && filter.bagOrigin !== "__unlabeled__"
+      ? labelFor(filter.bagOrigin, taxonomy.bagOrigin)
+      : null;
+  const colorLabel = filter.bagColor
+    ? labelFor(filter.bagColor, taxonomy.bagColor).toLowerCase()
+    : null;
+  const brandLabel = filter.bikeBrand
+    ? labelFor(filter.bikeBrand, taxonomy.bikeBrand)
+    : null;
+  const facingPhrase =
+    filter.saddleFacing === "left"
+      ? "all facing left"
+      : filter.saddleFacing === "right"
+        ? "all facing right"
+        : null;
+  const facingNl =
+    filter.saddleFacing === "left"
+      ? "allemaal naar links"
+      : filter.saddleFacing === "right"
+        ? "allemaal naar rechts"
+        : null;
+
+  // Top neighborhoods represented in these exact plates
+  const hoodCounts = new Map<string, number>();
+  for (const p of plates) {
+    const h = formatNeighborhood(p);
+    if (h && h !== "Amsterdam") {
+      hoodCounts.set(h, (hoodCounts.get(h) || 0) + 1);
+    }
+  }
+  const topHoods = [...hoodCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([h]) => h);
+  const hoodList =
+    topHoods.length >= 2
+      ? `${topHoods.slice(0, -1).join(", ")} and ${topHoods[topHoods.length - 1]}`
+      : topHoods[0] || "Amsterdam";
+
+  // Date span of these plates
+  const years = plates
+    .map((p) => p.capturedAt.slice(0, 4))
+    .filter((y) => y.length === 4)
+    .sort();
+  const yearSpan =
+    years.length > 0
+      ? years[0] === years[years.length - 1]
+        ? years[0]
+        : `${years[0]}-${years[years.length - 1]}`
+      : "2024-2026";
+
+  // Dry-day count for these exact plates
+  let dryCount = 0;
+  let weatherMatched = 0;
+  if (weatherDataset) {
+    for (const p of plates) {
+      const entry = weatherDataset.days[p.capturedAt.slice(0, 10)];
+      if (!entry) continue;
+      weatherMatched += 1;
+      if (rainBucketFor(entry.mm) === "dry") dryCount += 1;
+    }
+  }
+
+  // Build subject noun phrase
+  const bikeWord = brandLabel ? `${brandLabel}s` : "e-bikes";
+  const bagDesc = [colorLabel, originLabel].filter(Boolean).join(" ");
+  let subject = `${n} ${bikeWord}`;
+  if (filter.bikeState === "mounted") {
+    subject = `${n} riders on plastic-wrapped saddles`;
+  } else if (bagDesc) {
+    subject = `${n} ${bikeWord} with ${bagDesc} bags`;
+  } else if (filter.weather === "dry") {
+    subject = `${n} covered saddles photographed on dry days`;
+  } else if (filter.timeOfDay === "night") {
+    subject = `${n} covered saddles after dark`;
+  }
+  if (facingPhrase) subject += `, ${facingPhrase}`;
+
+  const dryNote =
+    weatherMatched > 0 && dryCount > 0
+      ? `${dryCount} of ${weatherMatched} photographed on days with no rain.`
+      : null;
+
+  const specLine = [
+    `${String(n).padStart(2, "0")} plates`,
+    originLabel || (colorLabel ? `${colorLabel} plastic` : null),
+    brandLabel,
+    filter.saddleFacing ? `facing ${filter.saddleFacing}` : null,
+    filter.weather === "dry" ? "dry days" : null,
+    filter.timeOfDay === "night" ? "night" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const nlSubject = [
+    `${n}x`,
+    originLabel || (colorLabel ? `${colorLabel} tasje` : "zadelhoes"),
+    brandLabel ? `op ${brandLabel}` : "in Amsterdam",
+    facingNl,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const options = [
+    // 0: Deadpan observational
+    [
+      `${subject}.`,
+      `Photographed on foot in ${hoodList} (${yearSpan}).`,
+      "",
+      "dry.amsterdam",
+    ].join("\n"),
+    // 1: Swiss catalog index
+    [
+      specLine,
+      topHoods.length > 0 ? topHoods.join(" / ") : "Amsterdam",
+      dryNote || `Volume I (${yearSpan})`,
+      "",
+      "dry.amsterdam",
+    ].join("\n"),
+    // 2: Dry-day punchline
+    [
+      `${subject}.`,
+      dryNote ||
+        `Part of an ongoing street archive of plastic bags on Amsterdam e-bike saddles (${yearSpan}).`,
+      "",
+      "dry.amsterdam/print",
+    ].join("\n"),
+    // 3: Dutch
+    [
+      `${nlSubject}.`,
+      topHoods.length > 0
+        ? `Gefotografeerd te voet in ${topHoods.join(", ")} (${yearSpan}).`
+        : `Gefotografeerd te voet in Amsterdam (${yearSpan}).`,
+      "",
+      "dry.amsterdam/nl",
+    ].join("\n"),
+  ];
+
+  const idx = ((variant % options.length) + options.length) % options.length;
+  return options[idx];
 }
