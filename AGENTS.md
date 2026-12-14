@@ -19,7 +19,8 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - Full gate: `./scripts/verify --all` (or `./scripts/verify --changed`)
 - Spec sync check: `node scripts/sync-spec.mjs --check`
 - Factory changelog & feature checks: `node vendor/factory/changelog.mjs --check && node vendor/factory/features.mjs --check`
-- macOS core tests and XcodeGen: `cd macos && swift test && xcodegen generate`
+- macOS core tests and XcodeGen: `cd macos && swift test && node ../vendor/factory/version.mjs --xcconfig macos/Version.xcconfig && xcodegen generate`
+- Install the Mac app (Release, on mz-mini): `./scripts/install-mac`
 - Web typecheck and static build: `cd web && pnpm typecheck && pnpm build`
 - Web Worker deploy and live checks: `cd web && pnpm exec wrangler deploy && pnpm check:live && node ../vendor/factory/site-check.mjs https://dry.michellzappa.com --core /,/map,/about`
 
@@ -44,6 +45,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - The public site is named **Dry Amsterdam**. Read the name from `siteCopy.siteName` in `web/lib/site-copy.json`; never hard-code it. The Mac app and the repository stay `Dry`.
 - Public web copy passes through `~/.claude/skills/humanizer`, uses no em dashes, and computes all counts dynamically from `/api/specimens.json`.
 - `macos/project.yml` is the source of truth for XcodeGen. Never edit `.xcodeproj` by hand.
+- The Mac app version is in `VERSION` (house [versioning standard](https://github.com/michellzappa/factory/blob/main/standards/versioning.md)). The build number is the commit count. `vendor/factory/version.mjs --xcconfig` writes the gitignored `macos/Version.xcconfig`. Never write a version or build number in `project.yml`. Change `VERSION` only when mz names a new version.
 - Run heavy `xcodebuild` commands on `mz-mini` through `remote-build`. Do not run heavy Xcode builds on the laptop.
 - `web/` uses `pnpm`, Next.js App Router (`output: "export"`), React 19, TypeScript, Tailwind CSS, and Zod. Runtime scripts use Node built-ins; build-time share cards use `satori`, `@resvg/resvg-js`, `jpeg-js`, and `@fontsource/inter`.
 - `macos/` uses zero third-party Swift dependencies.

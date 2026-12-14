@@ -1,0 +1,21 @@
+#!/bin/sh
+# Build Dry.app (Release) from this checkout and install it in /Applications.
+# The version comes from VERSION; the build number is the commit count
+# (vendor/factory/version.mjs). Heavy build: run it on mz-mini.
+set -eu
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DD=$(mktemp -d)
+trap 'rm -rf "$DD"' EXIT
+cd "$ROOT/macos"
+node "$ROOT/vendor/factory/version.mjs" --xcconfig macos/Version.xcconfig
+xcodegen generate --quiet
+build-lock "Dry Release" xcodebuild -project Dry.xcodeproj -scheme Dry \
+  -configuration Release -derivedDataPath "$DD" -destination 'platform=macOS' \
+  -quiet build
+APP="$DD/Build/Products/Release/Dry.app"
+codesign --verify --deep "$APP"
+if pgrep -xq Dry; then osascript -e 'quit app "Dry"' || true; sleep 2; fi
+rm -rf /Applications/Dry.app
+ditto "$APP" /Applications/Dry.app
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Dry.app
+echo "Installed Dry $(node "$ROOT/vendor/factory/version.mjs") in /Applications"

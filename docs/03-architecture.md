@@ -38,7 +38,7 @@ dry/
 
 ### Build configuration
 
-- **Project generation**: `macos/project.yml` via XcodeGen (`xcodegen generate`). Never edit `.xcodeproj` by hand.
+- **Project generation**: `macos/project.yml` via XcodeGen (`xcodegen generate`, after `node ../vendor/factory/version.mjs --xcconfig macos/Version.xcconfig` writes the version and build number). Never edit `.xcodeproj` by hand.
 - **Deployment target**: macOS 15.0, Swift strict concurrency (`SWIFT_STRICT_CONCURRENCY: targeted`).
 - **Sandbox**: `ENABLE_APP_SANDBOX: NO` (personal tool matching house macOS apps). `NSPhotoLibraryUsageDescription` is set in the generated `Info.plist`.
 - **Dependencies**: Zero third-party Swift packages. SwiftUI, SwiftData, Photos, ImageIO, Vision, CoreLocation, CoreGraphics, CoreImage, MapKit, and Security (Keychain).
