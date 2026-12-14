@@ -71,6 +71,12 @@ export function StudioFilterBar({
       })),
   ];
 
+  const facingOptions = [
+    { value: "", label: "Any facing" },
+    { value: "left", label: "Facing left ←" },
+    { value: "right", label: "Facing right →" },
+  ];
+
   const timeOptions = [
     { value: "", label: "Any time" },
     ...TIME_OF_DAY_OPTIONS.map((t) => ({ value: t.id, label: t.label })),
@@ -112,6 +118,12 @@ export function StudioFilterBar({
           value={filter.bikeBrand}
           onChange={(v) => update({ bikeBrand: v })}
           options={brandOptions}
+        />
+        <IndexSelect
+          label="Facing"
+          value={filter.saddleFacing}
+          onChange={(v) => update({ saddleFacing: v })}
+          options={facingOptions}
         />
         <IndexSelect
           label="Time of day"

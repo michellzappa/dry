@@ -29,6 +29,93 @@ interface StudioCardsClientProps {
   mediaBaseUrl: string;
 }
 
+interface PostcardTheme {
+  id: string;
+  label: string;
+  caption: string;
+  layout: CardGridLayout;
+  filter: Partial<StudioFilterState>;
+}
+
+const POSTCARD_THEMES: PostcardTheme[] = [
+  {
+    id: "vanmoof-ah-left",
+    label: "9 VanMoofs · Appie ←",
+    caption: "9 VanMoofs with Albert Heijn bags, facing left · Vol. I",
+    layout: "3x3",
+    filter: {
+      bagOrigin: "albert-heijn",
+      bikeBrand: "vanmoof",
+      saddleFacing: "left",
+      sort: "strongest",
+    },
+  },
+  {
+    id: "vanmoof-ah-right",
+    label: "9 VanMoofs · Appie →",
+    caption: "9 VanMoofs with Albert Heijn bags, facing right · Vol. I",
+    layout: "3x3",
+    filter: {
+      bagOrigin: "albert-heijn",
+      bikeBrand: "vanmoof",
+      saddleFacing: "right",
+      sort: "strongest",
+    },
+  },
+  {
+    id: "jumbo",
+    label: "9 Jumbo yellow",
+    caption: "9 Jumbo bags in Amsterdam · Vol. I",
+    layout: "3x3",
+    filter: { bagOrigin: "jumbo", sort: "strongest" },
+  },
+  {
+    id: "lidl",
+    label: "4 Lidl",
+    caption: "4 Lidl bags in Amsterdam · Vol. I",
+    layout: "2x2",
+    filter: { bagOrigin: "lidl", sort: "strongest" },
+  },
+  {
+    id: "dirk",
+    label: "4 Dirk red",
+    caption: "4 Dirk bags in Amsterdam · Vol. I",
+    layout: "2x2",
+    filter: { bagOrigin: "dirk", sort: "strongest" },
+  },
+  {
+    id: "dry-days",
+    label: "9 Dry days",
+    caption: "9 bikes photographed on dry days · Vol. I",
+    layout: "3x3",
+    filter: { weather: "dry", sort: "strongest" },
+  },
+  {
+    id: "night",
+    label: "4 After dark",
+    caption: "4 sightings after dark · Vol. I",
+    layout: "2x2",
+    filter: { timeOfDay: "night", sort: "strongest" },
+  },
+  {
+    id: "riders",
+    label: "4 Riders",
+    caption: "4 riders on plastic-wrapped saddles · Vol. I",
+    layout: "2x2",
+    filter: { bikeState: "mounted", sort: "strongest" },
+  },
+  {
+    id: "spectrum",
+    label: "16 Colour spectrum",
+    caption: "16 bags by colour spectrum · Vol. I",
+    layout: "4x4",
+    filter: { sort: "color" },
+  },
+];
+
+const DRY_AMSTERDAM_QR_PATH =
+  "M1 1.5h7m1 0h2m2 0h2m4 0h7M1 2.5h1m5 0h1m5 0h2m2 0h1m1 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h4m2 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m2 0h2m2 0h2m3 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m2 0h2m2 0h2m3 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h1m3 0h1m1 0h1m3 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M17 8.5h1M1 9.5h1m1 0h1m3 0h2m1 0h1m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1M1 10.5h5m3 0h3m1 0h1m2 0h5m1 0h1m1 0h2M4 11.5h1m2 0h4m1 0h1m1 0h3m1 0h6m1 0h1M3 12.5h1m1 0h1m2 0h1m2 0h1m1 0h1m1 0h2m2 0h2m1 0h1M1 13.5h1m1 0h5m3 0h1m1 0h1m2 0h1m2 0h2m4 0h1M2 14.5h3m1 0h1m2 0h3m1 0h2m1 0h5m3 0h2M1 15.5h2m1 0h2m1 0h2m4 0h2m1 0h1m1 0h1m3 0h2m1 0h1M3 16.5h1m4 0h1m3 0h2m1 0h1m1 0h2m1 0h3M1 17.5h3m1 0h1m1 0h1m2 0h2m2 0h2m1 0h5m2 0h1M9 18.5h2m3 0h1m2 0h1m3 0h1m3 0h1M1 19.5h7m1 0h1m2 0h1m4 0h1m1 0h1m1 0h1m3 0h1M1 20.5h1m5 0h1m2 0h2m2 0h1m1 0h2m3 0h1m2 0h1M1 21.5h1m1 0h3m1 0h1m3 0h4m1 0h6m3 0h1M1 22.5h1m1 0h3m1 0h1m2 0h2m1 0h1m2 0h1m4 0h1m1 0h2M1 23.5h1m1 0h3m1 0h1m1 0h2m2 0h6m1 0h3m1 0h2M1 24.5h1m5 0h1m3 0h3m1 0h1m1 0h5M1 25.5h7m1 0h3m2 0h2m1 0h2m3 0h1m2 0h1";
+
 export function StudioCardsClient({
   taxonomy,
   mediaBaseUrl,
@@ -39,8 +126,20 @@ export function StudioCardsClient({
   const [weatherDataset, setWeatherDataset] = useState<WeatherDataset | null>(null);
   const [filter, setFilter] = useState<StudioFilterState>(DEFAULT_STUDIO_FILTER);
   const [layout, setLayout] = useState<CardGridLayout>("3x3");
+  const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
   const [slotOffsets, setSlotOffsets] = useState<Record<number, number>>({});
-  const [caption, setCaption] = useState("Dry Amsterdam · Vol. I (2024-2026)");
+  const [caption, setCaption] = useState("Vol. I (2024-2026)");
+
+  const applyTheme = (theme: PostcardTheme) => {
+    setActiveThemeId(theme.id);
+    setLayout(theme.layout);
+    setCaption(theme.caption);
+    setFilter((prev) => ({
+      ...DEFAULT_STUDIO_FILTER,
+      highResOnly: prev.highResOnly,
+      ...theme.filter,
+    }));
+  };
   const [includeFooterOnPng, setIncludeFooterOnPng] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -200,12 +299,31 @@ export function StudioCardsClient({
 
   return (
     <div className="space-y-6">
+      {/* 1-click Postcard themes */}
+      <div className="no-print flex flex-wrap items-center gap-1.5">
+        <span className="meta-label mr-1">Theme</span>
+        {POSTCARD_THEMES.map((theme) => (
+          <button
+            key={theme.id}
+            type="button"
+            className="choice"
+            data-active={activeThemeId === theme.id ? "true" : "false"}
+            onClick={() => applyTheme(theme)}
+          >
+            {theme.label}
+          </button>
+        ))}
+      </div>
+
       <StudioFilterBar
         taxonomy={taxonomy}
         specimens={specimens}
         matchedCount={pool.length}
         filter={filter}
-        onChange={setFilter}
+        onChange={(next) => {
+          setActiveThemeId(null);
+          setFilter(next);
+        }}
       />
 
       {/* Layout + export controls */}
@@ -335,11 +453,24 @@ export function StudioCardsClient({
                     {caption || defaultAutoSubtitle}
                   </p>
                 </div>
-                <div className="mono-meta space-y-0.5 text-[8.5px] leading-relaxed text-[#5a5a5a]">
-                  <p>Electric bikes in Amsterdam wearing plastic bags over their saddles.</p>
-                  <p className="pt-1 text-[#111111]">
-                    dry.amsterdam · @dry.ams
-                  </p>
+                <div className="flex items-end gap-2.5">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 27 27"
+                    shapeRendering="crispEdges"
+                    className="h-11 w-11 shrink-0 border border-black/15 bg-white"
+                    role="img"
+                    aria-label="QR code for https://dry.amsterdam"
+                  >
+                    <path fill="#ffffff" d="M0 0h27v27H0z" />
+                    <path stroke="#111111" d={DRY_AMSTERDAM_QR_PATH} />
+                  </svg>
+                  <div className="mono-meta space-y-0.5 text-[8px] leading-snug text-[#5a5a5a]">
+                    <p>Electric bikes in Amsterdam with plastic bags over their saddles.</p>
+                    <p className="pt-0.5 text-[#111111]">
+                      dry.amsterdam · @dry.ams
+                    </p>
+                  </div>
                 </div>
               </div>
 

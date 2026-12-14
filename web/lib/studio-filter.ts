@@ -10,6 +10,7 @@ export interface StudioFilterState {
   bagColor: string;
   bikeBrand: string;
   bikeState: string;
+  saddleFacing: string;
   timeOfDay: string;
   weather: StudioWeatherFilter;
   highResOnly: boolean;
@@ -22,6 +23,7 @@ export const DEFAULT_STUDIO_FILTER: StudioFilterState = {
   bagColor: "",
   bikeBrand: "",
   bikeState: "",
+  saddleFacing: "",
   timeOfDay: "",
   weather: "",
   highResOnly: true,
@@ -80,6 +82,9 @@ export function filterAndSortStudioSpecimens(
     if (filter.bagColor && s.taxonomy.bagColor !== filter.bagColor) return false;
     if (filter.bikeBrand && s.taxonomy.bikeBrand !== filter.bikeBrand) return false;
     if (filter.bikeState && s.taxonomy.bikeState !== filter.bikeState) return false;
+    if (filter.saddleFacing && s.taxonomy.saddleFacing !== filter.saddleFacing) {
+      return false;
+    }
     if (filter.timeOfDay && timeOfDayFor(s.capturedAt) !== filter.timeOfDay) {
       return false;
     }
