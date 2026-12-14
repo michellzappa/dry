@@ -149,6 +149,7 @@ public final class OnDeviceBagMLService: Sendable {
             let subjectFrameCoverage = Self.computeSubjectFrameCoverage(
                 from: saliencyRequest.results?.first as? VNSaliencyImageObservation
             )
+            let facingDescriptor = Self.computeFacingDescriptor(from: cropped)
 
             let ocrTokens = (textRequest.results ?? [])
                 .compactMap { $0.topCandidates(1).first?.string }
@@ -163,9 +164,71 @@ public final class OnDeviceBagMLService: Sendable {
                 colorHistogram: colorHistogram,
                 ocrTokens: ocrTokens,
                 subjectFrameCoverage: subjectFrameCoverage,
+                facingDescriptor: facingDescriptor,
                 extractedAt: Date()
             )
         }.value
+    }
+
+    /// Computes a non-flip-invariant 4x4 spatial gradient-orientation descriptor (64 L2-normalized floats)
+    /// over the full 4:5 frame so left-facing vs. right-facing bikes and saddles produce mirror-opposite vectors.
+    public static func computeFacingDescriptor(from cgImage: CGImage) -> [Float] {
+        let width = 48
+        let height = 60
+        let graySpace = CGColorSpaceCreateDeviceGray()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width,
+            space: graySpace,
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else {
+            return Array(repeating: 0, count: 64)
+        }
+
+        ctx.interpolationQuality = .medium
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        guard let rawPtr = ctx.data else {
+            return Array(repeating: 0, count: 64)
+        }
+
+        let pixels = rawPtr.bindMemory(to: UInt8.self, capacity: width * height)
+        var bins = [Float](repeating: 0, count: 64)
+
+        for y in 1..<(height - 1) {
+            let cellRow = min(3, (y * 4) / height)
+            let rowAbove = (y - 1) * width
+            let rowCurr = y * width
+            let rowBelow = (y + 1) * width
+            for x in 1..<(width - 1) {
+                let tl = Double(pixels[rowAbove + x - 1])
+                let tc = Double(pixels[rowAbove + x])
+                let tr = Double(pixels[rowAbove + x + 1])
+                let ml = Double(pixels[rowCurr + x - 1])
+                let mr = Double(pixels[rowCurr + x + 1])
+                let bl = Double(pixels[rowBelow + x - 1])
+                let bc = Double(pixels[rowBelow + x])
+                let br = Double(pixels[rowBelow + x + 1])
+
+                let gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl)
+                let gy = (bl + 2.0 * bc + br) - (tl + 2.0 * tc + tr)
+                let mag = hypot(gx, gy)
+                if mag < 12.0 { continue }
+
+                // Map gradient angle into [0, pi) across 4 orientation bins (0, 45, 90, 135 deg).
+                var angle = atan2(gy, gx)
+                if angle < 0 { angle += .pi }
+                let shifted = (angle + (.pi / 8.0)).truncatingRemainder(dividingBy: .pi)
+                let oriBin = min(3, max(0, Int((shifted / .pi) * 4.0)))
+                let cellCol = min(3, (x * 4) / width)
+                bins[(cellRow * 4 + cellCol) * 4 + oriBin] += Float(mag)
+            }
+        }
+
+        return BagMLClassifier.l2Normalize(bins)
     }
 
     /// Computes a normalized 24-bin HSV descriptor (16 hue + 8 neutral luminance bins).

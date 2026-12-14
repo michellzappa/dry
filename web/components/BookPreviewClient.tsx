@@ -23,7 +23,6 @@ import {
 import { formatNeighborhood, mediaUrlFor } from "@/lib/format";
 import { type Locale, getUiCopy } from "@/lib/i18n";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
-import { shortPrintCode } from "@/lib/short-code";
 
 interface BookPreviewClientProps {
   taxonomy: TaxonomyCatalog;
@@ -364,9 +363,6 @@ export function BookPreviewClient({
                 const specimen = specimenId
                   ? specimenById.get(specimenId) ?? null
                   : null;
-                const showCode =
-                  Boolean(specimen) &&
-                  (page.layout === "1x1" || page.layout === "2x2");
                 return (
                   <div
                     key={`${page.id}-slot-${slotIndex}`}
@@ -398,12 +394,9 @@ export function BookPreviewClient({
                         />
                       )}
                     </div>
-                    {showCode && specimen && (
+                    {page.layout === "1x1" && page.subtitle && specimen && (
                       <div className="mono-meta mt-0.5 flex w-full items-baseline justify-between gap-2 text-[8px] leading-none text-[var(--ink-muted)]">
-                        <span className="truncate">
-                          {page.layout === "1x1" && page.subtitle ? page.subtitle : ""}
-                        </span>
-                        <span className="shrink-0">{shortPrintCode(specimen)}</span>
+                        <span className="truncate">{page.subtitle}</span>
                       </div>
                     )}
                   </div>

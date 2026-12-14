@@ -211,8 +211,8 @@ export const DEFAULT_METHOD_BODY_NL = DEFAULT_METHOD_1_BODY_NL;
 
 export const DEFAULT_COLOPHON_BODY = [
   "Dry Amsterdam, Volume I / Deel I",
-  "Photographed in Amsterdam by Michell Zappa. Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings. Each plate code links to the live archive and map at dry.amsterdam/code.",
-  "Gefotografeerd in Amsterdam door Michell Zappa. Samengesteld op macOS en ingedeeld met een lokaal Apple Vision-model, getraind op handmatig gecontroleerde waarnemingen. Elke plaatcode verwijst naar het live archief en de kaart op dry.amsterdam/code.",
+  "Photographed in Amsterdam by Michell Zappa. Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings. Live archive and map at dry.amsterdam.",
+  "Gefotografeerd in Amsterdam door Michell Zappa. Samengesteld op macOS en ingedeeld met een lokaal Apple Vision-model, getraind op handmatig gecontroleerde waarnemingen. Live archief en kaart op dry.amsterdam.",
   "dry.amsterdam  /  @dry.ams",
 ].join("\n\n");
 

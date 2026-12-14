@@ -509,7 +509,7 @@ extension PhotoIngestionService {
             let framing = lockedFourByFiveFraming(for: specimen)
             let fp = LiveSyncEngine.imageFingerprint(heroLocalIdentifier: hero.localIdentifier, framing: framing)
             let cached = bagMLService.cachedRecord(for: specimen.id, matchingFingerprint: fp)
-            if cached == nil || cached?.subjectFrameCoverage == nil {
+            if cached == nil || cached?.subjectFrameCoverage == nil || (cached?.facingDescriptor.isEmpty ?? true) {
                 jobs.append(ScanJob(
                     specimenID: specimen.id,
                     heroLocalIdentifier: hero.localIdentifier,

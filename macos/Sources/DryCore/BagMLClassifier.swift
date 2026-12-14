@@ -13,6 +13,8 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
     public let ocrTokens: [String]
     /// Fraction of the 4:5 frame occupied by the primary salient subject (bag/saddle), in 0...1.
     public let subjectFrameCoverage: Double?
+    /// Non-flip-invariant 4x4 spatial gradient-orientation descriptor (64 floats) for left/right saddle facing.
+    public let facingDescriptor: [Float]
     public let extractedAt: Date
 
     private enum CodingKeys: String, CodingKey {
@@ -23,6 +25,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         case colorHistogram
         case ocrTokens
         case subjectFrameCoverage
+        case facingDescriptor
         case extractedAt
     }
 
@@ -34,6 +37,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         colorHistogram: [Float],
         ocrTokens: [String],
         subjectFrameCoverage: Double? = nil,
+        facingDescriptor: [Float] = [],
         extractedAt: Date = Date()
     ) {
         self.specimenID = specimenID
@@ -43,6 +47,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         self.colorHistogram = colorHistogram
         self.ocrTokens = ocrTokens
         self.subjectFrameCoverage = subjectFrameCoverage
+        self.facingDescriptor = facingDescriptor
         self.extractedAt = extractedAt
     }
 
@@ -55,6 +60,7 @@ public struct BagMLFeatureRecord: Codable, Equatable, Sendable {
         colorHistogram = try container.decode([Float].self, forKey: .colorHistogram)
         ocrTokens = try container.decode([String].self, forKey: .ocrTokens)
         subjectFrameCoverage = try container.decodeIfPresent(Double.self, forKey: .subjectFrameCoverage)
+        facingDescriptor = try container.decodeIfPresent([Float].self, forKey: .facingDescriptor) ?? []
         extractedAt = try container.decode(Date.self, forKey: .extractedAt)
     }
 }
@@ -1018,15 +1024,95 @@ public enum BagMLClassifier {
         )
     }
 
-    /// Infers saddle facing direction (`left` or `right`) using class-balanced full-frame + saddle
-    /// FeaturePrint cosine similarity so skewed hand-label counts (e.g. more `right` than `left`)
-    /// never bias predictions toward the majority class.
-    /// Trains strictly on hand-verified `left` / `right` examples (requires at least 2 of each).
+    /// Exact horizontal mirror of a 4x4x4 spatial HOG `facingDescriptor` (64 floats):
+    /// mirrors cell columns (`col -> 3 - col`) and swaps diagonal gradient bins (`+45 deg <-> 135 deg`).
+    public static func flipFacingDescriptor(_ descriptor: [Float]) -> [Float] {
+        guard descriptor.count == 64 else { return descriptor }
+        var flipped = [Float](repeating: 0, count: 64)
+        for row in 0..<4 {
+            for col in 0..<4 {
+                let srcBase = (row * 4 + col) * 4
+                let dstBase = (row * 4 + (3 - col)) * 4
+                flipped[dstBase + 0] = descriptor[srcBase + 0] // 0 deg (horizontal)
+                flipped[dstBase + 1] = descriptor[srcBase + 3] // +45 deg <-> 135 deg
+                flipped[dstBase + 2] = descriptor[srcBase + 2] // 90 deg (vertical)
+                flipped[dstBase + 3] = descriptor[srcBase + 1] // 135 deg <-> +45 deg
+            }
+        }
+        return flipped
+    }
+
+    /// Infers saddle facing direction (`left` or `right`).
+    /// Prefers the non-flip-invariant 4x4 spatial HOG `facingDescriptor` with exact horizontal-mirror
+    /// data augmentation (turning every labeled `right` into a valid `left` and vice versa so classes
+    /// are always 50/50 balanced). Falls back to class-balanced FeaturePrint similarity if descriptors
+    /// have not been backfilled yet.
     public static func predictSaddleFacingWithConfidence(
         target: BagMLFeatureRecord,
         labeledSaddleFacings: [(label: String, record: BagMLFeatureRecord)],
         excludeSpecimenID: UUID? = nil
     ) -> BagMLSaddleFacingPrediction? {
+        // Primary path: mirror-augmented 4x4 spatial HOG descriptor (non-flip-invariant).
+        if target.facingDescriptor.count == 64 {
+            let targetHog = l2Normalize(target.facingDescriptor)
+            var leftVectors: [[Float]] = []
+            var rightVectors: [[Float]] = []
+            for item in labeledSaddleFacings {
+                if let excludeSpecimenID, item.record.specimenID == excludeSpecimenID {
+                    continue
+                }
+                guard item.record.facingDescriptor.count == 64 else { continue }
+                let normalized = item.label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard normalized == "left" || normalized == "right" else { continue }
+                let vec = l2Normalize(item.record.facingDescriptor)
+                let mirrored = flipFacingDescriptor(vec)
+                if normalized == "left" {
+                    leftVectors.append(vec)
+                    rightVectors.append(mirrored)
+                } else {
+                    rightVectors.append(vec)
+                    leftVectors.append(mirrored)
+                }
+            }
+
+            if leftVectors.count >= 4, rightVectors.count >= 4 {
+                let k = min(7, leftVectors.count)
+                func hogClassScore(_ vectors: [[Float]]) -> Double {
+                    let sims = vectors.map { cosineSimilarity(targetHog, $0) }.sorted(by: >)
+                    let topSims = Array(sims.prefix(k))
+                    let knnMean = topSims.reduce(0.0, +) / Double(max(topSims.count, 1))
+                    var sum = [Float](repeating: 0, count: 64)
+                    for vec in vectors {
+                        for i in 0..<64 { sum[i] += vec[i] }
+                    }
+                    let proto = l2Normalize(sum)
+                    let protoSim = cosineSimilarity(targetHog, proto)
+                    return 0.60 * knnMean + 0.40 * protoSim
+                }
+
+                let leftRaw = hogClassScore(leftVectors)
+                let rightRaw = hogClassScore(rightVectors)
+                let hogTemp = 0.08
+                let maxRaw = max(leftRaw, rightRaw)
+                let leftExp = exp((leftRaw - maxRaw) / hogTemp)
+                let rightExp = exp((rightRaw - maxRaw) / hogTemp)
+                let totalExp = leftExp + rightExp
+                if totalExp > 0 {
+                    let leftConf = min(max(leftExp / totalExp, 0.0), 1.0)
+                    let rightConf = min(max(rightExp / totalExp, 0.0), 1.0)
+                    let topLabel = leftConf >= rightConf ? "left" : "right"
+                    let topConf = max(leftConf, rightConf)
+                    let runnerConf = min(leftConf, rightConf)
+                    let meetsThreshold = topConf >= 0.56 && (topConf - runnerConf) >= 0.12
+                    return BagMLSaddleFacingPrediction(
+                        facingID: topLabel,
+                        confidence: topConf,
+                        meetsPublishThreshold: meetsThreshold
+                    )
+                }
+            }
+        }
+
         let targetPrimary = target.fullFeatureVector.isEmpty ? target.featureVector : target.fullFeatureVector
         guard !targetPrimary.isEmpty else { return nil }
 
