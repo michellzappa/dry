@@ -18,27 +18,41 @@ export function StudioNav({ active }: StudioNavProps) {
   return (
     <nav
       aria-label="Studio sections"
-      className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-hairline)] pb-3"
+      className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-hairline)] pb-4"
     >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="meta-label mr-2">Studio</span>
-        {TABS.map((tab) => {
-          const isActive = tab.id === active;
-          return (
-            <Link
-              key={tab.id}
-              href={tab.href}
-              aria-current={isActive ? "page" : undefined}
-              className="choice"
-              data-active={isActive ? "true" : "false"}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="meta-label mr-1">Studio</span>
+        <div
+          role="tablist"
+          className="inline-flex overflow-hidden rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-0.5"
+        >
+          {TABS.map((tab) => {
+            const isActive = tab.id === active;
+            return (
+              <Link
+                key={tab.id}
+                href={tab.href}
+                role="tab"
+                aria-selected={isActive}
+                aria-current={isActive ? "page" : undefined}
+                className={`rounded-[2px] px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  isActive
+                    ? "bg-[var(--ink-primary)] text-[var(--bg-surface)]"
+                    : "text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </div>
       </div>
-      <Link href="/print" className="text-action text-xs">
-        Live /print preview
+
+      <Link
+        href="/print"
+        className="rounded-sm border border-[var(--line-hairline)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-paper)]"
+      >
+        Public /print preview ↗
       </Link>
     </nav>
   );
