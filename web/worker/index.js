@@ -2001,8 +2001,20 @@ export default {
             typeof parsed.targetPages === "number" ? parsed.targetPages : parsed.pages.length,
           grouping: parsed.grouping || "bagOrigin",
           preset: parsed.preset || "editorial100",
+          facingAlignment: parsed.facingAlignment || "gutter",
+          scaleMatching: parsed.scaleMatching || "cluster",
+          separateNightSection:
+            typeof parsed.separateNightSection === "boolean"
+              ? parsed.separateNightSection
+              : true,
           pages: parsed.pages,
-          excludedIds: [],
+          pinnedHeroIds: Array.isArray(parsed.pinnedHeroIds) ? parsed.pinnedHeroIds : [],
+          pinned2x2Ids: Array.isArray(parsed.pinned2x2Ids) ? parsed.pinned2x2Ids : [],
+          excludedIds: Array.isArray(parsed.excludedIds) ? parsed.excludedIds : [],
+          customTexts:
+            parsed.customTexts && typeof parsed.customTexts === "object"
+              ? parsed.customTexts
+              : undefined,
         };
         return textResponse(
           request.method === "HEAD" ? null : JSON.stringify({ exists: true, plan: publicPlan }),
