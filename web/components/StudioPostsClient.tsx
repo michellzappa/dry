@@ -7,7 +7,9 @@ import { labelFor, mediaUrlFor } from "@/lib/format";
 import type { TaxonomyCatalog } from "@/lib/schema";
 import {
   DEFAULT_STUDIO_FILTER,
+  STUDIO_THEMES,
   type StudioFilterState,
+  type StudioThemePreset,
   drawCoverImage,
   filterAndSortStudioSpecimens,
   loadCanvasImage,
@@ -40,6 +42,7 @@ export function StudioPostsClient({
 
   const [weatherDataset, setWeatherDataset] = useState<WeatherDataset | null>(null);
   const [filter, setFilter] = useState<StudioFilterState>(DEFAULT_STUDIO_FILTER);
+  const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
   const [plateCount, setPlateCount] = useState(24);
   const [paceMs, setPaceMs] = useState(250);
   const [includeFinaleGrid, setIncludeFinaleGrid] = useState(true);
@@ -288,14 +291,46 @@ export function StudioPostsClient({
   const currentPlate =
     !showingFinale && !showingEndCard ? sequence[previewFrame] ?? sequence[0] : null;
 
+  const applyTheme = (theme: StudioThemePreset) => {
+    setActiveThemeId(theme.id);
+    setHeadline(theme.reelHeadline);
+    setSubline(theme.reelSubline);
+    setRenderedVideoUrl(null);
+    setPreviewFrame(0);
+    setIsPlaying(true);
+    setFilter((prev) => ({
+      ...DEFAULT_STUDIO_FILTER,
+      highResOnly: prev.highResOnly,
+      ...theme.filter,
+    }));
+  };
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="meta-label mr-1">Theme</span>
+        {STUDIO_THEMES.map((theme) => (
+          <button
+            key={theme.id}
+            type="button"
+            className="choice"
+            data-active={activeThemeId === theme.id ? "true" : "false"}
+            onClick={() => applyTheme(theme)}
+          >
+            {theme.label}
+          </button>
+        ))}
+      </div>
+
       <StudioFilterBar
         taxonomy={taxonomy}
         specimens={specimens}
         matchedCount={pool.length}
         filter={filter}
-        onChange={setFilter}
+        onChange={(next) => {
+          setActiveThemeId(null);
+          setFilter(next);
+        }}
       />
 
       <div className="grid gap-8 lg:grid-cols-[1fr_320px]">

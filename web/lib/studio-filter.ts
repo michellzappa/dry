@@ -31,6 +31,110 @@ export const DEFAULT_STUDIO_FILTER: StudioFilterState = {
   seed: 1,
 };
 
+export interface StudioThemePreset {
+  id: string;
+  label: string;
+  caption: string;
+  reelHeadline: string;
+  reelSubline: string;
+  layout: "1x1" | "2x2" | "3x3" | "4x4";
+  filter: Partial<StudioFilterState>;
+}
+
+export const STUDIO_THEMES: StudioThemePreset[] = [
+  {
+    id: "vanmoof-ah-left",
+    label: "9 VanMoofs · Appie ←",
+    caption: "9 VanMoofs with Albert Heijn bags, facing left · Vol. I",
+    reelHeadline: "VanMoofs in Albert Heijn blue.",
+    reelSubline: "All facing left across Amsterdam.",
+    layout: "3x3",
+    filter: {
+      bagOrigin: "albert-heijn",
+      bikeBrand: "vanmoof",
+      saddleFacing: "left",
+      sort: "strongest",
+    },
+  },
+  {
+    id: "vanmoof-ah-right",
+    label: "9 VanMoofs · Appie →",
+    caption: "9 VanMoofs with Albert Heijn bags, facing right · Vol. I",
+    reelHeadline: "VanMoofs in Albert Heijn blue.",
+    reelSubline: "All facing right across Amsterdam.",
+    layout: "3x3",
+    filter: {
+      bagOrigin: "albert-heijn",
+      bikeBrand: "vanmoof",
+      saddleFacing: "right",
+      sort: "strongest",
+    },
+  },
+  {
+    id: "jumbo",
+    label: "9 Jumbo yellow",
+    caption: "9 Jumbo bags in Amsterdam · Vol. I",
+    reelHeadline: "Jumbo yellow on Amsterdam saddles.",
+    reelSubline: "The second most common supermarket bag.",
+    layout: "3x3",
+    filter: { bagOrigin: "jumbo", sort: "strongest" },
+  },
+  {
+    id: "lidl",
+    label: "4 Lidl",
+    caption: "4 Lidl bags in Amsterdam · Vol. I",
+    reelHeadline: "Lidl bags in the wild.",
+    reelSubline: "Photographed on foot in Amsterdam.",
+    layout: "2x2",
+    filter: { bagOrigin: "lidl", sort: "strongest" },
+  },
+  {
+    id: "dirk",
+    label: "4 Dirk red",
+    caption: "4 Dirk bags in Amsterdam · Vol. I",
+    reelHeadline: "Dirk red on dry saddles.",
+    reelSubline: "Photographed on foot in Amsterdam.",
+    layout: "2x2",
+    filter: { bagOrigin: "dirk", sort: "strongest" },
+  },
+  {
+    id: "dry-days",
+    label: "9 Dry days",
+    caption: "9 bikes photographed on dry days · Vol. I",
+    reelHeadline: "Shot on completely dry days.",
+    reelSubline: "43% of all sightings had zero rain.",
+    layout: "3x3",
+    filter: { weather: "dry", sort: "strongest" },
+  },
+  {
+    id: "night",
+    label: "4 After dark",
+    caption: "4 sightings after dark · Vol. I",
+    reelHeadline: "Amsterdam saddles after dark.",
+    reelSubline: "Night sightings from Volume I.",
+    layout: "2x2",
+    filter: { timeOfDay: "night", sort: "strongest" },
+  },
+  {
+    id: "riders",
+    label: "4 Riders",
+    caption: "4 riders on plastic-wrapped saddles · Vol. I",
+    reelHeadline: "Ridden with the bag still on.",
+    reelSubline: "Dry Amsterdam · Volume I.",
+    layout: "2x2",
+    filter: { bikeState: "mounted", sort: "strongest" },
+  },
+  {
+    id: "spectrum",
+    label: "16 Colour spectrum",
+    caption: "16 bags by colour spectrum · Vol. I",
+    reelHeadline: "592 e-bikes in Amsterdam.",
+    reelSubline: "Sorted by colour and local Apple Vision.",
+    layout: "4x4",
+    filter: { sort: "color" },
+  },
+];
+
 function studioSharpnessScore(s: BundleSpecimen): number {
   let score = 0;
   if (!s.framing.belowResolutionFloor) score += 1200;
