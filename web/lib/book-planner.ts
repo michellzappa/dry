@@ -209,6 +209,45 @@ export const DEFAULT_METHOD_2_BODY_NL = [
 export const DEFAULT_METHOD_BODY = DEFAULT_METHOD_1_BODY;
 export const DEFAULT_METHOD_BODY_NL = DEFAULT_METHOD_1_BODY_NL;
 
+export function buildColophonBody(specimens: BundleSpecimen[]): string {
+  const sortedDates = specimens
+    .map((s) => s.capturedAt)
+    .filter((d) => typeof d === "string" && d.length >= 7)
+    .sort();
+  const formatMonthYear = (iso: string, locale: "en" | "nl") => {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return iso.slice(0, 4);
+    return new Intl.DateTimeFormat(locale === "nl" ? "nl-NL" : "en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(dt);
+  };
+  const firstIso = sortedDates[0];
+  const lastIso = sortedDates[sortedDates.length - 1];
+  const enSpan =
+    firstIso && lastIso
+      ? ` between ${formatMonthYear(firstIso, "en")} and ${formatMonthYear(lastIso, "en")}`
+      : "";
+  const nlSpan =
+    firstIso && lastIso
+      ? ` tussen ${formatMonthYear(firstIso, "nl")} en ${formatMonthYear(lastIso, "nl")}`
+      : "";
+  const yearTag =
+    firstIso && lastIso
+      ? firstIso.slice(0, 4) === lastIso.slice(0, 4)
+        ? ` (${firstIso.slice(0, 4)})`
+        : ` (${firstIso.slice(0, 4)}-${lastIso.slice(0, 4)})`
+      : "";
+
+  return [
+    `Dry Amsterdam, Volume I / Deel I${yearTag}`,
+    `Photographed in Amsterdam by Michell Zappa${enSpan}. Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings. Live archive and map at dry.amsterdam.`,
+    `Gefotografeerd in Amsterdam door Michell Zappa${nlSpan}. Samengesteld op macOS en ingedeeld met een lokaal Apple Vision-model, getraind op handmatig gecontroleerde waarnemingen. Live archief en kaart op dry.amsterdam.`,
+    "dry.amsterdam  /  @dry.ams",
+  ].join("\n\n");
+}
+
 export const DEFAULT_COLOPHON_BODY = [
   "Dry Amsterdam, Volume I / Deel I",
   "Photographed in Amsterdam by Michell Zappa. Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings. Live archive and map at dry.amsterdam.",
@@ -1025,7 +1064,7 @@ export function generateBookPlan(
     layout: "colophon",
     ...textFor("colophon", {
       title: "Colophon / Colofon",
-      body: DEFAULT_COLOPHON_BODY,
+      body: buildColophonBody(eligible),
     }),
     slots: [],
   };

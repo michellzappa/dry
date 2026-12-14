@@ -62,6 +62,17 @@ export function DryBookCover({
         ? "text-[9px]"
         : "text-[7px] sm:text-[8px]";
 
+  const yearSpan = useMemo(() => {
+    const years = bundle.specimens
+      .map((s) => Number(s.capturedAt.slice(0, 4)))
+      .filter((y) => Number.isFinite(y) && y >= 2000)
+      .sort((a, b) => a - b);
+    if (years.length === 0) return null;
+    const first = years[0];
+    const last = years[years.length - 1];
+    return first === last ? `${first}` : `${first}-${last}`;
+  }, [bundle.specimens]);
+
   const plateUrl = coverSpecimen
     ? mediaUrlFor(
         size === "lg" ? coverSpecimen.images.w1600 : coverSpecimen.images.w800,
@@ -102,7 +113,7 @@ export function DryBookCover({
         {/* Bottom colophon line */}
         <div className={`mono-meta flex shrink-0 items-baseline justify-between uppercase tracking-widest text-[#6b6b6b] ${metaClass}`}>
           <span>{siteCopy.authorName}</span>
-          {bundle.specimens.length > 0 && <span>{bundle.specimens.length}</span>}
+          {yearSpan && <span>{yearSpan}</span>}
         </div>
       </div>
 
