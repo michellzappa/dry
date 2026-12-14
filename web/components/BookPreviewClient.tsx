@@ -15,6 +15,7 @@ import { IndexSelect } from "@/components/ui/IndexSelect";
 import {
   type BookPage,
   type BookPlan,
+  CURRENT_PLANNER_VERSION,
   ensureBilingualFrontMatter,
   generateBookPlan,
   layoutCapacity,
@@ -100,19 +101,30 @@ export function BookPreviewClient({
   }, [specimens]);
 
   const plan = useMemo<BookPlan | null>(() => {
-    if (savedPlan && savedPlan.pages.length > 0) {
+    if (
+      savedPlan &&
+      savedPlan.pages.length > 0 &&
+      (savedPlan.plannerVersion ?? 1) >= CURRENT_PLANNER_VERSION
+    ) {
       return savedPlan;
     }
     if (!planChecked || specimens.length === 0) return null;
+    // Upgrade older saved plans automatically to the latest planner while preserving
+    // all curated pins, exclusions, cover choice, and custom texts.
     return generateBookPlan(specimens, taxonomy, {
-      targetPages: 100,
-      grouping: "bagOrigin",
-      preset: "editorial100",
+      targetPages: savedPlan?.targetPages ?? 100,
+      grouping: savedPlan?.grouping ?? "bagOrigin",
+      preset: savedPlan?.preset ?? "editorial100",
       highResOnly: false,
-      facingAlignment: "gutter",
-      scaleMatching: "cluster",
-      separateNightSection: true,
+      facingAlignment: savedPlan?.facingAlignment ?? "gutter",
+      scaleMatching: savedPlan?.scaleMatching ?? "cluster",
+      separateNightSection: savedPlan?.separateNightSection ?? true,
       includeSectionPages: true,
+      coverSpecimenId: savedPlan?.coverSpecimenId ?? null,
+      pinnedHeroIds: savedPlan?.pinnedHeroIds ?? [],
+      pinned2x2Ids: savedPlan?.pinned2x2Ids ?? [],
+      excludedIds: savedPlan?.excludedIds ?? [],
+      customTexts: savedPlan?.customTexts,
     });
   }, [savedPlan, planChecked, specimens, taxonomy]);
 

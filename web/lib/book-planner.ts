@@ -56,8 +56,11 @@ export interface BookPage {
   slots: string[];
 }
 
+export const CURRENT_PLANNER_VERSION = 2;
+
 export interface BookPlan {
   schemaVersion: 1;
+  plannerVersion?: number;
   updatedAt: string;
   title: string;
   coverSpecimenId?: string | null;
@@ -274,8 +277,12 @@ export function createPageId(): string {
 
 function specimenHeroScore(s: BundleSpecimen): number {
   let score = 0;
-  if (!s.framing.belowResolutionFloor) score += 1000;
+  if (!s.framing.belowResolutionFloor) score += 1200;
   score += Math.min(400, Math.round(s.framing.effectiveLongEdgePx / 10));
+  const zoom = s.camera.digitalZoomRatio ?? 1;
+  if (zoom > 1.2) {
+    score -= Math.round((zoom - 1.2) * 220);
+  }
   if (s.ml?.bagOriginSource === "human") score += 200;
   if (s.taxonomy.bagOrigin) score += 80;
   if (s.taxonomy.bikeBrand) score += 40;
@@ -1058,6 +1065,7 @@ export function generateBookPlan(
 
     return {
       schemaVersion: 1,
+      plannerVersion: CURRENT_PLANNER_VERSION,
       updatedAt: new Date().toISOString(),
       title: "Dry Amsterdam",
       coverSpecimenId: options.coverSpecimenId ?? null,
@@ -1484,6 +1492,7 @@ export function generateBookPlan(
 
   return {
     schemaVersion: 1,
+    plannerVersion: CURRENT_PLANNER_VERSION,
     updatedAt: new Date().toISOString(),
     title: "Dry Amsterdam",
     coverSpecimenId: options.coverSpecimenId ?? null,
@@ -2000,6 +2009,10 @@ export function parseBookPlanJson(raw: string): BookPlan | null {
 
     return {
       schemaVersion: 1,
+      plannerVersion:
+        typeof parsed.plannerVersion === "number"
+          ? parsed.plannerVersion
+          : undefined,
       updatedAt:
         typeof parsed.updatedAt === "string"
           ? parsed.updatedAt
