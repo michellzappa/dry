@@ -9,8 +9,10 @@ const outDir = path.join(webRoot, "out");
 const dataPath = path.join(webRoot, "data/specimens.json");
 const taxonomyPath = path.join(webRoot, "data/taxonomy.json");
 const siteCopyPath = path.join(webRoot, "lib/site-copy.json");
+const siteCopyNlPath = path.join(webRoot, "lib/site-copy.nl.json");
 
 const siteCopy = JSON.parse(fs.readFileSync(siteCopyPath, "utf8"));
+const siteCopyNl = JSON.parse(fs.readFileSync(siteCopyNlPath, "utf8"));
 const siteOrigin = (process.env.SITE_URL || siteCopy.siteUrl).replace(/\/+$/, "");
 
 if (!fs.existsSync(outDir)) {
@@ -110,39 +112,58 @@ function stripTags(html) {
 }
 
 function buildPageJsonLd(route) {
+  const isNl = route === "/nl" || route.startsWith("/nl/");
+  const copy = isNl ? siteCopyNl : siteCopy;
+  const bareRoute = route === "/nl" ? "/" : isNl ? route.slice(3) : route;
   const url = `${siteOrigin}${route === "/" ? "/" : route}`;
   const creator = {
     "@type": "Person",
-    name: siteCopy.authorName,
-    url: siteCopy.authorUrl,
+    name: copy.authorName,
+    url: copy.authorUrl,
   };
 
-  if (route === "/") {
+  if (bareRoute === "/") {
     return {
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      name: siteCopy.home.title,
-      description: siteCopy.home.description,
+      inLanguage: isNl ? "nl" : "en",
+      name: copy.home.title,
+      description: copy.home.description,
       url,
       creator,
       isPartOf: {
         "@type": "WebSite",
-        name: siteCopy.siteName,
-        url: `${siteOrigin}/`,
+        name: copy.siteName,
+        url: `${siteOrigin}${isNl ? "/nl" : "/"}`,
       },
     };
   }
 
-  const label = route === "/map" ? siteCopy.map.heading : siteCopy.about.heading;
-  const name = route === "/map" ? siteCopy.map.title : siteCopy.about.title;
+  const label =
+    bareRoute === "/map"
+      ? copy.map.heading
+      : bareRoute === "/print"
+        ? copy.printWaitlist.heading
+        : copy.about.heading;
+  const name =
+    bareRoute === "/map"
+      ? copy.map.title
+      : bareRoute === "/print"
+        ? `${copy.printWaitlist.heading} | ${copy.siteName}`
+        : copy.about.title;
   const description =
-    route === "/map" ? siteCopy.map.description : siteCopy.about.description;
+    bareRoute === "/map"
+      ? copy.map.description
+      : bareRoute === "/print"
+        ? copy.printWaitlist.body
+        : copy.about.description;
 
   return {
     "@context": "https://schema.org",
     "@graph": [
       {
         "@type": "CollectionPage",
+        inLanguage: isNl ? "nl" : "en",
         name,
         description,
         url,
@@ -154,8 +175,8 @@ function buildPageJsonLd(route) {
           {
             "@type": "ListItem",
             position: 1,
-            name: "Archive",
-            item: `${siteOrigin}/`,
+            name: isNl ? "Archief" : "Archive",
+            item: `${siteOrigin}${isNl ? "/nl" : "/"}`,
           },
           {
             "@type": "ListItem",
@@ -170,8 +191,12 @@ function buildPageJsonLd(route) {
 }
 
 function ensureHeadMetadata(htmlPath, route) {
+  const isNl = route === "/nl" || route.startsWith("/nl/");
   const twinPath = route === "/" ? "/index.md" : `${route}.md`;
   let html = fs.readFileSync(htmlPath, "utf8");
+  if (isNl) {
+    html = html.replace(/<html\s+lang="en"/i, '<html lang="nl"');
+  }
   const twinTag = `<link rel="alternate" type="text/markdown" href="${twinPath}">`;
 
   html = html.replace(/<link[^>]*type=["']text\/markdown["'][^>]*>/gi, "");
@@ -185,7 +210,16 @@ function ensureHeadMetadata(htmlPath, route) {
 }
 
 const orderedSpecimens = sortSpecimensNewest(specimens);
-const topRoutes = ["/", "/map", "/about"];
+const topRoutes = [
+  "/",
+  "/map",
+  "/about",
+  "/print",
+  "/nl",
+  "/nl/map",
+  "/nl/about",
+  "/nl/print",
+];
 const publicRoutes = [
   ...topRoutes,
   ...orderedSpecimens.map((s) => `/specimen/${publicSpecimenKey(s)}`),
@@ -201,6 +235,15 @@ for (const route of topRoutes) {
     process.exit(1);
   }
   ensureHeadMetadata(htmlPath, route);
+}
+
+// Also set <html lang="nl"> on /nl/print static export.
+const nlPrintHtmlPath = findExportedHTML("/nl/print");
+if (nlPrintHtmlPath) {
+  const nlPrintHtml = fs
+    .readFileSync(nlPrintHtmlPath, "utf8")
+    .replace(/<html\s+lang="en"/i, '<html lang="nl"');
+  fs.writeFileSync(nlPrintHtmlPath, nlPrintHtml);
 }
 
 const requiredMetaPatterns = [
@@ -292,6 +335,11 @@ fs.copyFileSync(
   path.join(webRoot, "data/amsterdam-buurten.json"),
   path.join(outDir, "data/amsterdam-buurten.json")
 );
+const weatherSrc = path.join(webRoot, "data/amsterdam-weather.json");
+if (fs.existsSync(weatherSrc)) {
+  fs.copyFileSync(weatherSrc, path.join(outDir, "data/amsterdam-weather.json"));
+  fs.copyFileSync(weatherSrc, path.join(outDir, "_weather.json"));
+}
 
 // Generate robots.txt (fallback; live Worker overrides dynamically from R2).
 const robotsTxt = `User-agent: *\nAllow: /\nDisallow: /specimen/_empty\nDisallow: /api/\n\nSitemap: ${siteOrigin}/sitemap.xml\n# Agent index: ${siteOrigin}/llms.txt\n`;

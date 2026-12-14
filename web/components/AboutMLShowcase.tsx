@@ -3,17 +3,22 @@
 import { useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import {
+  SADDLE_FACING_FALLBACK_OPTIONS,
+  TIME_OF_DAY_OPTIONS,
   formatNeighborhood,
   formatTagWithSource,
   labelFor,
   mediaUrlFor,
   publicSpecimenKey,
+  timeOfDayFor,
 } from "@/lib/format";
+import { type Locale, getUiCopy, localizePath } from "@/lib/i18n";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 
 interface AboutMLShowcaseProps {
   taxonomy: TaxonomyCatalog;
   mediaBaseUrl: string;
+  locale?: Locale;
 }
 
 function hexSortKey(hex: string | null | undefined): number {
@@ -40,7 +45,9 @@ function hexSortKey(hex: string | null | undefined): number {
 export function AboutMLShowcase({
   taxonomy,
   mediaBaseUrl,
+  locale = "en",
 }: AboutMLShowcaseProps) {
+  const ui = getUiCopy(locale).about.ml;
   const { bundle } = useLiveArchive();
   const specimens = bundle.specimens;
   const mlSummary = bundle.mlSummary;
@@ -144,95 +151,59 @@ export function AboutMLShowcase({
     <div className="space-y-10">
       <section className="space-y-4">
         <h2 className="section-title">
-          Model scorecard
+          {ui.scorecardTitle}
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">Electric bikes</p>
+            <p className="text-xs text-[var(--ink-muted)]">{ui.electricBikes}</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {specimens.length}
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              {metrics.scannedCount} scanned by Vision
+              {ui.scannedByVision(metrics.scannedCount)}
             </p>
           </div>
 
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">Trained by hand</p>
+            <p className="text-xs text-[var(--ink-muted)]">{ui.trainedByHand}</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {metrics.handCount}
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              Across {metrics.distinctBrands} store brands
+              {ui.acrossStoreBrands(metrics.distinctBrands)}
             </p>
           </div>
 
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">Auto-classified</p>
+            <p className="text-xs text-[var(--ink-muted)]">{ui.autoClassified}</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {metrics.modelOriginCount}
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              {metrics.modelColorCount} colors inferred
+              {ui.colorsInferred(metrics.modelColorCount)}
             </p>
           </div>
 
           <div className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
-            <p className="text-xs text-[var(--ink-muted)]">Measured accuracy</p>
+            <p className="text-xs text-[var(--ink-muted)]">{ui.measuredAccuracy}</p>
             <p className="mono-meta mt-1 text-2xl font-semibold">
               {metrics.evalAccuracy !== null
                 ? `${Math.round(metrics.evalAccuracy * 100)}%`
-                : "Growing set"}
+                : ui.growingSet}
             </p>
             <p className="mt-1 text-xs text-[var(--ink-muted)]">
               {metrics.evalAccuracy !== null
-                ? `${metrics.evalCorrect}/${metrics.evalCount} leave-one-out`
-                : "Needs 2+ per store"}
+                ? ui.leaveOneOut(metrics.evalCorrect, metrics.evalCount)
+                : ui.needsTwoPerStore}
             </p>
           </div>
         </div>
       </section>
 
       <section className="space-y-4">
-        <h2 className="section-title">How each plate is measured</h2>
+        <h2 className="section-title">{ui.howMeasuredTitle}</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            {
-              step: "01",
-              name: "Shape",
-              signal: "Apple Vision FeaturePrint",
-              detail:
-                "Turns each 4:5 crop into a visual vector and votes across the nearest hand-labeled bags by cosine similarity.",
-            },
-            {
-              step: "02",
-              name: "Colour",
-              signal: "24-bin HSV histogram",
-              detail:
-                "Samples the centre of the saddle separately from brand so inside-out or plain blue plastic stays Blue.",
-            },
-            {
-              step: "03",
-              name: "Text",
-              signal: "Dutch & English OCR",
-              detail:
-                "Reads printed shop logos and stray text near the seat, boosting matching store candidates.",
-            },
-            {
-              step: "04",
-              name: "Scale & facing",
-              signal: "Saliency + direction",
-              detail:
-                "Attention saliency measures how much of the frame the bag fills; full-frame prints classify left vs. right facing.",
-            },
-            {
-              step: "05",
-              name: "Place & time",
-              signal: "10 m grid, zero EXIF",
-              detail:
-                "Resolves Amsterdam neighbourhoods offline, strips all camera EXIF, and snaps public map pins to 10 m.",
-            },
-          ].map((item) => (
+          {ui.steps.map((item) => (
             <div
               key={item.step}
               className="flex flex-col justify-between gap-2 rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-3.5"
@@ -257,11 +228,11 @@ export function AboutMLShowcase({
         <section className="space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="section-title">
-              How the model reads one saddle
+              {ui.howModelReadsTitle}
             </h2>
             <p className="text-xs text-[var(--ink-muted)]">
-              Live trace from the archive using{" "}
-              {mlSummary?.modelName || "on-device Apple Vision"}.
+              {ui.liveTracePrefix}
+              {mlSummary?.modelName || ui.defaultModelName}.
             </p>
           </div>
 
@@ -269,22 +240,22 @@ export function AboutMLShowcase({
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
                 <p className="meta-label">
-                  1. Auto-framed plate
+                  {ui.step1}
                 </p>
                 <a
-                  href={`/specimen/${publicSpecimenKey(exemplar)}`}
+                  href={localizePath(`/specimen/${publicSpecimenKey(exemplar)}`, locale)}
                   className="block overflow-hidden rounded-sm border border-[var(--line-hairline)]"
                 >
                   <img
                     src={mediaUrlFor(exemplar.images.w800, mediaBaseUrl)}
-                    alt={formatNeighborhood(exemplar)}
+                    alt={formatNeighborhood(exemplar, locale)}
                     className="aspect-[4/5] w-full object-cover"
                   />
                 </a>
               </div>
               <div className="mt-3 text-xs">
                 <p className="font-medium text-[var(--ink-primary)]">
-                  {formatNeighborhood(exemplar)}
+                  {formatNeighborhood(exemplar, locale)}
                 </p>
                 <p className="mono-meta text-[11px] text-[var(--ink-muted)]">
                   {exemplar.capturedAt.slice(0, 10)}
@@ -295,10 +266,10 @@ export function AboutMLShowcase({
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
                 <p className="meta-label">
-                  2. Extracted signals
+                  {ui.step2}
                 </p>
                 <div className="space-y-2 text-xs">
-                  <p className="text-[var(--ink-muted)]">Dominant bag color</p>
+                  <p className="text-[var(--ink-muted)]">{ui.dominantBagColor}</p>
                   <div className="flex items-center gap-2.5">
                     <span
                       className="inline-block h-6 w-6 shrink-0 rounded-full border border-[var(--line-hairline)]"
@@ -308,7 +279,7 @@ export function AboutMLShowcase({
                       }}
                     />
                     <span className="font-medium text-[var(--ink-primary)]">
-                      {labelFor(exemplar.taxonomy.bagColor, taxonomy.bagColor)}
+                      {labelFor(exemplar.taxonomy.bagColor, taxonomy.bagColor, locale)}
                     </span>
                     {exemplar.ml?.dominantColorHex && (
                       <span className="mono-meta text-[11px] text-[var(--ink-muted)]">
@@ -319,7 +290,7 @@ export function AboutMLShowcase({
                 </div>
 
                 <div className="space-y-2 pt-2 text-xs">
-                  <p className="text-[var(--ink-muted)]">Printed text (OCR)</p>
+                  <p className="text-[var(--ink-muted)]">{ui.printedTextOcr}</p>
                   {exemplar.ml?.ocrTokens && exemplar.ml.ocrTokens.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
                       {exemplar.ml.ocrTokens.slice(0, 5).map((tok, i) => (
@@ -333,47 +304,45 @@ export function AboutMLShowcase({
                     </div>
                   ) : (
                     <p className="text-[var(--ink-muted)]">
-                      No printed text spotted; matched by shape and color
-                      histogram.
+                      {ui.noOcrSpotted}
                     </p>
                   )}
                 </div>
               </div>
               <p className="mt-4 text-[11px] text-[var(--ink-muted)]">
-                Apple Vision extracts a saddle embedding plus a 24-bin color
-                histogram locally on macOS.
+                {ui.visionExtractNote}
               </p>
             </div>
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
                 <p className="meta-label">
-                  3. Nearest hand-labeled bikes
+                  {ui.step3}
                 </p>
                 {exemplarNeighbors.length > 0 ? (
                   <ul className="space-y-2.5">
                     {exemplarNeighbors.map(({ neighbor, specimen }) => (
                       <li key={neighbor.specimenId}>
                         <a
-                          href={`/specimen/${publicSpecimenKey(specimen)}`}
+                          href={localizePath(`/specimen/${publicSpecimenKey(specimen)}`, locale)}
                           className="flex items-center gap-2.5 rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-1.5 hover:border-[var(--ink-primary)]"
                         >
                           <img
                             src={mediaUrlFor(specimen.images.w800, mediaBaseUrl)}
-                            alt={labelFor(neighbor.bagOrigin, taxonomy.bagOrigin)}
+                            alt={labelFor(neighbor.bagOrigin, taxonomy.bagOrigin, locale)}
                             className="h-12 w-10 shrink-0 rounded-sm object-cover"
                           />
                           <div className="min-w-0 flex-1 text-xs">
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate font-medium">
-                                {labelFor(neighbor.bagOrigin, taxonomy.bagOrigin)}
+                                {labelFor(neighbor.bagOrigin, taxonomy.bagOrigin, locale)}
                               </span>
                               <span className="mono-meta text-[11px] text-[var(--ink-muted)]">
                                 {Math.round(neighbor.similarity * 100)}%
                               </span>
                             </div>
                             <p className="truncate text-[11px] text-[var(--ink-muted)]">
-                              {formatNeighborhood(specimen)}
+                              {formatNeighborhood(specimen, locale)}
                             </p>
                           </div>
                         </a>
@@ -382,60 +351,64 @@ export function AboutMLShowcase({
                   </ul>
                 ) : (
                   <p className="text-xs text-[var(--ink-muted)]">
-                    Tag more training examples across brands to compare nearest
-                    neighbors here.
+                    {ui.tagMoreExamples}
                   </p>
                 )}
               </div>
               <p className="mt-4 text-[11px] text-[var(--ink-muted)]">
-                k-NN similarity fused with per-brand prototypes.
+                {ui.knnNote}
               </p>
             </div>
 
             <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
               <div className="space-y-3">
                 <p className="meta-label">
-                  4. Published result
+                  {ui.step4}
                 </p>
                 <dl className="divide-y divide-[var(--line-hairline)] text-xs">
                   <div className="flex items-baseline justify-between gap-2 py-2">
-                    <dt className="text-[var(--ink-muted)]">Bag origin</dt>
+                    <dt className="text-[var(--ink-muted)]">{ui.bagOrigin}</dt>
                     <dd className="mono-meta text-right font-medium text-[var(--ink-primary)]">
                       {formatTagWithSource(
                         exemplar.taxonomy.bagOrigin,
                         taxonomy.bagOrigin,
                         exemplar.ml?.bagOriginSource,
-                        exemplar.ml?.bagOriginConfidence
+                        exemplar.ml?.bagOriginConfidence,
+                        locale
                       )}
                     </dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-2 py-2">
-                    <dt className="text-[var(--ink-muted)]">Bag color</dt>
+                    <dt className="text-[var(--ink-muted)]">{ui.bagColor}</dt>
                     <dd className="mono-meta text-right text-[var(--ink-primary)]">
                       {formatTagWithSource(
                         exemplar.taxonomy.bagColor,
                         taxonomy.bagColor,
-                        exemplar.ml?.bagColorSource
+                        exemplar.ml?.bagColorSource,
+                        null,
+                        locale
                       )}
                     </dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-2 py-2">
-                    <dt className="text-[var(--ink-muted)]">Bike brand</dt>
+                    <dt className="text-[var(--ink-muted)]">{ui.bikeBrand}</dt>
                     <dd className="mono-meta text-right text-[var(--ink-primary)]">
                       {formatTagWithSource(
                         exemplar.taxonomy.bikeBrand,
                         taxonomy.bikeBrand,
-                        exemplar.ml?.bikeBrandSource
+                        exemplar.ml?.bikeBrandSource,
+                        null,
+                        locale
                       )}
                     </dd>
                   </div>
                 </dl>
               </div>
               <a
-                href={`/specimen/${publicSpecimenKey(exemplar)}`}
+                href={localizePath(`/specimen/${publicSpecimenKey(exemplar)}`, locale)}
                 className="mono-meta mt-4 inline-flex items-center justify-center rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-3 py-1.5 text-xs hover:border-[var(--ink-primary)]"
               >
-                Open plate
+                {ui.openPlate}
               </a>
             </div>
           </div>
@@ -447,11 +420,10 @@ export function AboutMLShowcase({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="section-title">
-                How the model sees the collection
+                {ui.collectionTitle}
               </h2>
               <p className="mt-1 text-xs text-[var(--ink-muted)]">
-                Similar bags land near each other in two dimensions. Ringed dots
-                are hand-labeled training bikes.
+                {ui.collectionSubtitle}
               </p>
             </div>
             <div className="flex items-baseline gap-4">
@@ -461,7 +433,7 @@ export function AboutMLShowcase({
                 aria-pressed={clusterMode === "clusters"}
                 className="choice"
               >
-                Visual clusters
+                {ui.visualClusters}
               </button>
               <button
                 type="button"
@@ -469,7 +441,7 @@ export function AboutMLShowcase({
                 aria-pressed={clusterMode === "colors"}
                 className="choice"
               >
-                Color spectrum
+                {ui.colorSpectrum}
               </button>
             </div>
           </div>
@@ -481,7 +453,7 @@ export function AboutMLShowcase({
                   <svg
                     viewBox="0 0 760 400"
                     role="img"
-                    aria-label="2D visual cluster map of bicycle saddle bags"
+                    aria-label={ui.clusterMapAria}
                     className="h-auto w-full"
                   >
                     <rect
@@ -529,8 +501,8 @@ export function AboutMLShowcase({
                           onClick={() => setSelectedId(s.id)}
                         >
                           <title>
-                            {formatNeighborhood(s)} (
-                            {labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin)})
+                            {formatNeighborhood(s, locale)} (
+                            {labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin, locale)})
                           </title>
                         </circle>
                       );
@@ -538,8 +510,7 @@ export function AboutMLShowcase({
                   </svg>
                 ) : (
                   <p className="py-16 text-center text-xs text-[var(--ink-muted)]">
-                    Run Scan All in Dry on macOS to generate 2D cluster
-                    coordinates.
+                    {ui.runScanAllNote}
                   </p>
                 )}
               </div>
@@ -548,46 +519,82 @@ export function AboutMLShowcase({
                 <div className="flex flex-col justify-between rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-4">
                   <div className="space-y-3">
                     <a
-                      href={`/specimen/${publicSpecimenKey(activePoint)}`}
+                      href={localizePath(`/specimen/${publicSpecimenKey(activePoint)}`, locale)}
                       className="block overflow-hidden rounded-sm border border-[var(--line-hairline)]"
                     >
                       <img
                         src={mediaUrlFor(activePoint.images.w800, mediaBaseUrl)}
-                        alt={formatNeighborhood(activePoint)}
+                        alt={formatNeighborhood(activePoint, locale)}
                         className="aspect-[4/5] w-full object-cover"
                       />
                     </a>
-                    <div className="space-y-1 text-xs">
-                      <p className="font-medium text-[var(--ink-primary)]">
-                        {formatNeighborhood(activePoint)}
-                      </p>
-                      <p className="mono-meta text-[11px] text-[var(--ink-muted)]">
-                        {activePoint.capturedAt.slice(0, 10)}
-                      </p>
-                      <p className="text-[var(--ink-primary)]">
-                        Bag:{" "}
-                        {formatTagWithSource(
-                          activePoint.taxonomy.bagOrigin,
-                          taxonomy.bagOrigin,
-                          activePoint.ml?.bagOriginSource,
-                          activePoint.ml?.bagOriginConfidence
+                    <div className="space-y-2 text-xs">
+                      <div>
+                        <p className="font-medium text-[var(--ink-primary)]">
+                          {formatNeighborhood(activePoint, locale)}
+                        </p>
+                        <p className="mono-meta text-[11px] text-[var(--ink-muted)]">
+                          {activePoint.capturedAt.slice(0, 10)}
+                          {timeOfDayFor(activePoint.capturedAt)
+                            ? ` · ${labelFor(timeOfDayFor(activePoint.capturedAt), TIME_OF_DAY_OPTIONS, locale)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <dl className="divide-y divide-[var(--line-hairline)] border-t border-[var(--line-hairline)] text-[11px]">
+                        {activePoint.taxonomy.bagOrigin && (
+                          <div className="flex items-baseline justify-between gap-2 py-1">
+                            <dt className="text-[var(--ink-muted)]">{ui.bagOrigin}</dt>
+                            <dd className="mono-meta text-right text-[var(--ink-primary)]">
+                              {labelFor(activePoint.taxonomy.bagOrigin, taxonomy.bagOrigin, locale)}
+                            </dd>
+                          </div>
                         )}
-                      </p>
-                      <p className="text-[var(--ink-muted)]">
-                        Bike:{" "}
-                        {formatTagWithSource(
-                          activePoint.taxonomy.bikeBrand,
-                          taxonomy.bikeBrand,
-                          activePoint.ml?.bikeBrandSource
+                        {activePoint.taxonomy.bagColor && (
+                          <div className="flex items-baseline justify-between gap-2 py-1">
+                            <dt className="text-[var(--ink-muted)]">{ui.bagColor}</dt>
+                            <dd className="mono-meta inline-flex items-center gap-1.5 text-right text-[var(--ink-primary)]">
+                              {activePoint.ml?.dominantColorHex && (
+                                <span
+                                  aria-hidden="true"
+                                  className="inline-block h-2 w-2 rounded-full border border-[var(--line-hairline)]"
+                                  style={{ backgroundColor: activePoint.ml.dominantColorHex }}
+                                />
+                              )}
+                              {labelFor(activePoint.taxonomy.bagColor, taxonomy.bagColor, locale)}
+                            </dd>
+                          </div>
                         )}
-                      </p>
+                        {activePoint.taxonomy.bikeBrand && (
+                          <div className="flex items-baseline justify-between gap-2 py-1">
+                            <dt className="text-[var(--ink-muted)]">{ui.bikeBrand}</dt>
+                            <dd className="mono-meta text-right text-[var(--ink-primary)]">
+                              {labelFor(activePoint.taxonomy.bikeBrand, taxonomy.bikeBrand, locale)}
+                            </dd>
+                          </div>
+                        )}
+                        {activePoint.taxonomy.saddleFacing && (
+                          <div className="flex items-baseline justify-between gap-2 py-1">
+                            <dt className="text-[var(--ink-muted)]">
+                              {getUiCopy(locale).specimen.rows.facing}
+                            </dt>
+                            <dd className="mono-meta text-right text-[var(--ink-primary)]">
+                              {activePoint.taxonomy.saddleFacing === "right" ? "→ " : "← "}
+                              {labelFor(
+                                activePoint.taxonomy.saddleFacing,
+                                taxonomy.saddleFacing ?? SADDLE_FACING_FALLBACK_OPTIONS,
+                                locale
+                              )}
+                            </dd>
+                          </div>
+                        )}
+                      </dl>
                     </div>
                   </div>
                   <a
-                    href={`/specimen/${publicSpecimenKey(activePoint)}`}
+                    href={localizePath(`/specimen/${publicSpecimenKey(activePoint)}`, locale)}
                     className="mono-meta mt-4 inline-flex items-center justify-center rounded border border-[var(--line-hairline)] bg-[var(--bg-paper)] px-3 py-1.5 text-xs hover:border-[var(--ink-primary)]"
                   >
-                    Open plate
+                    {ui.openPlate}
                   </a>
                 </div>
               )}
@@ -598,13 +605,13 @@ export function AboutMLShowcase({
                 {spectrumSpecimens.map((s) => (
                   <a
                     key={s.id}
-                    href={`/specimen/${publicSpecimenKey(s)}`}
-                    title={`${formatNeighborhood(s)} (${labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin)})`}
+                    href={localizePath(`/specimen/${publicSpecimenKey(s)}`, locale)}
+                    title={`${formatNeighborhood(s, locale)} (${labelFor(s.taxonomy.bagOrigin, taxonomy.bagOrigin, locale)})`}
                     className="group overflow-hidden rounded-sm border border-[var(--line-hairline)]"
                   >
                     <img
                       src={mediaUrlFor(s.images.w800, mediaBaseUrl)}
-                      alt={formatNeighborhood(s)}
+                      alt={formatNeighborhood(s, locale)}
                       loading="lazy"
                       className="aspect-[4/5] w-full object-cover transition-transform duration-200 group-hover:scale-105"
                     />

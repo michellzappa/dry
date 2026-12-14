@@ -1,3 +1,8 @@
+import {
+  type Locale,
+  getUiCopy,
+  translateTaxonomyLabel,
+} from "./i18n";
 import type {
   BundleSpecimen,
   TaxonomyCatalog,
@@ -64,29 +69,44 @@ export function publicSpecimenKey(
 export function formatTaxonomySummary(
   specimen: BundleSpecimen,
   taxonomy: TaxonomyCatalog,
-  separator = " / "
+  separator = " / ",
+  locale: Locale = "en"
 ): string | null {
   const originRaw = specimen.taxonomy.bagOrigin?.trim();
   const brandRaw = specimen.taxonomy.bikeBrand?.trim();
   const parts: string[] = [];
   if (originRaw) {
-    parts.push(labelFor(originRaw, taxonomy.bagOrigin));
+    parts.push(labelFor(originRaw, taxonomy.bagOrigin, locale));
   }
   if (brandRaw) {
-    parts.push(labelFor(brandRaw, taxonomy.bikeBrand));
+    parts.push(labelFor(brandRaw, taxonomy.bikeBrand, locale));
   }
   return parts.length > 0 ? parts.join(separator) : null;
 }
 
 export function formatSpecimenAlt(
   specimen: BundleSpecimen,
-  taxonomy: TaxonomyCatalog
+  taxonomy: TaxonomyCatalog,
+  locale: Locale = "en"
 ): string {
-  const place = formatNeighborhood(specimen);
+  const place = formatNeighborhood(specimen, locale);
   const originRaw = specimen.taxonomy.bagOrigin?.trim();
   const brandRaw = specimen.taxonomy.bikeBrand?.trim();
-  const origin = originRaw ? labelFor(originRaw, taxonomy.bagOrigin) : null;
-  const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand) : null;
+  const origin = originRaw ? labelFor(originRaw, taxonomy.bagOrigin, locale) : null;
+  const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand, locale) : null;
+
+  if (locale === "nl") {
+    if (origin && brand) {
+      return `${origin}-tasje op een ${brand} elektrische fiets in ${place}`;
+    }
+    if (origin) {
+      return `${origin}-tasje op een elektrische fiets in ${place}`;
+    }
+    if (brand) {
+      return `Bedekt zadel van een ${brand} elektrische fiets in ${place}`;
+    }
+    return `Bedekt zadel van een elektrische fiets in ${place}`;
+  }
 
   if (origin && brand) {
     return `${origin} bag on ${brand} electric bike in ${place}`;
@@ -130,25 +150,29 @@ export function formatTagWithSource(
   value: string | null | undefined,
   options: TaxonomyOption[],
   source: "human" | "model" | null | undefined,
-  confidence?: number | null
+  confidence?: number | null,
+  locale: Locale = "en"
 ): string {
-  const base = labelFor(value, options);
+  const base = labelFor(value, options, locale);
   if (!value || source !== "model") return base;
+  const modelWord = getUiCopy(locale).specimen.modelWord;
   if (typeof confidence === "number" && Number.isFinite(confidence)) {
-    return `${base} (model, ${Math.round(confidence * 100)}%)`;
+    return `${base} (${modelWord}, ${Math.round(confidence * 100)}%)`;
   }
-  return `${base} (model)`;
+  return `${base} (${modelWord})`;
 }
 
 export function labelFor(
   value: string | null | undefined,
-  options: TaxonomyOption[]
+  options: TaxonomyOption[],
+  locale: Locale = "en"
 ): string {
-  if (!value) return "Unknown";
+  if (!value) return getUiCopy(locale).specimen.unknown;
   const match = options.find(
     (opt) => opt.id.toLowerCase() === value.toLowerCase()
   );
-  return match ? match.label : value;
+  const englishLabel = match ? match.label : value;
+  return translateTaxonomyLabel(match?.id ?? value, englishLabel, locale);
 }
 
 export function mediaUrlFor(
@@ -160,9 +184,15 @@ export function mediaUrlFor(
   return `${base}/${cleanRel}`;
 }
 
-export function formatNeighborhood(specimen: BundleSpecimen): string {
+export function formatNeighborhood(
+  specimen: BundleSpecimen,
+  locale: Locale = "en"
+): string {
   if (specimen.location.outsideAmsterdam) {
-    return specimen.location.buurtName?.trim() || "Outside Amsterdam";
+    return (
+      specimen.location.buurtName?.trim() ||
+      getUiCopy(locale).specimen.outsideAmsterdam
+    );
   }
   return (
     specimen.location.wijkName?.trim() ||
@@ -174,7 +204,8 @@ export function formatNeighborhood(specimen: BundleSpecimen): string {
 
 function aggregateCounts(
   values: Array<string | null | undefined>,
-  options: TaxonomyOption[] = []
+  options: TaxonomyOption[] = [],
+  locale: Locale = "en"
 ): CountEntry[] {
   const counts = new Map<string, number>();
   for (const val of values) {
@@ -184,7 +215,7 @@ function aggregateCounts(
   return Array.from(counts.entries())
     .map(([key, count]) => ({
       key,
-      label: labelFor(key, options),
+      label: labelFor(key, options, locale),
       count,
     }))
     .sort((a, b) =>
@@ -194,7 +225,8 @@ function aggregateCounts(
 
 export function computeArchiveStats(
   specimens: BundleSpecimen[],
-  taxonomy: TaxonomyCatalog
+  taxonomy: TaxonomyCatalog,
+  locale: Locale = "en"
 ): ArchiveStats {
   const buurts = new Set(
     specimens.map((s) => s.location.buurtName).filter(Boolean)
@@ -209,19 +241,23 @@ export function computeArchiveStats(
     wijkCount: wijks.size,
     byBagOrigin: aggregateCounts(
       specimens.map((s) => s.taxonomy.bagOrigin),
-      taxonomy.bagOrigin
+      taxonomy.bagOrigin,
+      locale
     ),
     byBikeBrand: aggregateCounts(
       specimens.map((s) => s.taxonomy.bikeBrand),
-      taxonomy.bikeBrand
+      taxonomy.bikeBrand,
+      locale
     ),
     byBagColor: aggregateCounts(
       specimens.map((s) => s.taxonomy.bagColor),
-      taxonomy.bagColor
+      taxonomy.bagColor,
+      locale
     ),
     byCameraProfile: aggregateCounts(
       specimens.map((s) => s.camera.profile),
-      taxonomy.cameraProfile
+      taxonomy.cameraProfile,
+      locale
     ),
     byWijk: aggregateCounts(specimens.map((s) => s.location.wijkName)),
   };

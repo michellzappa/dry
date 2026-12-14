@@ -1,6 +1,15 @@
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
 import { contactHref } from "../lib/contact.ts";
 import { buildFacetPath, facetValuesFromQuery, parseFacetPath } from "../lib/facet-path.ts";
+import {
+  getSiteCopy,
+  getUiCopy,
+  localizePath,
+  stripLocalePrefix,
+  translateTaxonomyLabel,
+} from "../lib/i18n.ts";
+import { SHORT_CODE_RE, shortPrintCode } from "../lib/short-code.ts";
+import { formatWeatherLabel } from "../lib/weather.ts";
 
 const PLAUSIBLE_DOMAIN = siteCopy.plausibleDomain;
 const PLAUSIBLE_SCRIPT_URL = "https://plausible.io/js/script.js";
@@ -687,12 +696,13 @@ async function loadInternalAssetJson(env, assetPath, requestUrl, fallbackValue) 
   }
 }
 
-function labelFor(value, list) {
-  if (!value) return "Unknown";
+function labelFor(value, list, locale = "en") {
+  if (!value) return getUiCopy(locale).specimen.unknown;
   const match = (list || []).find(
     (item) => String(item.id || "").toLowerCase() === String(value).toLowerCase()
   );
-  return match ? match.label : value;
+  const englishLabel = match ? match.label : value;
+  return translateTaxonomyLabel(match?.id ?? value, englishLabel, locale);
 }
 
 const TIME_OF_DAY_LABELS = {
@@ -701,6 +711,11 @@ const TIME_OF_DAY_LABELS = {
   evening: "Evening",
   night: "Night",
 };
+
+function timeOfDayLabel(bucket, locale = "en") {
+  const base = TIME_OF_DAY_LABELS[bucket] || bucket;
+  return translateTaxonomyLabel(bucket, base, locale);
+}
 
 const amsterdamHourFormatter = new Intl.DateTimeFormat("en-GB", {
   hour: "numeric",
@@ -719,9 +734,12 @@ function timeOfDayFor(capturedAt) {
   return "night";
 }
 
-function formatNeighborhood(specimen) {
+function formatNeighborhood(specimen, locale = "en") {
   if (specimen.location?.outsideAmsterdam) {
-    return specimen.location.buurtName?.trim() || "Outside Amsterdam";
+    return (
+      specimen.location.buurtName?.trim() ||
+      getUiCopy(locale).specimen.outsideAmsterdam
+    );
   }
   return (
     specimen.location?.wijkName?.trim() ||
@@ -738,25 +756,38 @@ function publicSpecimenKey(specimen) {
   return hex.length >= 8 ? hex.slice(0, 8) : String(specimen?.slug || "");
 }
 
-function formatTaxonomySummary(specimen, taxonomy, separator = " / ") {
+function formatTaxonomySummary(specimen, taxonomy, separator = " / ", locale = "en") {
   const originRaw = String(specimen?.taxonomy?.bagOrigin || "").trim();
   const brandRaw = String(specimen?.taxonomy?.bikeBrand || "").trim();
   const parts = [];
   if (originRaw) {
-    parts.push(labelFor(originRaw, taxonomy.bagOrigin));
+    parts.push(labelFor(originRaw, taxonomy.bagOrigin, locale));
   }
   if (brandRaw) {
-    parts.push(labelFor(brandRaw, taxonomy.bikeBrand));
+    parts.push(labelFor(brandRaw, taxonomy.bikeBrand, locale));
   }
   return parts.length > 0 ? parts.join(separator) : null;
 }
 
-function formatSpecimenAlt(specimen, taxonomy) {
-  const place = formatNeighborhood(specimen);
+function formatSpecimenAlt(specimen, taxonomy, locale = "en") {
+  const place = formatNeighborhood(specimen, locale);
   const originRaw = String(specimen?.taxonomy?.bagOrigin || "").trim();
   const brandRaw = String(specimen?.taxonomy?.bikeBrand || "").trim();
-  const origin = originRaw ? labelFor(originRaw, taxonomy.bagOrigin) : null;
-  const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand) : null;
+  const origin = originRaw ? labelFor(originRaw, taxonomy.bagOrigin, locale) : null;
+  const brand = brandRaw ? labelFor(brandRaw, taxonomy.bikeBrand, locale) : null;
+
+  if (locale === "nl") {
+    if (origin && brand) {
+      return `${origin}-tasje op een ${brand} elektrische fiets in ${place}`;
+    }
+    if (origin) {
+      return `${origin}-tasje op een elektrische fiets in ${place}`;
+    }
+    if (brand) {
+      return `Bedekt zadel van een ${brand} elektrische fiets in ${place}`;
+    }
+    return `Bedekt zadel van een elektrische fiets in ${place}`;
+  }
 
   if (origin && brand) {
     return `${origin} bag on ${brand} electric bike in ${place}`;
@@ -937,108 +968,150 @@ function redirectPermanent(locationUrl) {
   );
 }
 
-function buildIndexMarkdown(bundle, taxonomy, origin) {
+function buildIndexMarkdown(bundle, taxonomy, origin, locale = "en") {
+  const copy = getSiteCopy(locale);
   const specimens = sortSpecimensNewest(bundle.specimens);
+  const totalLabel = locale === "nl" ? "Totaal platen" : "Total plates";
   return [
-    `# ${siteCopy.siteName}`,
+    `# ${copy.siteName}`,
     "",
-    siteCopy.home.intro,
+    copy.home.intro,
     "",
-    `Total plates: ${specimens.length}`,
+    `${totalLabel}: ${specimens.length}`,
     "",
     ...specimens.slice(0, 50).map((s) => {
-      const place = formatNeighborhood(s);
+      const place = formatNeighborhood(s, locale);
       const capturedDay = String(s.capturedAt || "").slice(0, 10);
       const key = publicSpecimenKey(s);
-      const summary = formatTaxonomySummary(s, taxonomy, " | ");
-      return `- [${place} (${capturedDay})](${origin}/specimen/${key}.md)${summary ? `: ${summary}` : ""}`;
+      const summary = formatTaxonomySummary(s, taxonomy, " | ", locale);
+      const mdPath = localizePath(`/specimen/${key}.md`, locale);
+      return `- [${place} (${capturedDay})](${origin}${mdPath})${summary ? `: ${summary}` : ""}`;
     }),
     "",
   ].join("\n");
 }
 
-function buildMapMarkdown(bundle) {
+function buildMapMarkdown(bundle, locale = "en") {
+  const copy = getSiteCopy(locale);
   const specimens = bundle.specimens || [];
+  const label = locale === "nl" ? "Platen" : "Plates";
   return [
-    `# ${siteCopy.siteName}: ${siteCopy.map.heading}`,
+    `# ${copy.siteName}: ${copy.map.heading}`,
     "",
-    siteCopy.map.intro,
+    copy.map.intro,
     "",
-    `Plates: ${specimens.length}`,
+    `${label}: ${specimens.length}`,
     "",
   ].join("\n");
 }
 
-function formatTagWithSource(value, list, source, confidence = null) {
-  const base = labelFor(value, list);
-  if (!value || source !== "model") return base;
-  if (typeof confidence === "number" && Number.isFinite(confidence)) {
-    return `${base} (model, ${Math.round(confidence * 100)}%)`;
-  }
-  return `${base} (model)`;
+function buildPrintMarkdown(bundle, locale = "en") {
+  const copy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
+  const specimens = bundle.specimens || [];
+  const label = locale === "nl" ? "Platen" : "Plates";
+  return [
+    `# ${ui.print.volumeHeading(copy.siteName)}`,
+    "",
+    ui.print.intro,
+    "",
+    copy.printWaitlist.body,
+    "",
+    `${label}: ${specimens.length}`,
+    "",
+  ].join("\n");
 }
 
-function buildAboutMarkdown(bundle) {
+function formatTagWithSource(value, list, source, confidence = null, locale = "en") {
+  const base = labelFor(value, list, locale);
+  if (!value || source !== "model") return base;
+  const modelWord = getUiCopy(locale).specimen.modelWord;
+  if (typeof confidence === "number" && Number.isFinite(confidence)) {
+    return `${base} (${modelWord}, ${Math.round(confidence * 100)}%)`;
+  }
+  return `${base} (${modelWord})`;
+}
+
+function buildAboutMarkdown(bundle, locale = "en") {
+  const copy = getSiteCopy(locale);
   const specimens = bundle.specimens || [];
   const summary = bundle.mlSummary;
   const lines = [
-    `# ${siteCopy.about.heading}`,
+    `# ${copy.about.heading}`,
     "",
-    siteCopy.about.lead,
+    copy.about.lead,
     "",
-    siteCopy.about.system,
+    copy.about.system,
     "",
-    `[${siteCopy.about.storyLink}](${siteCopy.about.storyUrl})`,
+    `[${copy.about.storyLink}](${copy.about.storyUrl})`,
     "",
-    `Plates: ${specimens.length}`,
+    `${locale === "nl" ? "Platen" : "Plates"}: ${specimens.length}`,
   ];
   if (summary) {
-    const bikeUnit = summary.handLabeledBagOriginCount === 1 ? "bike" : "bikes";
-    lines.push(
-      `Model: ${summary.modelName}`,
-      `Trained by hand: ${summary.handLabeledBagOriginCount} ${bikeUnit} across ${summary.distinctBagBrandsTrained} brands`,
-      `Auto-classified bag origins: ${summary.modelClassifiedBagOriginCount}`,
-      `Auto-classified bag colors: ${summary.modelClassifiedBagColorCount}`
-    );
-    if (typeof summary.leaveOneOutAccuracy === "number") {
+    if (locale === "nl") {
+      const bikeUnit = summary.handLabeledBagOriginCount === 1 ? "fiets" : "fietsen";
       lines.push(
-        `Measured accuracy: ${Math.round(summary.leaveOneOutAccuracy * 100)}% (${summary.leaveOneOutCorrectCount}/${summary.leaveOneOutEvaluatedCount} leave-one-out)`
+        `Model: ${summary.modelName}`,
+        `Handmatig gelabeld: ${summary.handLabeledBagOriginCount} ${bikeUnit} over ${summary.distinctBagBrandsTrained} merken`,
+        `Automatisch ingedeelde tasherkomst: ${summary.modelClassifiedBagOriginCount}`,
+        `Automatisch ingedeelde taskleuren: ${summary.modelClassifiedBagColorCount}`
       );
+      if (typeof summary.leaveOneOutAccuracy === "number") {
+        lines.push(
+          `Gemeten nauwkeurigheid: ${Math.round(summary.leaveOneOutAccuracy * 100)}% (${summary.leaveOneOutCorrectCount}/${summary.leaveOneOutEvaluatedCount} leave-one-out)`
+        );
+      }
+    } else {
+      const bikeUnit = summary.handLabeledBagOriginCount === 1 ? "bike" : "bikes";
+      lines.push(
+        `Model: ${summary.modelName}`,
+        `Trained by hand: ${summary.handLabeledBagOriginCount} ${bikeUnit} across ${summary.distinctBagBrandsTrained} brands`,
+        `Auto-classified bag origins: ${summary.modelClassifiedBagOriginCount}`,
+        `Auto-classified bag colors: ${summary.modelClassifiedBagColorCount}`
+      );
+      if (typeof summary.leaveOneOutAccuracy === "number") {
+        lines.push(
+          `Measured accuracy: ${Math.round(summary.leaveOneOutAccuracy * 100)}% (${summary.leaveOneOutCorrectCount}/${summary.leaveOneOutEvaluatedCount} leave-one-out)`
+        );
+      }
     }
   }
   lines.push("");
   return lines.join("\n");
 }
 
-function buildSpecimenMarkdown(s, taxonomy) {
-  const place = formatNeighborhood(s);
+function buildSpecimenMarkdown(s, taxonomy, locale = "en", weatherDays = null) {
+  const ui = getUiCopy(locale).specimen;
+  const place = formatNeighborhood(s, locale);
   const capturedDay = String(s.capturedAt || "").slice(0, 10);
+  const weatherEntry = weatherDays && capturedDay ? weatherDays[capturedDay] : null;
   const timeBucket = timeOfDayFor(s.capturedAt);
   const bikeStateOptions = taxonomy.bikeState || FALLBACK_TAXONOMY.bikeState;
   const saddleFacingOptions = taxonomy.saddleFacing || FALLBACK_TAXONOMY.saddleFacing;
   const neighborhood =
     [s.location?.stadsdeelName, s.location?.wijkName, s.location?.buurtName]
       .filter(Boolean)
-      .join(" / ") || "Outside Amsterdam";
+      .join(" / ") || ui.outsideAmsterdam;
   return [
     `# ${place} (${capturedDay})`,
     "",
-    `- Captured: ${s.capturedAt}`,
-    timeBucket ? `- Time of day: ${TIME_OF_DAY_LABELS[timeBucket]}` : null,
-    `- Neighborhood: ${neighborhood}`,
-    `- Bike brand: ${labelFor(s.taxonomy?.bikeBrand, taxonomy.bikeBrand)}`,
-    `- Bag origin: ${labelFor(s.taxonomy?.bagOrigin, taxonomy.bagOrigin)}`,
-    `- Bag type: ${labelFor(s.taxonomy?.bagType, taxonomy.bagType)}`,
-    `- Bag color: ${labelFor(s.taxonomy?.bagColor, taxonomy.bagColor)}`,
-    `- Integrity: ${labelFor(s.taxonomy?.integrity, taxonomy.integrity)}`,
+    `- ${ui.rows.captured}: ${s.capturedAt}`,
+    timeBucket ? `- ${ui.rows.timeOfDay}: ${timeOfDayLabel(timeBucket, locale)}` : null,
+    weatherEntry
+      ? `- ${locale === "nl" ? "Weer" : "Weather"}: ${formatWeatherLabel(weatherEntry, locale)}`
+      : null,
+    `- ${ui.rows.neighborhood}: ${neighborhood}`,
+    `- ${ui.rows.bikeBrand}: ${labelFor(s.taxonomy?.bikeBrand, taxonomy.bikeBrand, locale)}`,
+    `- ${ui.rows.bagOrigin}: ${labelFor(s.taxonomy?.bagOrigin, taxonomy.bagOrigin, locale)}`,
+    `- ${ui.rows.bagColor}: ${labelFor(s.taxonomy?.bagColor, taxonomy.bagColor, locale)}`,
     s.taxonomy?.bikeState
-      ? `- Bike state: ${labelFor(s.taxonomy.bikeState, bikeStateOptions)}`
+      ? `- ${ui.rows.bikeState}: ${labelFor(s.taxonomy.bikeState, bikeStateOptions, locale)}`
       : null,
     s.taxonomy?.saddleFacing
-      ? `- Facing: ${labelFor(s.taxonomy.saddleFacing, saddleFacingOptions)}`
+      ? `- ${ui.rows.facing}: ${labelFor(s.taxonomy.saddleFacing, saddleFacingOptions, locale)}`
       : null,
-    `- Camera profile: ${labelFor(s.camera?.profile, taxonomy.cameraProfile)}`,
-    s.notes ? `- Notes: ${s.notes}` : null,
+    `- ${ui.rows.cameraProfile}: ${labelFor(s.camera?.profile, taxonomy.cameraProfile, locale)}`,
+    s.notes ? `- ${ui.notes}: ${s.notes}` : null,
     "",
   ]
     .filter((line) => line !== null)
@@ -1047,7 +1120,20 @@ function buildSpecimenMarkdown(s, taxonomy) {
 
 function buildSitemapXml(bundle, origin) {
   const specimens = sortSpecimensNewest(bundle.specimens);
-  const routes = ["/", "/map", "/about", ...specimens.map((s) => `/specimen/${publicSpecimenKey(s)}`)];
+  const routes = [
+    "/",
+    "/map",
+    "/about",
+    "/print",
+    "/nl",
+    "/nl/map",
+    "/nl/about",
+    "/nl/print",
+    ...specimens.flatMap((s) => {
+      const key = publicSpecimenKey(s);
+      return [`/specimen/${key}`, `/nl/specimen/${key}`];
+    }),
+  ];
   const entries = routes
     .map((route) => `  <url>\n    <loc>${escapeHtml(origin + route)}</loc>\n  </url>`)
     .join("\n");
@@ -1156,7 +1242,12 @@ function renderSpecimenHtml({
   stylesheets,
   origin,
   shareImage,
+  locale = "en",
+  weatherDays = null,
 }) {
+  const copy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
+  const sUi = ui.specimen;
   const specimens = Array.isArray(orderedSpecimens)
     ? orderedSpecimens
     : sortSpecimensNewest(bundle.specimens);
@@ -1172,33 +1263,36 @@ function renderSpecimenHtml({
     specimen.taxonomy?.bagOrigin,
     taxonomy.bagOrigin,
     specimen.ml?.bagOriginSource,
-    specimen.ml?.bagOriginConfidence
+    specimen.ml?.bagOriginConfidence,
+    locale
   );
   const brandLabel = formatTagWithSource(
     specimen.taxonomy?.bikeBrand,
     taxonomy.bikeBrand,
-    specimen.ml?.bikeBrandSource
+    specimen.ml?.bikeBrandSource,
+    null,
+    locale
   );
-  const bagTypeLabel = labelFor(specimen.taxonomy?.bagType, taxonomy.bagType);
   const bagColorLabel = formatTagWithSource(
     specimen.taxonomy?.bagColor,
     taxonomy.bagColor,
-    specimen.ml?.bagColorSource
+    specimen.ml?.bagColorSource,
+    null,
+    locale
   );
-  const integrityLabel = labelFor(specimen.taxonomy?.integrity, taxonomy.integrity);
   const bikeStateOptions = taxonomy.bikeState || FALLBACK_TAXONOMY.bikeState;
   const saddleFacingOptions = taxonomy.saddleFacing || FALLBACK_TAXONOMY.saddleFacing;
   const bikeStateLabel = specimen.taxonomy?.bikeState
-    ? labelFor(specimen.taxonomy.bikeState, bikeStateOptions)
+    ? labelFor(specimen.taxonomy.bikeState, bikeStateOptions, locale)
     : null;
   const saddleFacingLabel = specimen.taxonomy?.saddleFacing
-    ? labelFor(specimen.taxonomy.saddleFacing, saddleFacingOptions)
+    ? labelFor(specimen.taxonomy.saddleFacing, saddleFacingOptions, locale)
     : null;
   const timeBucket = timeOfDayFor(specimen.capturedAt);
-  const cameraProfileLabel = labelFor(specimen.camera?.profile, taxonomy.cameraProfile);
-  const shortPlace = formatNeighborhood(specimen);
-  const altText = formatSpecimenAlt(specimen, taxonomy);
-  const taxonomySubtitle = formatTaxonomySummary(specimen, taxonomy, " on ");
+  const cameraProfileLabel = labelFor(specimen.camera?.profile, taxonomy.cameraProfile, locale);
+  const shortPlace = formatNeighborhood(specimen, locale);
+  const altText = formatSpecimenAlt(specimen, taxonomy, locale);
+  const taxonomySubtitle = formatTaxonomySummary(specimen, taxonomy, sUi.onConnector, locale);
 
   const neighborhoodParts = [
     specimen.location?.stadsdeelName,
@@ -1207,7 +1301,7 @@ function renderSpecimenHtml({
   ].filter(Boolean);
 
   const neighborhoodText =
-    neighborhoodParts.length > 0 ? neighborhoodParts.join(" / ") : "Outside Amsterdam";
+    neighborhoodParts.length > 0 ? neighborhoodParts.join(" / ") : sUi.outsideAmsterdam;
   const hasCoords =
     typeof specimen.location?.latitude === "number" &&
     typeof specimen.location?.longitude === "number";
@@ -1220,20 +1314,22 @@ function renderSpecimenHtml({
   const filterLinkClass =
     "underline underline-offset-2 decoration-[var(--line-hairline)] hover:decoration-[var(--ink-primary)]";
 
+  const locFacet = (values) => localizePath(buildFacetPath(values), locale);
+
   const neighborhoodHtml = hasCoords
-    ? `${escapeHtml(neighborhoodText)} <a href="/map?plate=${escapeHtml(key)}" class="ml-2 ${filterLinkClass}">Map</a>`
+    ? `${escapeHtml(neighborhoodText)} <a href="${escapeHtml(localizePath("/map", locale))}?plate=${escapeHtml(key)}" class="ml-2 ${filterLinkClass}">${escapeHtml(sUi.mapLink)}</a>`
     : escapeHtml(neighborhoodText);
 
   const brandHtml = specimen.taxonomy?.bikeBrand
-    ? `<a href="${escapeHtml(buildFacetPath({ brand: specimen.taxonomy.bikeBrand }))}" class="${filterLinkClass}">${escapeHtml(brandLabel)}</a>`
+    ? `<a href="${escapeHtml(locFacet({ brand: specimen.taxonomy.bikeBrand }))}" class="${filterLinkClass}">${escapeHtml(brandLabel)}</a>`
     : escapeHtml(brandLabel);
 
   const originHtml = specimen.taxonomy?.bagOrigin
-    ? `<a href="${escapeHtml(buildFacetPath({ origin: specimen.taxonomy.bagOrigin }))}" class="${filterLinkClass}">${escapeHtml(originLabel)}</a>`
+    ? `<a href="${escapeHtml(locFacet({ origin: specimen.taxonomy.bagOrigin }))}" class="${filterLinkClass}">${escapeHtml(originLabel)}</a>`
     : escapeHtml(originLabel);
 
   const colorTextHtml = specimen.taxonomy?.bagColor
-    ? `<a href="${escapeHtml(buildFacetPath({ color: specimen.taxonomy.bagColor }))}" class="${filterLinkClass}">${escapeHtml(bagColorLabel)}</a>`
+    ? `<a href="${escapeHtml(locFacet({ color: specimen.taxonomy.bagColor }))}" class="${filterLinkClass}">${escapeHtml(bagColorLabel)}</a>`
     : `<span>${escapeHtml(bagColorLabel)}</span>`;
   const colorSwatchHtml = validColorHex
     ? `<span aria-hidden="true" class="inline-block h-2 w-2 rounded-full border border-[var(--line-hairline)]" style="background-color:${escapeHtml(validColorHex)}"></span>`
@@ -1242,51 +1338,53 @@ function renderSpecimenHtml({
 
   const bikeStateHtml =
     specimen.taxonomy?.bikeState && bikeStateLabel
-      ? `<a href="${escapeHtml(buildFacetPath({ state: specimen.taxonomy.bikeState }))}" class="${filterLinkClass}">${escapeHtml(bikeStateLabel)}</a>`
+      ? `<a href="${escapeHtml(locFacet({ state: specimen.taxonomy.bikeState }))}" class="${filterLinkClass}">${escapeHtml(bikeStateLabel)}</a>`
       : null;
 
   const saddleFacingHtml =
     specimen.taxonomy?.saddleFacing && saddleFacingLabel
-      ? `<a href="${escapeHtml(buildFacetPath({ facing: specimen.taxonomy.saddleFacing }))}" class="${filterLinkClass}">${escapeHtml(saddleFacingLabel)}</a>`
+      ? `<a href="${escapeHtml(locFacet({ facing: specimen.taxonomy.saddleFacing }))}" class="${filterLinkClass}">${escapeHtml(saddleFacingLabel)}</a>`
       : null;
 
   const timeHtml = timeBucket
-    ? `<a href="${escapeHtml(buildFacetPath({ time: timeBucket }))}" class="${filterLinkClass}">${escapeHtml(TIME_OF_DAY_LABELS[timeBucket])}</a>`
+    ? `<a href="${escapeHtml(locFacet({ time: timeBucket }))}" class="${filterLinkClass}">${escapeHtml(timeOfDayLabel(timeBucket, locale))}</a>`
     : null;
 
+  const weatherEntry = weatherDays && capturedDay ? weatherDays[capturedDay] : null;
+  const weatherLabel = weatherEntry ? formatWeatherLabel(weatherEntry, locale) : null;
+
   const rows = [
-    ["Captured", escapeHtml(capturedDay)],
-    ...(timeHtml ? [["Time of day", timeHtml]] : []),
-    ["Neighborhood", neighborhoodHtml],
-    ["Bike brand", brandHtml],
-    ["Bag origin", originHtml],
-    ["Bag type", escapeHtml(bagTypeLabel)],
-    ["Bag color", bagColorHtml],
-    ["Integrity", escapeHtml(integrityLabel)],
-    ...(bikeStateHtml ? [["Bike state", bikeStateHtml]] : []),
-    ...(saddleFacingHtml ? [["Facing", saddleFacingHtml]] : []),
+    [sUi.rows.captured, escapeHtml(capturedDay)],
+    ...(timeHtml ? [[sUi.rows.timeOfDay, timeHtml]] : []),
+    ...(weatherLabel ? [[locale === "nl" ? "Weer" : "Weather", escapeHtml(weatherLabel)]] : []),
+    [sUi.rows.neighborhood, neighborhoodHtml],
+    [sUi.rows.bikeBrand, brandHtml],
+    [sUi.rows.bagOrigin, originHtml],
+    [sUi.rows.bagColor, bagColorHtml],
+    ...(bikeStateHtml ? [[sUi.rows.bikeState, bikeStateHtml]] : []),
+    ...(saddleFacingHtml ? [[sUi.rows.facing, saddleFacingHtml]] : []),
     ...(Array.isArray(specimen.ml?.ocrTokens) && specimen.ml.ocrTokens.length > 0
-      ? [["Detected text", escapeHtml(specimen.ml.ocrTokens.slice(0, 6).join(", "))]]
+      ? [[sUi.rows.detectedText, escapeHtml(specimen.ml.ocrTokens.slice(0, 6).join(", "))]]
       : []),
-    ["Camera profile", escapeHtml(cameraProfileLabel)],
-    ["Camera", escapeHtml(specimen.camera?.cameraModel || "Unknown")],
-    ["Lens", escapeHtml(specimen.camera?.lensModel || "Unknown")],
+    [sUi.rows.cameraProfile, escapeHtml(cameraProfileLabel)],
+    [sUi.rows.camera, escapeHtml(specimen.camera?.cameraModel || sUi.unknown)],
+    [sUi.rows.lens, escapeHtml(specimen.camera?.lensModel || sUi.unknown)],
     [
-      "Focal length",
+      sUi.rows.focalLength,
       escapeHtml(
         specimen.camera?.focalLength35mm
           ? `${specimen.camera.focalLength35mm}mm (35mm eq)`
-          : "Unknown"
+          : sUi.unknown
       ),
     ],
-    ["Aspect ratio", escapeHtml(String(specimen.framing?.aspectRatio || "4:5"))],
+    [sUi.rows.aspectRatio, escapeHtml(String(specimen.framing?.aspectRatio || "4:5"))],
     [
-      "Optical long edge",
+      sUi.rows.opticalLongEdge,
       escapeHtml(
-        `${specimen.framing?.effectiveLongEdgePx || 0} px${specimen.framing?.belowResolutionFloor ? " (below print floor)" : ""}`
+        `${specimen.framing?.effectiveLongEdgePx || 0} px${specimen.framing?.belowResolutionFloor ? sUi.belowPrintFloor : ""}`
       ),
     ],
-    ["Source captures", escapeHtml(String(specimen.captureCount || 1))],
+    [sUi.rows.sourceCaptures, escapeHtml(String(specimen.captureCount || 1))],
   ];
 
   const stylesheetLinks = (stylesheets || [])
@@ -1305,26 +1403,28 @@ function renderSpecimenHtml({
 
   const notesHtml = specimen.notes
     ? `<div class="rounded-sm border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-3 text-xs text-[var(--ink-primary)]">\n` +
-      `  <p class="mb-1 font-medium text-[var(--ink-muted)]">Notes</p>\n` +
+      `  <p class="mb-1 font-medium text-[var(--ink-muted)]">${escapeHtml(sUi.notes)}</p>\n` +
       `  <p>${escapeHtml(specimen.notes)}</p>\n` +
       `</div>`
     : "";
 
-  const prevUrl = prev ? `/specimen/${publicSpecimenKey(prev)}` : null;
-  const nextUrl = next ? `/specimen/${publicSpecimenKey(next)}` : null;
+  const prevUrl = prev ? localizePath(`/specimen/${publicSpecimenKey(prev)}`, locale) : null;
+  const nextUrl = next ? localizePath(`/specimen/${publicSpecimenKey(next)}`, locale) : null;
 
   const prevHtml = prevUrl
-    ? `<a href="${escapeHtml(prevUrl)}" class="action">Previous</a>`
+    ? `<a href="${escapeHtml(prevUrl)}" class="action">${escapeHtml(sUi.previous)}</a>`
     : "<span></span>";
 
   const nextHtml = nextUrl
-    ? `<a href="${escapeHtml(nextUrl)}" class="action">Next</a>`
+    ? `<a href="${escapeHtml(nextUrl)}" class="action">${escapeHtml(sUi.next)}</a>`
     : "<span></span>";
 
   const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
-  const pageTitle = `${shortPlace} (${capturedDay}) | ${siteCopy.siteName}`;
+  const pageTitle = `${shortPlace} (${capturedDay}) | ${copy.siteName}`;
   const description = `${altText}.`;
-  const canonicalUrl = `${origin}/specimen/${key}`;
+  const enPath = `/specimen/${key}`;
+  const nlPath = `/nl/specimen/${key}`;
+  const canonicalUrl = `${origin}${locale === "nl" ? nlPath : enPath}`;
   const ogImageUrl = `${origin}${shareImage.path}`;
   const ogWidth = shareImage.width;
   const ogHeight = shareImage.height;
@@ -1346,8 +1446,8 @@ function renderSpecimenHtml({
           {
             "@type": "ListItem",
             position: 1,
-            name: "Archive",
-            item: `${origin}/`,
+            name: ui.nav.archive,
+            item: `${origin}${localizePath("/", locale)}`,
           },
           {
             "@type": "ListItem",
@@ -1362,8 +1462,17 @@ function renderSpecimenHtml({
   const subtitleText = taxonomySubtitle ? `${capturedDay} · ${taxonomySubtitle}` : capturedDay;
   const navScript = `<script>(function(){var p=${JSON.stringify(prevUrl).replace(/</g, "\\u003c")},n=${JSON.stringify(nextUrl).replace(/</g, "\\u003c")};document.addEventListener("keydown",function(e){if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;var t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;if(e.key==="ArrowLeft"&&p){location.href=p;}else if(e.key==="ArrowRight"&&n){location.href=n;}});})();</script>`;
 
+  const enSwitchClass =
+    locale === "en"
+      ? "font-medium text-[var(--ink-primary)]"
+      : "transition-colors hover:text-[var(--ink-primary)]";
+  const nlSwitchClass =
+    locale === "nl"
+      ? "font-medium text-[var(--ink-primary)]"
+      : "transition-colors hover:text-[var(--ink-primary)]";
+
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${locale}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1373,7 +1482,8 @@ function renderSpecimenHtml({
     <title>${escapeHtml(pageTitle)}</title>
     <meta name="description" content="${escapeHtml(description)}">
     <meta property="og:type" content="article">
-    <meta property="og:site_name" content="${escapeHtml(siteCopy.siteName)}">
+    <meta property="og:site_name" content="${escapeHtml(copy.siteName)}">
+    <meta property="og:locale" content="${locale === "nl" ? "nl_NL" : "en_US"}">
     <meta property="og:title" content="${escapeHtml(pageTitle)}">
     <meta property="og:description" content="${escapeHtml(description)}">
     <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
@@ -1387,32 +1497,40 @@ function renderSpecimenHtml({
     <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
     <meta name="twitter:image:alt" content="${escapeHtml(ogAlt)}">
     <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
-    <link rel="alternate" type="text/markdown" href="/specimen/${escapeHtml(key)}.md">
-    <link rel="alternate" type="application/rss+xml" title="${escapeHtml(siteCopy.siteName)}" href="/feed.xml">
+    <link rel="alternate" hreflang="en" href="${escapeHtml(origin + enPath)}">
+    <link rel="alternate" hreflang="nl" href="${escapeHtml(origin + nlPath)}">
+    <link rel="alternate" hreflang="x-default" href="${escapeHtml(origin + enPath)}">
+    <link rel="alternate" type="text/markdown" href="${escapeHtml(localizePath(`/specimen/${key}.md`, locale))}">
+    <link rel="alternate" type="application/rss+xml" title="${escapeHtml(copy.siteName)}" href="/feed.xml">
     <link rel="icon" type="image/png" href="/icon.png">
     <link rel="apple-touch-icon" href="/apple-icon.png">
     <script type="application/ld+json">${richJsonLd}</script>
-    <script defer data-domain="${escapeHtml(siteCopy.plausibleDomain)}" data-api="/api/event" src="/api/script.js"></script>
+    <script defer data-domain="${escapeHtml(copy.plausibleDomain)}" data-api="/api/event" src="/api/script.js"></script>
     ${stylesheetLinks}
   </head>
   <body class="flex min-h-screen flex-col antialiased">
     <header class="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-      <div class="mx-auto flex max-w-6xl items-center justify-between px-5 py-4">
-        <div class="flex items-baseline gap-4">
-          <a href="/" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">${escapeHtml(siteCopy.siteName)}</a>
-          <span class="mono-meta text-xs text-[var(--ink-muted)]">${specimens.length} plates</span>
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
+        <div class="flex min-w-0 items-baseline gap-3 sm:gap-4">
+          <a href="${escapeHtml(localizePath("/", locale))}" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">${escapeHtml(copy.siteName)}</a>
+          <span class="mono-meta text-xs text-[var(--ink-muted)]">${escapeHtml(ui.nav.platesCount(specimens.length))}</span>
         </div>
-        <nav aria-label="Primary" class="flex items-center gap-6 text-sm text-[var(--ink-muted)]">
-          <a href="/" class="transition-colors hover:text-[var(--ink-primary)]">Archive</a>
-          <a href="/map" class="transition-colors hover:text-[var(--ink-primary)]">Map</a>
-          <a href="/about" class="transition-colors hover:text-[var(--ink-primary)]">About</a>
+        <nav aria-label="${escapeHtml(ui.nav.primaryAria)}" class="flex items-center gap-4 text-sm text-[var(--ink-muted)] sm:gap-6">
+          <a href="${escapeHtml(localizePath("/", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
+          <a href="${escapeHtml(localizePath("/map", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.map)}</a>
+          <a href="${escapeHtml(localizePath("/about", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.about)}</a>
+          <span aria-label="${escapeHtml(ui.nav.languageSwitcherAria)}" class="mono-meta flex items-center gap-1.5 border-l border-[var(--line-hairline)] pl-3 text-xs sm:pl-4">
+            <a href="${escapeHtml(enPath)}" hreflang="en" lang="en"${locale === "en" ? ' aria-current="page"' : ""} class="${enSwitchClass}">EN</a>
+            <span aria-hidden="true" class="text-[var(--line-hairline)]">/</span>
+            <a href="${escapeHtml(nlPath)}" hreflang="nl" lang="nl"${locale === "nl" ? ' aria-current="page"' : ""} class="${nlSwitchClass}">NL</a>
+          </span>
         </nav>
       </div>
     </header>
     <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
       <div class="space-y-8">
-        <nav aria-label="Breadcrumb" class="text-xs text-[var(--ink-muted)]">
-          <a href="/" class="hover:text-[var(--ink-primary)]">Archive</a>
+        <nav aria-label="${escapeHtml(sUi.breadcrumbAria)}" class="text-xs text-[var(--ink-muted)]">
+          <a href="${escapeHtml(localizePath("/", locale))}" class="hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
           <span class="mx-2">/</span>
           <span class="text-[var(--ink-primary)]">${escapeHtml(shortPlace)}</span>
         </nav>
@@ -1423,7 +1541,7 @@ function renderSpecimenHtml({
             </div>
             <figcaption class="mono-meta flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
               <span>${specimen.images.width} x ${specimen.images.height} px</span>
-              <a href="${escapeHtml(imgMaster)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Full plate JPEG</a>
+              <a href="${escapeHtml(imgMaster)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(sUi.fullPlateJpeg)}</a>
             </figcaption>
           </figure>
           <aside class="space-y-6">
@@ -1435,7 +1553,7 @@ function renderSpecimenHtml({
               ${rowsHtml}
             </dl>
             ${notesHtml}
-            <a href="${escapeHtml(contactHref(`/specimen/${key}`))}" class="text-action inline-block">${escapeHtml(siteCopy.reportMistake)}</a>
+            <a href="${escapeHtml(contactHref(localizePath(`/specimen/${key}`, locale)))}" class="text-action inline-block">${escapeHtml(copy.reportMistake)}</a>
             <div class="flex items-center justify-between pt-2 text-xs">
               ${prevHtml}
               ${nextHtml}
@@ -1446,15 +1564,15 @@ function renderSpecimenHtml({
     </main>
     <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
       <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>${escapeHtml(siteCopy.footerLine)}</p>
+        <p>${escapeHtml(copy.footerLine)}</p>
         <div class="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span>Updated ${escapeHtml(exportedDay)}</span>
-          <a href="${escapeHtml(siteCopy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.authorName)}</a>
-          <a href="${escapeHtml(siteCopy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(siteCopy.instagramHandle)})</a>
-          <a href="${escapeHtml(siteCopy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
-          <a href="/about" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">About</a>
-          <a href="/print" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.printWaitlist.link)}</a>
-          <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(siteCopy.contactLink)}</a>
+          <span>${escapeHtml(ui.footer.updated(exportedDay))}</span>
+          <a href="${escapeHtml(copy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.authorName)}</a>
+          <a href="${escapeHtml(copy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(copy.instagramHandle)})</a>
+          <a href="${escapeHtml(copy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
+          <a href="${escapeHtml(localizePath("/about", locale))}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(ui.footer.about)}</a>
+          <a href="${escapeHtml(localizePath("/print", locale))}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.printWaitlist.link)}</a>
+          <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.contactLink)}</a>
           <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
           <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
         </div>
@@ -1850,6 +1968,55 @@ export default {
       return jsonResponse({ error: "Method not allowed." }, 405);
     }
 
+    // Public read-only projection of the current book dummy for the /print preview viewer.
+    if (cleaned === "/api/book-preview.json") {
+      if (!isReadMethod) {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      if (!env.MEDIA) {
+        return jsonResponse({ exists: false, plan: null }, 200, {
+          "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+        });
+      }
+      const obj = await env.MEDIA.get("private/book-plan.json");
+      if (!obj) {
+        return jsonResponse({ exists: false, plan: null }, 200, {
+          "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+        });
+      }
+      try {
+        const parsed = JSON.parse(await obj.text());
+        if (parsed?.schemaVersion !== 1 || !Array.isArray(parsed?.pages)) {
+          return jsonResponse({ exists: false, plan: null }, 200, {
+            "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+          });
+        }
+        const publicPlan = {
+          schemaVersion: 1,
+          updatedAt: parsed.updatedAt || new Date().toISOString(),
+          title: typeof parsed.title === "string" ? parsed.title : siteCopy.siteName,
+          coverSpecimenId:
+            typeof parsed.coverSpecimenId === "string" ? parsed.coverSpecimenId : null,
+          targetPages:
+            typeof parsed.targetPages === "number" ? parsed.targetPages : parsed.pages.length,
+          grouping: parsed.grouping || "bagOrigin",
+          preset: parsed.preset || "editorial100",
+          pages: parsed.pages,
+          excludedIds: [],
+        };
+        return textResponse(
+          request.method === "HEAD" ? null : JSON.stringify({ exists: true, plan: publicPlan }),
+          "application/json; charset=utf-8",
+          200,
+          { cacheControl: "public, max-age=60, stale-while-revalidate=300" }
+        );
+      } catch {
+        return jsonResponse({ exists: false, plan: null }, 200, {
+          "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
+        });
+      }
+    }
+
     // Protect /book (and its static RSC/HTML variants) behind the publish token cookie.
     if (cleaned === "/book" || cleaned === "/book.html" || cleaned === "/book.txt" || cleaned.startsWith("/book/")) {
       if (!(await hasValidBookSession(request, env))) {
@@ -1944,18 +2111,22 @@ export default {
       );
     }
 
+    const { locale: routeLocale, path: bareCleaned } = stripLocalePrefix(cleaned);
+
     // Dynamic discovery & Markdown twins backed by live R2 data.
     if (
       isReadMethod &&
-      (cleaned === "/index.md" ||
-        cleaned === "/map.md" ||
-        cleaned === "/about.md" ||
+      (cleaned === "/nl.md" ||
+        bareCleaned === "/index.md" ||
+        bareCleaned === "/map.md" ||
+        bareCleaned === "/about.md" ||
+        bareCleaned === "/print.md" ||
         cleaned === "/sitemap.xml" ||
         cleaned === "/feed.xml" ||
         cleaned === "/robots.txt" ||
         cleaned === "/llms.txt" ||
         cleaned === "/llms-full.txt" ||
-        /^\/specimen\/([a-z0-9-]+)\.md$/i.test(cleaned))
+        /^\/specimen\/([a-z0-9-]+)\.md$/i.test(bareCleaned))
     ) {
       const [{ bundle }, taxonomy] = await Promise.all([
         readLiveBundle(env),
@@ -1998,28 +2169,35 @@ export default {
           { cacheControl: "public, max-age=0, must-revalidate" }
         );
       }
-      if (cleaned === "/index.md") {
+      if (cleaned === "/nl.md" || bareCleaned === "/index.md") {
+        const mdLocale = cleaned === "/nl.md" ? "nl" : routeLocale;
         return textResponse(
-          headBody(buildIndexMarkdown(bundle, taxonomy, url.origin)),
+          headBody(buildIndexMarkdown(bundle, taxonomy, url.origin, mdLocale)),
           "text/markdown; charset=utf-8",
           200,
           { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
         );
       }
-      if (cleaned === "/map.md") {
-        return textResponse(headBody(buildMapMarkdown(bundle)), "text/markdown; charset=utf-8", 200, {
+      if (bareCleaned === "/map.md") {
+        return textResponse(headBody(buildMapMarkdown(bundle, routeLocale)), "text/markdown; charset=utf-8", 200, {
           includeVaryAccept: true,
           cacheControl: "public, max-age=0, must-revalidate",
         });
       }
-      if (cleaned === "/about.md") {
-        return textResponse(headBody(buildAboutMarkdown(bundle)), "text/markdown; charset=utf-8", 200, {
+      if (bareCleaned === "/about.md") {
+        return textResponse(headBody(buildAboutMarkdown(bundle, routeLocale)), "text/markdown; charset=utf-8", 200, {
+          includeVaryAccept: true,
+          cacheControl: "public, max-age=0, must-revalidate",
+        });
+      }
+      if (bareCleaned === "/print.md") {
+        return textResponse(headBody(buildPrintMarkdown(bundle, routeLocale)), "text/markdown; charset=utf-8", 200, {
           includeVaryAccept: true,
           cacheControl: "public, max-age=0, must-revalidate",
         });
       }
 
-      const mdMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)\.md$/i);
+      const mdMatch = bareCleaned.match(/^\/specimen\/([a-z0-9-]+)\.md$/i);
       if (mdMatch) {
         const rawKey = mdMatch[1];
         if (rawKey === "_empty") {
@@ -2036,10 +2214,10 @@ export default {
         const specimen = specimens[index];
         const canonicalKey = publicSpecimenKey(specimen);
         if (rawKey.toLowerCase() !== canonicalKey) {
-          return redirectPermanent(`${url.origin}/specimen/${canonicalKey}.md`);
+          return redirectPermanent(`${url.origin}${localizePath(`/specimen/${canonicalKey}.md`, routeLocale)}`);
         }
         return textResponse(
-          headBody(buildSpecimenMarkdown(specimen, taxonomy)),
+          headBody(buildSpecimenMarkdown(specimen, taxonomy, routeLocale)),
           "text/markdown; charset=utf-8",
           200,
           { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
@@ -2047,8 +2225,8 @@ export default {
       }
     }
 
-    // Dynamic SSR Specimen detail route (/specimen/:key).
-    const specimenRouteMatch = cleaned.match(/^\/specimen\/([a-z0-9-]+)$/i);
+    // Dynamic SSR Specimen detail route (/specimen/:key and /nl/specimen/:key).
+    const specimenRouteMatch = bareCleaned.match(/^\/specimen\/([a-z0-9-]+)$/i);
     if (specimenRouteMatch) {
       const rawKey = specimenRouteMatch[1];
       if (rawKey === "_empty") {
@@ -2058,11 +2236,13 @@ export default {
         });
       }
 
-      const [{ bundle }, taxonomy, shellAssets] = await Promise.all([
+      const [{ bundle }, taxonomy, shellAssets, weatherData] = await Promise.all([
         readLiveBundle(env),
         loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
         loadInternalAssetJson(env, "/_shell-assets.json", url.origin, { stylesheets: [] }),
+        loadInternalAssetJson(env, "/_weather.json", url.origin, { days: {} }),
       ]);
+      const weatherDays = weatherData?.days || null;
 
       const specimens = sortSpecimensNewest(bundle.specimens || []);
       const index = findSpecimenIndexByKey(specimens, rawKey);
@@ -2074,12 +2254,12 @@ export default {
       const canonicalKey = publicSpecimenKey(specimen);
       if (rawKey.toLowerCase() !== canonicalKey) {
         const suffix = wantsMarkdown(request) ? ".md" : "";
-        return redirectPermanent(`${url.origin}/specimen/${canonicalKey}${suffix}`);
+        return redirectPermanent(`${url.origin}${localizePath(`/specimen/${canonicalKey}${suffix}`, routeLocale)}`);
       }
 
       if (wantsMarkdown(request)) {
         return textResponse(
-          request.method === "HEAD" ? null : buildSpecimenMarkdown(specimen, taxonomy),
+          request.method === "HEAD" ? null : buildSpecimenMarkdown(specimen, taxonomy, routeLocale, weatherDays),
           "text/markdown; charset=utf-8",
           200,
           { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
@@ -2095,6 +2275,8 @@ export default {
         stylesheets: shellAssets.stylesheets || [],
         origin: url.origin,
         shareImage: await pickShareImage(env, specimen),
+        locale: routeLocale,
+        weatherDays,
       });
 
       return textResponse(
@@ -2105,19 +2287,25 @@ export default {
       );
     }
 
-    // Markdown negotiation for /, /map, /about.
-    const isTopLevelTwinRoute = cleaned === "/" || cleaned === "/map" || cleaned === "/about";
+    // Markdown negotiation for /, /map, /about, /print (and /nl equivalents).
+    const isTopLevelTwinRoute =
+      bareCleaned === "/" ||
+      bareCleaned === "/map" ||
+      bareCleaned === "/about" ||
+      bareCleaned === "/print";
     if (isReadMethod && isTopLevelTwinRoute && wantsMarkdown(request)) {
       const [{ bundle }, taxonomy] = await Promise.all([
         readLiveBundle(env),
         loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
       ]);
       const md =
-        cleaned === "/"
-          ? buildIndexMarkdown(bundle, taxonomy, url.origin)
-          : cleaned === "/map"
-            ? buildMapMarkdown(bundle)
-            : buildAboutMarkdown(bundle);
+        bareCleaned === "/"
+          ? buildIndexMarkdown(bundle, taxonomy, url.origin, routeLocale)
+          : bareCleaned === "/map"
+            ? buildMapMarkdown(bundle, routeLocale)
+            : bareCleaned === "/print"
+              ? buildPrintMarkdown(bundle, routeLocale)
+              : buildAboutMarkdown(bundle, routeLocale);
       return textResponse(
         request.method === "HEAD" ? null : md,
         "text/markdown; charset=utf-8",
@@ -2126,24 +2314,65 @@ export default {
       );
     }
 
-    // Clean filter URLs: /origin/albert-heijn serves the archive shell; the
-    // grid reads its filters from the path. Old /?origin=… links redirect.
-    if (isReadMethod && cleaned === "/") {
+    // Clean filter URLs: /origin/albert-heijn (and /nl/origin/albert-heijn)
+    // serve the archive shell; the grid reads its filters from the path.
+    // Old /?origin=… links redirect.
+    if (isReadMethod && bareCleaned === "/") {
       const legacy = facetValuesFromQuery(url.searchParams);
       if (legacy) {
         const sort = url.searchParams.get("sort");
-        const target = buildFacetPath(legacy) + (sort ? `?sort=${encodeURIComponent(sort)}` : "");
+        const target =
+          localizePath(buildFacetPath(legacy), routeLocale) +
+          (sort ? `?sort=${encodeURIComponent(sort)}` : "");
         return redirectPermanent(`${url.origin}${target}`);
       }
     }
-    if (isReadMethod && parseFacetPath(cleaned)) {
-      const shellUrl = new URL("/", url.origin);
+    if (isReadMethod && parseFacetPath(bareCleaned)) {
+      const shellPath = routeLocale === "nl" ? "/nl" : "/";
+      const shellUrl = new URL(shellPath, url.origin);
       const shellRes = await env.ASSETS.fetch(new Request(shellUrl.toString(), { method: request.method }));
+      if (routeLocale === "nl" && request.method !== "HEAD") {
+        const ct = shellRes.headers.get("Content-Type") || "";
+        if (ct.toLowerCase().includes("text/html")) {
+          const text = (await shellRes.text()).replace(/<html\s+lang="en"/i, '<html lang="nl"');
+          return withSecurityHeaders(
+            new Response(text, { status: shellRes.status, headers: shellRes.headers }),
+            { includeVaryAccept: false }
+          );
+        }
+      }
       return withSecurityHeaders(shellRes, { includeVaryAccept: false });
+    }
+
+    // 4-character print short code redirect: /:code (or /nl/:code) -> /specimen/:key.
+    const shortCodeMatch = isReadMethod && bareCleaned.match(/^\/([0-9a-hjkmnp-tv-z]{4})$/i);
+    if (shortCodeMatch && SHORT_CODE_RE.test(shortCodeMatch[1])) {
+      const targetCode = shortCodeMatch[1].toLowerCase();
+      const { bundle } = await readLiveBundle(env);
+      const match = (bundle.specimens || []).find(
+        (s) => shortPrintCode(s) === targetCode
+      );
+      if (match) {
+        const dest = localizePath(`/specimen/${publicSpecimenKey(match)}`, routeLocale);
+        return redirectPermanent(`${url.origin}${dest}`);
+      }
     }
 
     // Static assets shell fallback.
     const assetRes = await env.ASSETS.fetch(request);
+    if (routeLocale === "nl" && request.method !== "HEAD") {
+      const ct = assetRes.headers.get("Content-Type") || "";
+      if (ct.toLowerCase().includes("text/html")) {
+        const text = (await assetRes.text()).replace(/<html\s+lang="en"/i, '<html lang="nl"');
+        return withSecurityHeaders(
+          new Response(text, { status: assetRes.status, headers: assetRes.headers }),
+          {
+            includeVaryAccept: isTopLevelTwinRoute,
+            robotsTag: cleaned === "/book" ? "noindex, nofollow" : null,
+          }
+        );
+      }
+    }
     return withSecurityHeaders(assetRes, {
       includeVaryAccept: isTopLevelTwinRoute,
       robotsTag: cleaned === "/book" ? "noindex, nofollow" : null,

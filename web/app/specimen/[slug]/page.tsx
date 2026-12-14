@@ -155,13 +155,11 @@ export default async function SpecimenPage({
     taxonomy.bikeBrand,
     specimen.ml?.bikeBrandSource
   );
-  const bagType = labelFor(specimen.taxonomy.bagType, taxonomy.bagType);
   const bagColor = formatTagWithSource(
     specimen.taxonomy.bagColor,
     taxonomy.bagColor,
     specimen.ml?.bagColorSource
   );
-  const integrity = labelFor(specimen.taxonomy.integrity, taxonomy.integrity);
   const bikeState = specimen.taxonomy.bikeState
     ? labelFor(
         specimen.taxonomy.bikeState,
@@ -253,7 +251,6 @@ export default async function SpecimenPage({
         origin
       ),
     },
-    { label: "Bag type", content: bagType },
     {
       label: "Bag color",
       content: (
@@ -278,7 +275,6 @@ export default async function SpecimenPage({
         </span>
       ),
     },
-    { label: "Integrity", content: integrity },
     ...(specimen.taxonomy.bikeState && bikeState
       ? [
           {

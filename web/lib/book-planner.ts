@@ -6,6 +6,7 @@ import {
   labelFor,
   timeOfDayFor,
 } from "@/lib/format";
+import { TAXONOMY_NL_LABELS } from "@/lib/i18n";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 
 export type PageLayout =
@@ -170,8 +171,16 @@ export function layoutCapacity(layout: PageLayout): number {
 
 export const DEFAULT_ESSAY_BODY = [
   "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast got to me.",
-  "Living in town, I see them every day, so I started photographing them and dropping the shots into an Apple Photos album. The oldest one is from March 2024, days after I moved back to Amsterdam. For a long time that was all it was: a pile of photos on my phone.",
-  "This volume gathers those sightings in sequence: named bags first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work, and a closing sequence photographed after dark.",
+  "Living in town, I see them every day, so I started photographing them and dropping the shots into an Apple Photos album. The oldest one is from March 2024, days after I last moved back to Amsterdam. For a long time that was all it was: a messy, chronological pile of photos on my phone, full of duplicates, uneven framing, and whatever else I happened to pass.",
+  "Sorting hundreds of shots by hand would have killed the project, so I used AI to build a small Mac app, and inside it trained a local vision model to sort the jumble for me. I tag a handful of bags myself, and the software handles the rest: grouping duplicates, reading printed shop names, separating bag colour from store brand, and measuring which way each saddle faces and how much of the frame it fills.",
+  "That made it possible to present the collection in a sensible order instead of the jumble it was made in. Named bags come first by how often they appear on the street, followed by the plain and unbranded scraps that do the same quiet work, and a closing sequence photographed after dark.",
+].join("\n\n");
+
+export const DEFAULT_ESSAY_BODY_NL = [
+  "In Amsterdam laten mensen elektrische fietsen van duizenden euro's het hele jaar op straat staan, de helft van de tijd niet eens ergens aan vast, en houden ze het zadel droog met een supermarkttasje of wat voor stukje plastic er in hun zak zat. Daar is echt alledaags vertrouwen voor nodig, en een heel Nederlandse nuchterheid, om die combinatie volkomen gewoon te vinden. Dat contrast liet me niet meer los.",
+  "Omdat ik in de stad woon zie ik ze elke dag, dus begon ik ze te fotograferen en de foto's in een Apple Foto's-album te verzamelen. De oudste is van maart 2024, een paar dagen nadat ik voor het laatst terugverhuisde naar Amsterdam. Lange tijd was het niets meer dan een rommelige, chronologische stapel foto's op mijn telefoon, vol dubbele opnamen, wisselende uitsneden en alles wat ik toevallig passeerde.",
+  "Honderden foto's met de hand uitzoeken had het project de das omgedaan, dus gebruikte ik AI om een kleine Mac-app te bouwen, met daarin een lokaal beeldmodel om die wirwar voor mij te ordenen. Ik label zelf een handvol tasjes en de software doet de rest: dubbele opnamen samenvoegen, gedrukte winkelnamen lezen, taskleur loshouden van merk, en meten welke kant het zadel op wijst en hoeveel van het kader het vult.",
+  "Zo kon ik de verzameling op een logische manier presenteren, los van de chaos waarin de foto's zijn gemaakt. Eerst de herkenbare winkeltasjes op volgorde van hoe vaak ze op straat opduiken, daarna de merkloze en losse stukken plastic die hetzelfde stille werk doen, en tot slot een reeks gefotografeerd na zonsondergang.",
 ].join("\n\n");
 
 export const DEFAULT_METHOD_BODY = [
@@ -180,12 +189,27 @@ export const DEFAULT_METHOD_BODY = [
   "The same local signals pace this book. Named brands lead by street frequency, unbranded variations collect toward the back, saddles align by direction across spreads (facing in toward the spine or outward to the trim), and pages match by relative bag scale so tight close-ups sit together and wider street views sit together.",
 ].join("\n\n");
 
+export const DEFAULT_METHOD_BODY_NL = [
+  "Een algemene cloud-API weet niets van Nederlandse supermarkttasjes, dus trainde ik op mijn Mac een klein few-shot-model dat uitsluitend leert van labels die ik zelf heb gecontroleerd. Voor elke 4:5-plaat berekent Apple Vision een FeaturePrint-vector, een 24-bins kleurhistogram van het midden van het zadel, Nederlandse en Engelse OCR en een opvallendheidsscore voor hoeveel van het kader het tasje vult. Elke ongelabelde fiets wordt via cosinusgelijkenis vergeleken met mijn handmatig gecontroleerde voorbeelden.",
+  "Kleur en merk blijven gescheiden. Albert Heijn-blauw en Jumbo-geel zijn verleidelijke aannames, maar veel tasjes zitten binnenstebuiten of zijn merkloos plastic. Een blauw tasje zonder zichtbare winkel blijft gewoon Blauw. De OCR leest alles wat rond het zadel opduikt: een Griekse taxfree-tas, een flyer voor een concert, en zelfs VERBODEN HIER RIJWIELEN van een bord ernaast.",
+  "Diezelfde lokale signalen bepalen het ritme van dit boek. Herkenbare merken openen op volgorde van straatfrequentie, merkloze varianten verzamelen zich achterin, zadels richten zich over spreads op elkaar (naar de rug toe of naar de snijrand) en pagina's groeperen op beeldschaal zodat close-ups en wijdere straatbeelden bij elkaar blijven.",
+].join("\n\n");
+
 export const DEFAULT_COLOPHON_BODY = [
-  "Dry Amsterdam, Volume I",
-  "Photographed in Amsterdam by Michell Zappa.",
-  "Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings.",
+  "Dry Amsterdam, Volume I / Deel I",
+  "Photographed in Amsterdam by Michell Zappa. Curated on macOS and classified with an on-device Apple Vision model trained on hand-verified sightings. Each plate code links to the live archive and map at dry.amsterdam/code.",
+  "Gefotografeerd in Amsterdam door Michell Zappa. Samengesteld op macOS en ingedeeld met een lokaal Apple Vision-model, getraind op handmatig gecontroleerde waarnemingen. Elke plaatcode verwijst naar het live archief en de kaart op dry.amsterdam/code.",
   "dry.amsterdam  /  @dry.ams",
 ].join("\n\n");
+
+function bilingualChapterTitle(groupKey: string, label: string): string {
+  if (groupKey === "__night__") return "Night / Nacht";
+  const nl = TAXONOMY_NL_LABELS[groupKey.toLowerCase()];
+  if (nl && nl.toLowerCase() !== label.toLowerCase()) {
+    return `${label} / ${nl}`;
+  }
+  return label;
+}
 
 /**
  * Relative scale of the bag/saddle in the 4:5 frame (0 = wide/distant, 1 = tight close-up).
@@ -512,7 +536,26 @@ function groupSpecimens(
     );
     const hero = scored[0];
     let rest = scored.slice(1);
-    if (scaleMatching === "cluster" || scaleMatching === "closeToWide") {
+    if (scaleMatching === "cluster") {
+      // Group into scale bands with crisp mid-scale shots first (so p.10 opens with
+      // strong, balanced plates instead of extreme cropped/blurry close-ups), and
+      // rank by hero quality within each band so dense grids absorb weaker shots.
+      const bandOrder = (s: BundleSpecimen): number => {
+        if (s.framing.belowResolutionFloor) return 4;
+        const sc = subjectScale(s);
+        if (sc >= 0.35 && sc <= 0.68) return 0; // balanced medium framing first
+        if (sc > 0.68 && sc <= 0.85) return 1; // clean close-ups
+        if (sc < 0.35) return 2; // wider street views
+        return 3; // extreme tight crops last
+      };
+      rest = [...rest].sort((a, b) => {
+        const bDiff = bandOrder(a) - bandOrder(b);
+        if (bDiff !== 0) return bDiff;
+        const qDiff = specimenHeroScore(b) - specimenHeroScore(a);
+        if (Math.abs(qDiff) >= 80) return qDiff;
+        return subjectScale(b) - subjectScale(a);
+      });
+    } else if (scaleMatching === "closeToWide") {
       rest = [...rest].sort((a, b) => subjectScale(b) - subjectScale(a));
     } else if (scaleMatching === "wideToClose") {
       rest = [...rest].sort((a, b) => subjectScale(a) - subjectScale(b));
@@ -656,26 +699,38 @@ export function generateBookPlan(
     });
   }
 
-  // Book front matter:
-  // p.1 (recto): Cover
-  // p.2 (verso): Blank inside cover
-  // p.3 (recto): A note on the street
-  // p.4 (verso): How this book was made (Vision model, direction & scale matching)
-  // p.5 (recto): Amsterdam sightings map
-  // p.6 (verso): Field index graphs
-  // p.7 (recto): Distributions & 2D vision map
+  // Book front matter (bilingual facing spreads where prose matters):
+  // p.1  (recto): Cover
+  // p.2  (verso): Blank inside cover
+  // p.3  (recto): Amsterdam sightings map
+  // p.4  (verso): A note on the street (EN)
+  // p.5  (recto): Notitie van de straat (NL)
+  // p.6  (verso): How the model works (EN)
+  // p.7  (recto): Hoe het model werkt (NL)
+  // p.8  (verso): What the model sees
+  // p.9  (recto): Field index graphs
+  // p.10 (verso): Distributions & 2D vision map
+  // p.11 (recto): First chapter opener
   const pages: BookPage[] = [
     {
       id: createPageId(),
       slotKey: "cover",
       layout: "section",
       title: "Dry Amsterdam",
-      subtitle: `${eligible.length} sightings`,
+      subtitle: `${eligible.length} sightings / waarnemingen`,
       slots: [],
     },
     {
       id: createPageId(),
       layout: "blank",
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      slotKey: "map",
+      layout: "map",
+      title: "Where I spend my days / Waar ik mijn dagen doorbreng",
+      subtitle: "Amsterdam, 10 m grid / 10 m raster",
       slots: [],
     },
     {
@@ -686,6 +741,17 @@ export function generateBookPlan(
         title: "A note on the street",
         subtitle: "Michell Zappa, Amsterdam",
         body: DEFAULT_ESSAY_BODY,
+      }),
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      slotKey: "essay-street-nl",
+      layout: "essay",
+      ...textFor("essay-street-nl", {
+        title: "Notitie van de straat",
+        subtitle: "Michell Zappa, Amsterdam",
+        body: DEFAULT_ESSAY_BODY_NL,
       }),
       slots: [],
     },
@@ -702,34 +768,37 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
-      slotKey: "process",
-      layout: "process",
-      title: "What the model sees",
-      subtitle: "Sample cosine similarity & confidence score",
+      slotKey: "essay-method-nl",
+      layout: "essay",
+      ...textFor("essay-method-nl", {
+        title: "Hoe het model werkt",
+        subtitle: "Lokaal Vision-model, kleur vs. merk & beeldschaal",
+        body: DEFAULT_METHOD_BODY_NL,
+      }),
       slots: [],
     },
     {
       id: createPageId(),
-      slotKey: "map",
-      layout: "map",
-      title: "Where I spend my days",
-      subtitle: "Amsterdam, 10 m grid",
+      slotKey: "process",
+      layout: "process",
+      title: "What the model sees / Wat het model ziet",
+      subtitle: "Cosine similarity & confidence / Cosinusgelijkenis & score",
       slots: [],
     },
     {
       id: createPageId(),
       slotKey: "stats",
       layout: "stats",
-      title: "Field index",
-      subtitle: `${eligible.length} sightings`,
+      title: "Field index / Veldindex",
+      subtitle: `${eligible.length} sightings / waarnemingen`,
       slots: [],
     },
     {
       id: createPageId(),
       slotKey: "distributions",
       layout: "distributions",
-      title: "Distributions & vision map",
-      subtitle: "Color, posture, and 2D similarity",
+      title: "Distributions & vision map / Verdelingen & beeldkaart",
+      subtitle: "Color, posture & 2D similarity / Kleur, stand & 2D-gelijkenis",
       slots: [],
     },
   ];
@@ -739,7 +808,7 @@ export function generateBookPlan(
     slotKey: "colophon",
     layout: "colophon",
     ...textFor("colophon", {
-      title: "Colophon",
+      title: "Colophon / Colofon",
       body: DEFAULT_COLOPHON_BODY,
     }),
     slots: [],
@@ -751,8 +820,8 @@ export function generateBookPlan(
         pages.push({
           id: createPageId(),
           layout: "section",
-          title: group.label,
-          subtitle: `${group.items.length} sightings`,
+          title: bilingualChapterTitle(group.key, group.label),
+          subtitle: `${group.items.length} sightings / waarnemingen`,
           slots: [],
         });
       }
@@ -864,8 +933,8 @@ export function generateBookPlan(
       pages.push({
         id: createPageId(),
         layout: "section",
-        title: group.label,
-        subtitle: `${group.items.length} sightings`,
+        title: bilingualChapterTitle(group.key, group.label),
+        subtitle: `${group.items.length} sightings / waarnemingen`,
         slots: [],
       });
     }
@@ -930,9 +999,14 @@ export function generateBookPlan(
       platesLeft = Math.max(0, platesLeft - batch.length);
     }
 
-    // 2. Build normal grid pages for this chapter based on remaining budget.
+    // 2. Build normal grid pages for this chapter with deliberate editorial cadence:
+    //    - Never run more than 3 consecutive 3x3 pages (mix in 4x4 typology walls,
+    //      1x1 hero breathers, and 2x2 quartets while staying on page budget).
+    //    - Avoid awkward half-empty 2-slot or 3-slot trailing grids.
     const normalPages: BookPage[] = [];
     let firstGridInGroup = true;
+    let consecutive3x3 = 0;
+    let pagesSinceBreather = 0;
     while (pool.length > 0) {
       const pagesRemaining = Math.max(
         1,
@@ -941,47 +1015,96 @@ export function generateBookPlan(
       const currentPressure = platesLeft / pagesRemaining;
       let layout: "1x1" | "2x2" | "3x3" | "4x4" = primaryGrid;
 
-      if (currentPressure > 10.5) {
+      if (firstGridInGroup && isHeroGroup && pool.length >= 4) {
+        // Open major chapters with a crisp 2x2 quartet right after the 1x1 hero.
+        layout = "2x2";
+      } else if (pool.length === 1 || pool.length === 2) {
+        // Promote 1 or 2 trailing plates to full 1x1 plates (clean diptych, no half-empty 2x2).
+        layout = "1x1";
+      } else if (pool.length === 4 || pool.length === 5 || pool.length === 6 || pool.length === 8) {
+        layout = "2x2";
+      } else if (pool.length === 3) {
+        layout = "1x1";
+      } else if (pool.length === 7) {
+        layout = "2x2";
+      } else if (
+        isHeroGroup &&
+        pool.length >= 18 &&
+        pagesSinceBreather >= 5 &&
+        currentPressure <= 8.5
+      ) {
+        // Periodic 1x1 visual breather inside long chapters (paid for by 4x4 walls).
+        layout = "1x1";
+      } else if (
+        pool.length >= 16 &&
+        (currentPressure > 9.5 || (consecutive3x3 >= 3 && pool.length >= 20))
+      ) {
+        // Dense 4x4 typology wall breaks 3x3 monotony and frees budget for 1x1 / 2x2 breathers.
         layout = "4x4";
+      } else if (consecutive3x3 >= 3 && pool.length >= 8 && currentPressure <= 7.5) {
+        layout = "2x2";
       } else if (currentPressure > 5.2) {
-        layout =
-          firstGridInGroup && isHeroGroup && secondaryGrid === "2x2"
-            ? "2x2"
-            : "3x3";
+        layout = "3x3";
       } else if (currentPressure <= 4.2) {
         layout = "2x2";
       } else {
         layout = primaryGrid;
       }
 
-      // Collapse underfilled trailing pages so we never leave half-empty grids.
-      if (pool.length === 1) {
-        layout = "1x1";
-      } else if (pool.length <= 4 && (layout === "3x3" || layout === "4x4")) {
-        layout = "2x2";
-      } else if (pool.length <= 9 && layout === "4x4") {
-        layout = "3x3";
+      // Never emit an underfilled 3x3 or 4x4 at the tail.
+      if (layout === "4x4" && pool.length < 16) {
+        layout = pool.length >= 9 ? "3x3" : pool.length >= 4 ? "2x2" : "1x1";
+      } else if (layout === "3x3" && pool.length < 9) {
+        layout = pool.length >= 4 ? "2x2" : "1x1";
       }
 
       const cap = layoutCapacity(layout);
-      const batch = takeAlignedBatch(
-        pool,
-        cap,
-        pages.length + normalPages.length,
-        options.facingAlignment
-      );
+      let batch: BundleSpecimen[];
+      if (layout === "1x1" && pool.length > 2) {
+        const pickedHero = pickChapterOpener(
+          pool,
+          group.key,
+          pages.length + normalPages.length,
+          options.facingAlignment
+        );
+        batch = pickedHero ? [pickedHero] : [];
+      } else {
+        batch = takeAlignedBatch(
+          pool,
+          cap,
+          pages.length + normalPages.length,
+          options.facingAlignment
+        );
+      }
+
       normalPages.push({
         id: createPageId(),
         layout,
         title: group.label,
         slots: batch.map((s) => s.id),
       });
+
+      if (layout === "3x3") {
+        consecutive3x3 += 1;
+        pagesSinceBreather += 1;
+      } else if (layout === "4x4") {
+        consecutive3x3 = 0;
+        pagesSinceBreather += 1;
+      } else if (layout === "1x1") {
+        consecutive3x3 = 0;
+        pagesSinceBreather = 0;
+      } else {
+        consecutive3x3 = 0;
+        pagesSinceBreather += 1;
+      }
+
       firstGridInGroup = false;
       platesLeft = Math.max(0, platesLeft - batch.length);
     }
 
     // 3. Weave deferred special pages (extra pinned 1x1 heroes + pinned 2x2 groups)
-    //    into the middle/latter half of the chapter (~55% to ~85% through normalPages).
+    //    into the middle/latter half of the chapter (~55% to ~85% through normalPages),
+    //    then re-align normal grid pages to their true final verso/recto page indices.
     if (deferredSpecialPages.length === 0) {
       pages.push(...normalPages);
     } else if (normalPages.length === 0) {
@@ -1003,10 +1126,47 @@ export function generateBookPlan(
         list.push(sp);
         insertAt.set(pos, list);
       });
+      const chapterStartIndex = pages.length;
+      const woven: Array<{ page: BookPage; isNormal: boolean }> = [];
       for (let i = 0; i <= normalPages.length; i += 1) {
         const specials = insertAt.get(i);
-        if (specials) pages.push(...specials);
-        if (i < normalPages.length) pages.push(normalPages[i]);
+        if (specials) {
+          for (const sp of specials) woven.push({ page: sp, isNormal: false });
+        }
+        if (i < normalPages.length) {
+          woven.push({ page: normalPages[i], isNormal: true });
+        }
+      }
+
+      if (
+        options.facingAlignment === "gutter" ||
+        options.facingAlignment === "outward"
+      ) {
+        const specimenMap = new Map<string, BundleSpecimen>();
+        for (const s of group.items) specimenMap.set(s.id, s);
+        const normalPool: BundleSpecimen[] = [];
+        for (const entry of woven) {
+          if (!entry.isNormal) continue;
+          for (const id of entry.page.slots) {
+            const spec = specimenMap.get(id);
+            if (spec) normalPool.push(spec);
+          }
+        }
+        woven.forEach((entry, offset) => {
+          if (!entry.isNormal) return;
+          const cap = entry.page.slots.length;
+          const batch = takeAlignedBatch(
+            normalPool,
+            cap,
+            chapterStartIndex + offset,
+            options.facingAlignment
+          );
+          entry.page.slots = batch.map((s) => s.id);
+        });
+      }
+
+      for (const entry of woven) {
+        pages.push(entry.page);
       }
     }
   }
@@ -1292,6 +1452,130 @@ export function exportInDesignCsv(
   });
 
   return rows.join("\n") + "\n";
+}
+
+/**
+ * Upgrades an older English-only saved BookPlan so its front matter has
+ * facing EN/NL essay spreads (preserving recto/verso parity for all plate pages).
+ */
+export function ensureBilingualFrontMatter(plan: BookPlan): BookPlan {
+  const hasNlStreet = plan.pages.some((p) => p.slotKey === "essay-street-nl");
+  const hasNlMethod = plan.pages.some((p) => p.slotKey === "essay-method-nl");
+  if (hasNlStreet && hasNlMethod) {
+    return plan;
+  }
+
+  const hasEnStreet = plan.pages.some((p) => p.slotKey === "essay-street");
+  const hasEnMethod = plan.pages.some((p) => p.slotKey === "essay-method");
+  if (!hasEnStreet && !hasEnMethod) {
+    return plan;
+  }
+
+  const nextPages: BookPage[] = [];
+  const mapPage = plan.pages.find((p) => p.slotKey === "map");
+  let mapPlacedEarly = false;
+
+  for (let i = 0; i < plan.pages.length; i += 1) {
+    const p = plan.pages[i];
+
+    // Skip original map position if we already moved it to p.3 (recto) to pair EN/NL essays on verso/recto.
+    if (mapPlacedEarly && p.slotKey === "map") {
+      continue;
+    }
+
+    // Place the map on p.3 (recto) right after blank inside cover so p.4-5 and p.6-7 are facing EN/NL spreads.
+    if (
+      !mapPlacedEarly &&
+      mapPage &&
+      p.slotKey === "essay-street" &&
+      nextPages.length === 2
+    ) {
+      nextPages.push({
+        ...mapPage,
+        title: "Where I spend my days / Waar ik mijn dagen doorbreng",
+        subtitle: "Amsterdam, 10 m grid / 10 m raster",
+      });
+      mapPlacedEarly = true;
+    }
+
+    if (p.slotKey === "essay-street") {
+      const upgradedBody =
+        p.body && p.body.includes("days after I moved back to Amsterdam")
+          ? DEFAULT_ESSAY_BODY
+          : p.body || DEFAULT_ESSAY_BODY;
+      nextPages.push({ ...p, body: upgradedBody });
+      if (!hasNlStreet) {
+        nextPages.push({
+          id: createPageId(),
+          slotKey: "essay-street-nl",
+          layout: "essay",
+          title: "Notitie van de straat",
+          subtitle: p.subtitle || "Michell Zappa, Amsterdam",
+          body: DEFAULT_ESSAY_BODY_NL,
+          slots: [],
+        });
+      }
+      continue;
+    }
+
+    if (p.slotKey === "essay-method") {
+      nextPages.push(p);
+      if (!hasNlMethod) {
+        nextPages.push({
+          id: createPageId(),
+          slotKey: "essay-method-nl",
+          layout: "essay",
+          title: "Hoe het model werkt",
+          subtitle: "Lokaal Vision-model, kleur vs. merk & beeldschaal",
+          body: DEFAULT_METHOD_BODY_NL,
+          slots: [],
+        });
+      }
+      continue;
+    }
+
+    if (p.slotKey === "process" && p.title === "What the model sees") {
+      nextPages.push({
+        ...p,
+        title: "What the model sees / Wat het model ziet",
+        subtitle: "Cosine similarity & confidence / Cosinusgelijkenis & score",
+      });
+      continue;
+    }
+
+    if (p.slotKey === "stats" && p.title === "Field index") {
+      nextPages.push({
+        ...p,
+        title: "Field index / Veldindex",
+      });
+      continue;
+    }
+
+    if (p.slotKey === "distributions" && p.title === "Distributions & vision map") {
+      nextPages.push({
+        ...p,
+        title: "Distributions & vision map / Verdelingen & beeldkaart",
+        subtitle: "Color, posture & 2D similarity / Kleur, stand & 2D-gelijkenis",
+      });
+      continue;
+    }
+
+    if (p.slotKey === "colophon" && p.title === "Colophon") {
+      nextPages.push({
+        ...p,
+        title: "Colophon / Colofon",
+        body: DEFAULT_COLOPHON_BODY,
+      });
+      continue;
+    }
+
+    nextPages.push(p);
+  }
+
+  return {
+    ...plan,
+    pages: nextPages,
+  };
 }
 
 export function parseBookPlanJson(raw: string): BookPlan | null {

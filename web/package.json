@@ -5,6 +5,7 @@
     "dev": "next dev",
     "typecheck": "tsc --noEmit",
     "sync:geo": "node scripts/sync-geo.mjs",
+    "sync:weather": "node scripts/sync-weather.mjs",
     "validate": "node scripts/validate-bundle.mjs",
     "postbuild": "node scripts/postbuild.mjs",
     "build": "node scripts/validate-bundle.mjs && next build --webpack && node scripts/postbuild.mjs",

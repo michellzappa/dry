@@ -1018,7 +1018,9 @@ public enum BagMLClassifier {
         )
     }
 
-    /// Infers saddle facing direction (`left` or `right`) using full-frame + saddle FeaturePrint cosine similarity.
+    /// Infers saddle facing direction (`left` or `right`) using class-balanced full-frame + saddle
+    /// FeaturePrint cosine similarity so skewed hand-label counts (e.g. more `right` than `left`)
+    /// never bias predictions toward the majority class.
     /// Trains strictly on hand-verified `left` / `right` examples (requires at least 2 of each).
     public static func predictSaddleFacingWithConfidence(
         target: BagMLFeatureRecord,
@@ -1040,25 +1042,73 @@ public enum BagMLClassifier {
             return (normalized, primary, secondary)
         }
 
-        let leftCount = usable.filter { $0.label == "left" }.count
-        let rightCount = usable.filter { $0.label == "right" }.count
-        guard leftCount >= 2, rightCount >= 2 else { return nil }
+        let leftSamples = usable.filter { $0.label == "left" }
+        let rightSamples = usable.filter { $0.label == "right" }
+        guard leftSamples.count >= 2, rightSamples.count >= 2 else { return nil }
 
-        let dist = scoreVisualDistribution(
-            targetPrimary: targetPrimary,
-            targetSecondary: target.featureVector,
-            secondaryWeight: 0.35,
-            trainingSamples: usable
-        )
-        guard !dist.scoresByClass.isEmpty else { return nil }
+        let secondaryWeight = 0.35
+        let primaryWeight = 1.0 - secondaryWeight
+        let kPerClass = min(5, leftSamples.count, rightSamples.count)
 
-        let scored: [(label: String, confidence: Double)] = dist.scoresByClass.map { label, score in
-            let clamped = min(max(score, 0.0), 1.0)
-            return (label: label, confidence: clamped)
+        func pairSimilarity(_ sample: (label: String, primary: [Float], secondary: [Float])) -> Double {
+            let primarySim = cosineSimilarity(targetPrimary, sample.primary)
+            if !target.featureVector.isEmpty, sample.secondary.count == target.featureVector.count {
+                let secSim = cosineSimilarity(target.featureVector, sample.secondary)
+                return primaryWeight * primarySim + secondaryWeight * secSim
+            }
+            return primarySim
         }
-        let ranked = scored.sorted { lhs, rhs in
-            lhs.confidence == rhs.confidence ? lhs.label < rhs.label : lhs.confidence > rhs.confidence
+
+        func balancedClassScore(_ samples: [(label: String, primary: [Float], secondary: [Float])]) -> Double {
+            let sims = samples.map(pairSimilarity).sorted(by: >)
+            let topSims = Array(sims.prefix(kPerClass))
+            let knnMean = topSims.reduce(0.0, +) / Double(max(topSims.count, 1))
+
+            var primarySum: [Float] = []
+            var secondarySum: [Float] = []
+            for sample in samples {
+                let normP = l2Normalize(sample.primary)
+                if primarySum.isEmpty {
+                    primarySum = normP
+                } else {
+                    for i in 0..<primarySum.count { primarySum[i] += normP[i] }
+                }
+                if !sample.secondary.isEmpty {
+                    let normS = l2Normalize(sample.secondary)
+                    if secondarySum.isEmpty {
+                        secondarySum = normS
+                    } else if secondarySum.count == normS.count {
+                        for i in 0..<secondarySum.count { secondarySum[i] += normS[i] }
+                    }
+                }
+            }
+            let protoPrimary = l2Normalize(primarySum)
+            let protoPrimarySim = cosineSimilarity(targetPrimary, protoPrimary)
+            let protoSim: Double
+            if !target.featureVector.isEmpty, secondarySum.count == target.featureVector.count {
+                let protoSecondary = l2Normalize(secondarySum)
+                let protoSecSim = cosineSimilarity(target.featureVector, protoSecondary)
+                protoSim = primaryWeight * protoPrimarySim + secondaryWeight * protoSecSim
+            } else {
+                protoSim = protoPrimarySim
+            }
+            return visualWeightKNN * knnMean + visualWeightPrototype * protoSim
         }
+
+        let leftRaw = balancedClassScore(leftSamples)
+        let rightRaw = balancedClassScore(rightSamples)
+        let maxRaw = max(leftRaw, rightRaw)
+        let leftExp = exp((leftRaw - maxRaw) / temperature)
+        let rightExp = exp((rightRaw - maxRaw) / temperature)
+        let totalExp = leftExp + rightExp
+        guard totalExp > 0 else { return nil }
+
+        let leftConf = min(max(leftExp / totalExp, 0.0), 1.0)
+        let rightConf = min(max(rightExp / totalExp, 0.0), 1.0)
+        let ranked: [(label: String, confidence: Double)] =
+            leftConf >= rightConf
+                ? [("left", leftConf), ("right", rightConf)]
+                : [("right", rightConf), ("left", leftConf)]
 
         guard let top = ranked.first else { return nil }
         let runnerUp = ranked.dropFirst().first?.confidence ?? 0.0

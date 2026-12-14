@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { DryBookCover } from "@/components/DryBookCover";
-import siteCopy from "@/lib/site-copy.json";
+import { type Locale, getSiteCopy, getUiCopy } from "@/lib/i18n";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const WAITLIST_SUBSCRIBED_KEY = "dry-print-waitlist-subscribed";
@@ -43,6 +43,7 @@ interface PrintWaitlistFormProps {
   variant?: "section" | "inline";
   slotId?: string;
   mediaBaseUrl?: string;
+  locale?: Locale;
   onSuccess?: () => void;
   onDismiss?: () => void;
 }
@@ -51,9 +52,12 @@ export function PrintWaitlistForm({
   variant = "section",
   slotId = "about",
   mediaBaseUrl = "/media",
+  locale = "en",
   onSuccess,
   onDismiss,
 }: PrintWaitlistFormProps) {
+  const siteCopy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
   const copy = siteCopy.printWaitlist;
   const [email, setEmail] = useState("");
   const [company, setCompany] = useState("");
@@ -139,7 +143,7 @@ export function PrintWaitlistForm({
             <div className="max-w-md space-y-1.5">
               <p className="meta-label">{copy.heading}</p>
               <p className="text-base font-medium tracking-tight text-[var(--ink-primary)]">
-                {siteCopy.siteName}, Volume I
+                {ui.print.volumeHeading(siteCopy.siteName)}
               </p>
               <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
                 {copy.body}
@@ -209,7 +213,7 @@ export function PrintWaitlistForm({
                     onClick={handleDismiss}
                     className="text-action shrink-0"
                   >
-                    Hide
+                    {ui.print.hide}
                   </button>
                 </div>
               </form>

@@ -1,13 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { contactHref } from "@/lib/contact";
 import { FEED_PATH } from "@/lib/feed";
-import siteCopy from "@/lib/site-copy.json";
+import {
+  getSiteCopy,
+  getUiCopy,
+  localeFromPathname,
+  localizePath,
+} from "@/lib/i18n";
 
 export function SiteFooter() {
   const { bundle } = useLiveArchive();
+  const pathname = usePathname() || "/";
+  const locale = localeFromPathname(pathname);
+  const siteCopy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
   const exportedDay = bundle.exportedAt.slice(0, 10);
 
   return (
@@ -15,7 +25,7 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
         <p>{siteCopy.footerLine}</p>
         <div className="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span>Updated {exportedDay}</span>
+          <span>{ui.footer.updated(exportedDay)}</span>
           <a
             href={siteCopy.authorUrl}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
@@ -37,13 +47,13 @@ export function SiteFooter() {
             GitHub
           </a>
           <Link
-            href="/about"
+            href={localizePath("/about", locale)}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
           >
-            About
+            {ui.footer.about}
           </Link>
           <Link
-            href="/print"
+            href={localizePath("/print", locale)}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"
           >
             {siteCopy.printWaitlist.link}

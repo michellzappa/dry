@@ -147,7 +147,6 @@ extension CatalogView {
         let timePool = facetPool(excluding: .timeOfDay, tagsByID: tagsByID, query: query)
         let statePool = facetPool(excluding: .bikeState, tagsByID: tagsByID, query: query)
         let facingPool = facetPool(excluding: .saddleFacing, tagsByID: tagsByID, query: query)
-        let integrityPool = facetPool(excluding: .integrity, tagsByID: tagsByID, query: query)
         let cameraPool = facetPool(excluding: .cameraProfile, tagsByID: tagsByID, query: query)
         let neighborhoods = availableNeighborhoodOptions(in: neighborhoodPool)
         let brands = availableBrands(in: brandPool, tagsByID: tagsByID)
@@ -191,14 +190,6 @@ extension CatalogView {
                 ForEach(SaddleFacing.allCases, id: \.self) { facing in
                     let count = facingPool.filter { $0.saddleFacing == facing }.count
                     Text(verbatim: "\(facing.displayLabel) (\(count))").tag(Optional(facing))
-                }
-            }
-
-            Picker("Integrity", selection: $selectedIntegrity) {
-                Text(verbatim: "All Integrity (\(integrityPool.count))").tag(Optional<BagIntegrity>.none)
-                ForEach(BagIntegrity.allCases, id: \.self) { item in
-                    let count = integrityPool.filter { $0.integrity == item }.count
-                    Text(verbatim: "\(item.displayLabel) (\(count))").tag(Optional(item))
                 }
             }
 

@@ -14,7 +14,7 @@
   "home": {
     "title": "Dry Amsterdam | A street archive by Michell Zappa",
     "heading": "Expensive electric bikes, throwaway plastic bags.",
-    "intro": "In Amsterdam, a multi-thousand-euro electric bike gets treated like any ordinary commuter bike. It stands out in the rain, often not even locked, with whatever plastic bag was on hand pulled over the saddle. This is my ongoing collection of those sightings, photographed as I go about my days in town and sorted by a vision model I trained on my Mac.",
+    "intro": "In Amsterdam, a multi-thousand-euro electric bike gets treated like any ordinary commuter bike. It stands out in the rain, often not even locked, with whatever plastic bag was on hand pulled over the saddle. This is my ongoing collection of those sightings, photographed as I go about my days in town. To turn a messy pile of phone shots into a sensible archive, I used AI to build a Mac app and trained a local vision model to sort them.",
     "feedCta": "Follow new sightings by RSS",
     "instagramCta": "Follow @dry.ams on Instagram",
     "description": "Electric bikes left out in the Amsterdam rain under disposable plastic bags. My ongoing field archive from daily life in town, sorted by a vision model I trained on my Mac.",
@@ -28,7 +28,7 @@
     "lead": "In Amsterdam, people leave multi-thousand-euro electric bikes on the street all year, half the time not even locked to anything, then keep the saddle dry with a supermarket bag or whatever scrap of plastic was in their pocket. It takes real everyday trust, and a very Dutch lack of fuss, for that pairing to look completely ordinary. The contrast stuck with me, so I started photographing every covered saddle I passed as I went about my days in town.",
     "storyUrl": "https://www.michellzappa.com/blog/dry-2026",
     "storyLink": "Read how I built it",
-    "system": "Dry Amsterdam is my exhibition and working catalog of those sightings. Once the collection grew past a few hundred photos, tagging every saddle by hand broke the rhythm of shooting, so I built a macOS curator and trained a local Apple Vision model to help. I tag a small set of bags myself. From those examples, the model compares new photos by shape and color and reads printed Dutch store names with OCR. Every correction retrains the model on my Mac and updates this archive.",
+    "system": "Dry Amsterdam is my exhibition and working catalog of those sightings. For a long time they just sat as a messy pile on my phone. Once the album grew past a few hundred photos, sorting and tagging every saddle by hand broke the rhythm of shooting, so I used AI to build a Mac app and trained a local Apple Vision model inside it to sort the jumble for me. I tag a small set of bags myself. From those examples, the model compares new photos by shape and color, reads printed Dutch store names with OCR, and groups duplicates so the archive can be viewed in a sensible order instead of the chaos it was shot in. Every correction retrains the model on my Mac and updates this site.",
     "ogHeadline": "My sightings, my taxonomy, my Mac model.",
     "ogAlt": "About Dry Amsterdam: personal exhibition notes and on-device Vision bag classifier"
   },

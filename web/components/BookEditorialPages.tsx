@@ -11,6 +11,11 @@ import {
   timeOfDayFor,
 } from "@/lib/format";
 import type { BundleMLSummary, BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
+import {
+  type WeatherDataset,
+  computeWeatherSummary,
+  loadWeatherData,
+} from "@/lib/weather";
 
 interface RawBuurtFeature {
   buurtCode: string | null;
@@ -82,8 +87,8 @@ const AMSTEL_LINE: Array<[number, number]> = [
  */
 export function BookMapPage({
   specimens,
-  title = "Where I spend my days",
-  subtitle = "Amsterdam, 10 m grid",
+  title = "Where I spend my days / Waar ik mijn dagen doorbreng",
+  subtitle = "Amsterdam, 10 m grid / 10 m raster",
 }: BookMapPageProps) {
   const [buurten, setBuurten] = useState<RawBuurtFile | null>(null);
 
@@ -351,7 +356,7 @@ export function BookMapPage({
           ))}
         </div>
         <p className="mono-meta text-[10px] text-[var(--ink-muted)]">
-          {mappedCount} mapped sightings. Dot size reflects repeated spots.
+          {mappedCount} mapped sightings / in kaart gebracht. Dot size reflects repeated spots.
         </p>
       </div>
     </div>
@@ -372,9 +377,26 @@ interface BookStatsPageProps {
 export function BookStatsPage({
   specimens,
   taxonomy,
-  title = "Field index",
+  title = "Field index / Veldindex",
   subtitle,
 }: BookStatsPageProps) {
+  const [weather, setWeather] = useState<WeatherDataset | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadWeatherData().then((data) => {
+      if (active && data) setWeather(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const weatherSummary = useMemo(
+    () => computeWeatherSummary(specimens, weather),
+    [specimens, weather]
+  );
+
   const stats = useMemo(() => {
     const countMap = (fn: (s: BundleSpecimen) => string | null | undefined) => {
       const m = new Map<string, number>();
@@ -430,34 +452,38 @@ export function BookStatsPage({
   const maxTime = Math.max(1, ...stats.times.map((t) => t.count));
 
   return (
-    <div className="flex h-full w-full flex-col justify-between gap-3 text-left">
-      <div className="space-y-0.5">
-        <p className="meta-label">
-          {subtitle || `${specimens.length} sightings`}
+    <div className="flex h-full w-full flex-col justify-between gap-2.5 text-left">
+      <div className="shrink-0 space-y-0.5">
+        <p className="meta-label text-[9px]">
+          {subtitle || `${specimens.length} sightings / waarnemingen`}
           {stats.dateRange ? ` · ${stats.dateRange}` : ""}
         </p>
-        <h3 className="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
+        <h3 className="text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
           {title}
         </h3>
       </div>
 
-      <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
         {/* Bag origins */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Most seen bags</p>
+          <p className="meta-label text-[9px]">Most seen bags / Tasjes</p>
           <div className="space-y-1">
             {stats.origins.map((row) => (
               <div key={row.label} className="space-y-0.5">
-                <div className="flex items-baseline justify-between text-[11px]">
-                  <span className="text-[var(--ink-primary)]">{row.label}</span>
-                  <span className="mono-meta text-[10px] text-[var(--ink-muted)]">
+                <div className="flex items-baseline justify-between gap-1 text-[10px]">
+                  <span className="truncate text-[var(--ink-primary)]">
+                    {row.label}
+                  </span>
+                  <span className="mono-meta shrink-0 text-[9px] text-[var(--ink-muted)]">
                     {row.count}
                   </span>
                 </div>
-                <div className="h-[3px] w-full bg-[var(--line-hairline)]">
+                <div className="h-[2.5px] w-full bg-[var(--line-hairline)]">
                   <div
                     className="h-full bg-[var(--ink-primary)]"
-                    style={{ width: `${Math.max(3, (row.count / maxOrigin) * 100)}%` }}
+                    style={{
+                      width: `${Math.max(4, (row.count / maxOrigin) * 100)}%`,
+                    }}
                   />
                 </div>
               </div>
@@ -467,44 +493,25 @@ export function BookStatsPage({
 
         {/* Bike brands */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Bike brands</p>
+          <p className="meta-label text-[9px]">Bike brands / Merken</p>
           <div className="space-y-1">
             {stats.brands.map((row) => (
               <div key={row.label} className="space-y-0.5">
-                <div className="flex items-baseline justify-between text-[11px]">
-                  <span className="text-[var(--ink-primary)]">{row.label}</span>
-                  <span className="mono-meta text-[10px] text-[var(--ink-muted)]">
+                <div className="flex items-baseline justify-between gap-1 text-[10px]">
+                  <span className="truncate text-[var(--ink-primary)]">
+                    {row.label}
+                  </span>
+                  <span className="mono-meta shrink-0 text-[9px] text-[var(--ink-muted)]">
                     {row.count}
                   </span>
                 </div>
-                <div className="h-[3px] w-full bg-[var(--line-hairline)]">
+                <div className="h-[2.5px] w-full bg-[var(--line-hairline)]">
                   <div
                     className="h-full bg-[var(--ink-primary)]"
-                    style={{ width: `${Math.max(3, (row.count / maxBrand) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Time of day */}
-        <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Time of day</p>
-          <div className="grid grid-cols-4 gap-2">
-            {stats.times.map((row) => (
-              <div key={row.label} className="space-y-1">
-                <div className="flex h-8 items-end bg-[var(--bg-paper)] p-0.5">
-                  <div
-                    className="w-full bg-[var(--ink-primary)]"
                     style={{
-                      height: `${Math.max(10, (row.count / maxTime) * 100)}%`,
+                      width: `${Math.max(4, (row.count / maxBrand) * 100)}%`,
                     }}
                   />
-                </div>
-                <div className="mono-meta text-[9px] text-[var(--ink-muted)]">
-                  <div>{row.label}</div>
-                  <div className="text-[var(--ink-primary)]">{row.count}</div>
                 </div>
               </div>
             ))}
@@ -512,10 +519,58 @@ export function BookStatsPage({
         </div>
       </div>
 
+      {/* Time of day */}
+      <div className="shrink-0 space-y-1.5">
+        <p className="meta-label text-[9px]">Time of day / Dagdeel</p>
+        <div className="grid grid-cols-4 gap-2">
+          {stats.times.map((row) => (
+            <div key={row.label} className="space-y-1">
+              <div className="flex h-7 items-end bg-[var(--bg-paper)] p-0.5">
+                <div
+                  className="w-full bg-[var(--ink-primary)]"
+                  style={{
+                    height: `${Math.max(10, (row.count / maxTime) * 100)}%`,
+                  }}
+                />
+              </div>
+              <div className="mono-meta text-[9px] leading-tight text-[var(--ink-muted)]">
+                <div className="truncate">{row.label}</div>
+                <div className="text-[var(--ink-primary)]">{row.count}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Historical rain vs. dry days split */}
+      {weatherSummary && (
+        <div className="shrink-0 space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="meta-label text-[9px]">Rain vs. dry days / Regen vs. droog</p>
+            <span className="mono-meta text-[9px] text-[var(--ink-muted)]">
+              Dry {weatherSummary.dryPct}% · Rain {weatherSummary.rainyPct}%
+              {weatherSummary.wettestDay
+                ? ` · max ${weatherSummary.wettestDay.mm.toFixed(1)} mm`
+                : ""}
+            </span>
+          </div>
+          <div className="flex h-2 w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+            <span
+              style={{ width: `${weatherSummary.dryPct}%` }}
+              className="h-full bg-[var(--ink-muted)] opacity-45"
+            />
+            <span
+              style={{ width: `${weatherSummary.rainyPct}%` }}
+              className="h-full bg-[var(--ink-primary)]"
+            />
+          </div>
+        </div>
+      )}
+
       {/* Bag color barcode strip */}
       {stats.swatches.length > 0 && (
-        <div className="space-y-1">
-          <p className="meta-label text-[9px]">Bag color spectrum</p>
+        <div className="shrink-0 space-y-1">
+          <p className="meta-label text-[9px]">Bag color spectrum / Kleurspectrum</p>
           <div className="flex h-3 w-full overflow-hidden border border-[var(--line-hairline)]">
             {stats.swatches.slice(0, 120).map((hex, i) => (
               <span
@@ -547,8 +602,8 @@ export function BookDistributionsPage({
   specimens,
   taxonomy,
   mlSummary = null,
-  title = "Distributions & vision map",
-  subtitle = "Color, posture, and 2D similarity",
+  title = "Distributions & vision map / Verdelingen & beeldkaart",
+  subtitle = "Color, posture & 2D similarity / Kleur, stand & 2D-gelijkenis",
 }: BookDistributionsPageProps) {
   const data = useMemo(() => {
     const countMap = (fn: (s: BundleSpecimen) => string | null | undefined) => {
@@ -621,7 +676,7 @@ export function BookDistributionsPage({
       <div className="grid grid-cols-2 gap-4">
         {/* Bag colors */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Bag colors</p>
+          <p className="meta-label text-[9px]">Bag colors / Taskleuren</p>
           <div className="space-y-1">
             {data.colors.map((row) => (
               <div key={row.label} className="space-y-0.5">
@@ -648,7 +703,7 @@ export function BookDistributionsPage({
 
         {/* Neighborhoods */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Top neighborhoods</p>
+          <p className="meta-label text-[9px]">Top neighborhoods / Topbuurten</p>
           <div className="space-y-1">
             {data.neighborhoods.map((row) => (
               <div key={row.label} className="space-y-0.5">
@@ -699,7 +754,7 @@ export function BookDistributionsPage({
       {/* 2D Visual Embedding Map (PCA) */}
       <div className="space-y-1">
         <div className="flex items-baseline justify-between">
-          <p className="meta-label text-[9px]">Vision model 2D bag map</p>
+          <p className="meta-label text-[9px]">Vision model 2D bag map / 2D-beeldkaart</p>
           {mlSummary?.leaveOneOutAccuracy != null && (
             <span className="mono-meta text-[9px] text-[var(--ink-muted)]">
               {Math.round(mlSummary.leaveOneOutAccuracy * 100)}% LOO ·{" "}
@@ -750,8 +805,8 @@ export function BookProcessPage({
   taxonomy,
   mlSummary = null,
   mediaBaseUrl = "/media",
-  title = "What the model sees",
-  subtitle = "Multi-signal predictions & embedding neighbours",
+  title = "What the model sees / Wat het model ziet",
+  subtitle = "Cosine similarity & confidence / Cosinusgelijkenis & score",
 }: BookProcessPageProps) {
   const { exemplar, comparisons } = useMemo(() => {
     const richCandidates = specimens

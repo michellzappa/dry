@@ -1,0 +1,55 @@
+{
+  "siteName": "Dry Amsterdam",
+  "siteUrl": "https://dry.amsterdam",
+  "authorName": "Michell Zappa",
+  "authorUrl": "https://michellzappa.com",
+  "contactUrl": "https://www.michellzappa.com/about",
+  "contactLink": "Contact",
+  "reportMistake": "Meld een fout",
+  "repoUrl": "https://github.com/michellzappa/dry",
+  "instagramHandle": "@dry.ams",
+  "instagramUrl": "https://www.instagram.com/dry.ams/",
+  "plausibleDomain": "dry.amsterdam",
+  "footerLine": "Een Amsterdams straatarchief van Michell Zappa.",
+  "home": {
+    "title": "Dry Amsterdam | Een straatarchief van Michell Zappa",
+    "heading": "Dure elektrische fietsen, wegwerpplastic.",
+    "intro": "In Amsterdam wordt een elektrische fiets van duizenden euro's behandeld als elke andere stadsfiets. Hij staat buiten in de regen, vaak niet eens op slot, met wat voor plastic tasje er ook bij de hand was over het zadel getrokken. Dit is mijn doorlopende verzameling van die waarnemingen, gefotografeerd tijdens mijn dagen in de stad. Om van een rommelige stapel telefoonfoto's een logisch archief te maken, gebruikte ik AI om een Mac-app te bouwen en trainde ik lokaal een beeldmodel om ze te ordenen.",
+    "feedCta": "Volg nieuwe waarnemingen via RSS",
+    "instagramCta": "Volg @dry.ams op Instagram",
+    "description": "Elektrische fietsen buiten in de Amsterdamse regen onder een wegwerpplastic tasje. Mijn doorlopende straatarchief uit het dagelijks leven in de stad, gesorteerd door een beeldmodel op mijn Mac.",
+    "ogHeadline": "Dure elektrische fietsen, wegwerpplastic.",
+    "ogAlt": "Dry Amsterdam deelkaart met elektrische fietsen in Amsterdam met plastic tasjes over het zadel"
+  },
+  "about": {
+    "title": "Over | Dry Amsterdam",
+    "heading": "Over Dry Amsterdam",
+    "description": "Een tentoonstelling en straatarchief van dure elektrische fietsen onder wegwerpplastic in Amsterdam, gefotografeerd en gesorteerd door Michell Zappa.",
+    "lead": "In Amsterdam laten mensen elektrische fietsen van duizenden euro's het hele jaar op straat staan, de helft van de tijd niet eens ergens aan vast, en houden ze het zadel droog met een supermarkttasje of wat voor stukje plastic er in hun zak zat. Daar is echt alledaags vertrouwen voor nodig, en een heel Nederlandse nuchterheid, om die combinatie volkomen gewoon te vinden. Dat contrast bleef bij me hangen, dus begon ik elk bedekt zadel te fotograferen dat ik onderweg in de stad tegenkwam.",
+    "storyUrl": "https://www.michellzappa.com/blog/dry-2026",
+    "storyLink": "Lees hoe ik dit bouwde",
+    "system": "Dry Amsterdam is mijn tentoonstelling en werkcatalogus van die waarnemingen. Lange tijd waren het alleen maar losse foto's op mijn telefoon. Toen het album voorbij een paar honderd opnamen groeide, brak het met de hand sorteren en taggen van elk zadel het ritme van het fotograferen. Daarom gebruikte ik AI om een Mac-app te bouwen en trainde ik daarin lokaal een Apple Vision-model om die wirwar voor mij te ordenen. Ik label zelf een kleine set tasjes. Op basis van die voorbeelden vergelijkt het model nieuwe foto's op vorm en kleur, leest het gedrukte Nederlandse winkelnamen met OCR en voegt het dubbele opnamen samen, zodat het archief in een logische volgorde te zien is in plaats van de chaos waarin het werd gefotografeerd. Elke correctie traint het model opnieuw op mijn Mac en werkt deze site bij.",
+    "ogHeadline": "Mijn waarnemingen, mijn taxonomie, mijn Mac-model.",
+    "ogAlt": "Over Dry Amsterdam: persoonlijke tentoonstellingsnotities en lokaal Vision-model voor tasjes"
+  },
+  "map": {
+    "title": "Kaart | Dry Amsterdam",
+    "heading": "Waar ik mijn dagen doorbreng",
+    "description": "Vooral hartje Amsterdam, in kaart gebracht vanuit waar ik mijn dagen doorbreng, geen gelijkmatige steekproef van de stad.",
+    "intro": "Vooral hartje Amsterdam, in kaart gebracht vanuit waar ik mijn dagen doorbreng, geen gelijkmatige steekproef van de stad.",
+    "ogHeadline": "Waar ik mijn dagen doorbreng in Amsterdam.",
+    "ogAlt": "Kaart van Amsterdam met waarnemingen van bedekte fietszadels, gefotografeerd door Michell Zappa"
+  },
+  "printWaitlist": {
+    "link": "Boekuitgave",
+    "heading": "Boekuitgave",
+    "body": "Een genummerde eerste druk van Dry Amsterdam is in voorbereiding. Laat je e-mailadres achter om bericht te krijgen wanneer de voorverkoop opent.",
+    "emailLabel": "E-mail",
+    "placeholder": "jij@domein.nl",
+    "submit": "Houd me op de hoogte",
+    "submitting": "Opslaan...",
+    "success": "Genoteerd. Ik mail eenmalig.",
+    "invalidEmail": "Ongeldig e-mailadres",
+    "error": "Verzenden mislukt. Probeer opnieuw."
+  }
+}

@@ -74,9 +74,9 @@ export function DryBookCover({
       className={`relative aspect-[4/5] shrink-0 select-none overflow-hidden rounded-r-sm rounded-l-[2px] bg-[#f4f3ef] text-[#111111] shadow-[0_10px_30px_-8px_rgba(0,0,0,0.45)] ring-1 ring-black/10 dark:shadow-[0_10px_30px_-6px_rgba(0,0,0,0.9)] dark:ring-white/15 ${sizeClass} ${className}`}
       aria-label={`${siteCopy.siteName} Volume I book cover`}
     >
-      <div className="flex h-full w-full flex-col justify-between pl-[5%]">
+      <div className="flex h-full w-full flex-col justify-between gap-1 pl-[5%]">
         {/* Top Swiss title block */}
-        <div className="flex items-baseline justify-between gap-1">
+        <div className="flex shrink-0 items-baseline justify-between gap-1">
           <span className={`font-semibold tracking-tight ${titleClass}`}>
             {siteCopy.siteName}
           </span>
@@ -86,8 +86,8 @@ export function DryBookCover({
         </div>
 
         {/* Center framed 4:5 plate */}
-        <div className="my-auto py-[6%]">
-          <div className="aspect-[4/5] w-full overflow-hidden border border-black/10 bg-[#e9e8e3]">
+        <div className="flex min-h-0 flex-1 items-center justify-center py-[4%]">
+          <div className="aspect-[4/5] h-full max-h-full max-w-full overflow-hidden border border-black/10 bg-[#e9e8e3]">
             {plateUrl && (
               <img
                 src={plateUrl}
@@ -100,7 +100,7 @@ export function DryBookCover({
         </div>
 
         {/* Bottom colophon line */}
-        <div className={`mono-meta flex items-baseline justify-between uppercase tracking-widest text-[#6b6b6b] ${metaClass}`}>
+        <div className={`mono-meta flex shrink-0 items-baseline justify-between uppercase tracking-widest text-[#6b6b6b] ${metaClass}`}>
           <span>{siteCopy.authorName}</span>
           {bundle.specimens.length > 0 && <span>{bundle.specimens.length}</span>}
         </div>

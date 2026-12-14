@@ -11,6 +11,7 @@ import {
   publicSpecimenKey,
   sortSpecimensNewest,
 } from "@/lib/format";
+import { type Locale, getUiCopy, localizePath } from "@/lib/i18n";
 import type { TaxonomyCatalog } from "@/lib/schema";
 
 interface MapSpecimen {
@@ -45,6 +46,7 @@ interface RawBuurtFile {
 interface AmsterdamMapClientProps {
   taxonomy: TaxonomyCatalog;
   mediaBaseUrl: string;
+  locale?: Locale;
 }
 
 const CENTRAL_AMSTERDAM: [number, number] = [52.369, 4.889];
@@ -113,7 +115,9 @@ function trimmedCoordBounds(
 export function AmsterdamMapClient({
   taxonomy,
   mediaBaseUrl,
+  locale = "en",
 }: AmsterdamMapClientProps) {
+  const ui = getUiCopy(locale);
   const { bundle } = useLiveArchive();
 
   const specimens: MapSpecimen[] = useMemo(() => {
@@ -130,14 +134,14 @@ export function AmsterdamMapClient({
         buurtName: s.location.buurtName,
         wijkName: s.location.wijkName,
         stadsdeelName: s.location.stadsdeelName,
-        neighborhoodLabel: formatNeighborhood(s),
-        taxonomySummary: formatTaxonomySummary(s, taxonomy),
+        neighborhoodLabel: formatNeighborhood(s, locale),
+        taxonomySummary: formatTaxonomySummary(s, taxonomy, " / ", locale),
         bagColorHex: validHex(s.ml?.dominantColorHex),
         capturedDate: s.capturedAt.slice(0, 10),
         thumbUrl: mediaUrlFor(s.images.w800, mediaBaseUrl),
       };
     });
-  }, [bundle.specimens, taxonomy, mediaBaseUrl]);
+  }, [bundle.specimens, taxonomy, mediaBaseUrl, locale]);
 
   const mappedSpecimens = useMemo(
     () => specimens.filter((s) => s.lat !== null && s.lon !== null),
@@ -383,7 +387,7 @@ export function AmsterdamMapClient({
       })
       .catch(() => {
         if (!cancelled) {
-          setNeighborhoodError("Could not load neighborhood outlines.");
+          setNeighborhoodError(ui.map.outlinesError);
         }
       })
       .finally(() => {
@@ -561,8 +565,8 @@ export function AmsterdamMapClient({
 
       const tooltipHtml =
         count > 1
-          ? escapeTooltip(`${count} sightings · ${lead.neighborhoodLabel}`) +
-            `<br>${escapeTooltip(`Latest ${lead.capturedDate}`)}`
+          ? escapeTooltip(ui.map.tooltipSightings(count, lead.neighborhoodLabel)) +
+            `<br>${escapeTooltip(ui.map.tooltipLatest(lead.capturedDate))}`
           : escapeTooltip(`${lead.neighborhoodLabel} (${lead.capturedDate})`) +
             (lead.taxonomySummary
               ? `<br>${escapeTooltip(lead.taxonomySummary)}`
@@ -648,7 +652,7 @@ export function AmsterdamMapClient({
                 aria-pressed={selectedDistrict === null}
                 className="choice"
               >
-                All
+                {ui.map.all}
                 <span className="choice-count">{mappedSpecimens.length}</span>
               </button>
               {districtCounts.map(([name, count]) => {
@@ -676,14 +680,14 @@ export function AmsterdamMapClient({
                 onClick={() => fitMapToList(districtSpecimens, false)}
                 className="action"
               >
-                Fit sightings
+                {ui.map.fitSightings}
               </button>
               <button
                 type="button"
                 onClick={() => mapRef.current?.setView(CENTRAL_AMSTERDAM, CITY_ZOOM)}
                 className="action"
               >
-                City view
+                {ui.map.cityView}
               </button>
               <button
                 type="button"
@@ -695,7 +699,7 @@ export function AmsterdamMapClient({
                 aria-pressed={pinColorMode === "bag"}
                 className="toggle"
               >
-                Bag colors
+                {ui.map.bagColors}
               </button>
               <button
                 type="button"
@@ -703,7 +707,7 @@ export function AmsterdamMapClient({
                 aria-pressed={showNeighborhoods}
                 className="toggle"
               >
-                Neighborhoods
+                {ui.map.neighborhoods}
               </button>
               <button
                 type="button"
@@ -714,7 +718,7 @@ export function AmsterdamMapClient({
                 aria-pressed={basemapMode === "dark"}
                 className="toggle"
               >
-                Dark map
+                {ui.map.darkMap}
               </button>
             </div>
           </div>
@@ -724,12 +728,12 @@ export function AmsterdamMapClient({
               basemapMode === "dark" ? "dry-map-dark" : ""
             }`}
             role="region"
-            aria-label="Central Amsterdam street map of electric bike sightings"
+            aria-label={ui.map.mapRegionAria}
           >
             <div ref={mapContainerRef} className="h-full w-full" />
             {!mapReady && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-[var(--ink-muted)]">
-                Loading Amsterdam street map...
+                {ui.map.loadingMap}
               </div>
             )}
           </div>
@@ -739,10 +743,10 @@ export function AmsterdamMapClient({
               {neighborhoodError
                 ? neighborhoodError
                 : loadingNeighborhoods
-                  ? "Loading neighborhood outlines..."
+                  ? ui.map.loadingOutlines
                   : hoveredBuurt
                     ? `${hoveredBuurt.wijkName} (${countsByBuurt.get(hoveredBuurt.code) || 0})`
-                    : "Click a marker to inspect a bike. Larger bubbles hold multiple sightings at the same spot."}
+                    : ui.map.hint}
             </span>
             {(selectedDistrict ||
               selectedBuurtCode ||
@@ -757,12 +761,16 @@ export function AmsterdamMapClient({
                   setSelectedKey(null);
                   setShowAllSidebar(false);
                   if (typeof window !== "undefined" && window.location.search) {
-                    window.history.replaceState(null, "", "/map");
+                    window.history.replaceState(
+                      null,
+                      "",
+                      localizePath("/map", locale)
+                    );
                   }
                 }}
                 className="text-action"
               >
-                Clear selection
+                {ui.map.clearSelection}
               </button>
             )}
           </div>
@@ -775,18 +783,16 @@ export function AmsterdamMapClient({
             {selectedBuurtTitle
               ? selectedBuurtTitle
               : selectedDistrict
-                ? `${selectedDistrict} sightings`
-                : "Recent sightings"}
+                ? ui.map.districtSightings(selectedDistrict)
+                : ui.map.recentSightings}
           </h2>
           <p className="mono-meta mt-1 text-xs text-[var(--ink-muted)]">
-            {visibleSpecimens.length === specimens.length
-              ? `${specimens.length} plates`
-              : `${visibleSpecimens.length} of ${specimens.length} plates`}
+            {ui.archive.platesOf(visibleSpecimens.length, specimens.length)}
           </p>
 
           {sidebarSpecimens.length === 0 ? (
             <p className="mt-4 text-xs text-[var(--ink-muted)]">
-              No published sightings in this selection.
+              {ui.map.noSightings}
             </p>
           ) : (
             <div className="mt-4 space-y-3">
@@ -794,7 +800,7 @@ export function AmsterdamMapClient({
                 {sidebarSpecimens.map((item) => (
                   <li key={item.id}>
                     <a
-                      href={`/specimen/${item.key}`}
+                      href={localizePath(`/specimen/${item.key}`, locale)}
                       className="flex items-center gap-3 rounded border border-transparent p-1.5 transition-colors hover:border-[var(--line-hairline)]"
                     >
                       <img
@@ -826,8 +832,8 @@ export function AmsterdamMapClient({
                   className="action w-full"
                 >
                   {showAllSidebar
-                    ? "Show fewer"
-                    : `Show all (${visibleSpecimens.length})`}
+                    ? ui.map.showFewer
+                    : ui.map.showAllCount(visibleSpecimens.length)}
                 </button>
               )}
             </div>

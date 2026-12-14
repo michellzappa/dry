@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
-import { loadTaxonomy } from "@/lib/archive";
+import { MapPageView } from "@/components/PublicPages";
 import { feedAlternateTypes } from "@/lib/feed";
-import siteCopy from "@/lib/site-copy.json";
+import { alternateLanguagesFor, getSiteCopy } from "@/lib/i18n";
+
+const siteCopy = getSiteCopy("en");
 
 export const metadata: Metadata = {
   title: siteCopy.map.title,
@@ -10,10 +11,12 @@ export const metadata: Metadata = {
   alternates: {
     types: feedAlternateTypes,
     canonical: "/map",
+    languages: alternateLanguagesFor("/map"),
   },
   openGraph: {
     type: "website",
     siteName: siteCopy.siteName,
+    locale: "en_US",
     title: siteCopy.map.title,
     description: siteCopy.map.description,
     url: "/map",
@@ -35,21 +38,5 @@ export const metadata: Metadata = {
 };
 
 export default function MapPage() {
-  const taxonomy = loadTaxonomy();
-  const mediaBaseUrl = process.env.NEXT_PUBLIC_MEDIA_BASE_URL || "/media";
-
-  return (
-    <div className="space-y-6">
-      <section className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {siteCopy.map.heading}
-        </h1>
-        <p className="max-w-2xl text-sm text-[var(--ink-muted)]">
-          {siteCopy.map.intro}
-        </p>
-      </section>
-
-      <AmsterdamMapClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />
-    </div>
-  );
+  return <MapPageView locale="en" />;
 }

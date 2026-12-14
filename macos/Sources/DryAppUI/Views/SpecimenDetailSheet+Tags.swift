@@ -371,40 +371,6 @@ extension SpecimenDetailSheet {
 
     func detailsSection(for specimen: Specimen) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            TaxonomyFieldView(
-                title: "Bag Type",
-                options: service.taxonomy.mergedOptions(
-                    base: service.taxonomy.bagType,
-                    customValues: specimens.compactMap(\.bagType)
-                ),
-                value: Binding(
-                    get: { specimen.bagType },
-                    set: { service.setBagType($0, for: [specimen]) }
-                ),
-                isFocused: $isTextInputFocused,
-                onCommit: {}
-            )
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Integrity")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker(
-                    selection: Binding(
-                        get: { specimen.integrity },
-                        set: { service.setIntegrity($0, for: [specimen]) }
-                    )
-                ) {
-                    Text("Unset").tag(Optional<BagIntegrity>.none)
-                    ForEach(BagIntegrity.allCases, id: \.self) { item in
-                        Text(item.displayLabel).tag(Optional(item))
-                    }
-                } label: {
-                    EmptyView()
-                }
-                .labelsHidden()
-            }
-
             VStack(alignment: .leading, spacing: 4) {
                 Text("Notes")
                     .font(.caption)
