@@ -15,8 +15,6 @@ import { IndexSelect } from "@/components/ui/IndexSelect";
 import {
   type BookPage,
   type BookPlan,
-  CURRENT_PLANNER_VERSION,
-  ensureBilingualFrontMatter,
   generateBookPlan,
   layoutCapacity,
   layoutGridClass,
@@ -77,7 +75,7 @@ export function BookPreviewClient({
         if (payload?.exists && payload.plan) {
           const parsed = parseBookPlanJson(JSON.stringify(payload.plan));
           if (parsed && parsed.pages.length > 0) {
-            setSavedPlan(ensureBilingualFrontMatter(parsed));
+            setSavedPlan(parsed);
           }
         }
       })
@@ -101,16 +99,10 @@ export function BookPreviewClient({
   }, [specimens]);
 
   const plan = useMemo<BookPlan | null>(() => {
-    if (
-      savedPlan &&
-      savedPlan.pages.length > 0 &&
-      (savedPlan.plannerVersion ?? 1) >= CURRENT_PLANNER_VERSION
-    ) {
-      return savedPlan;
-    }
     if (!planChecked || specimens.length === 0) return null;
-    // Upgrade older saved plans automatically to the latest planner while preserving
-    // all curated pins, exclusions, cover choice, and custom texts.
+    // Always generate fresh from the live archive on /print so new sightings,
+    // tags, and layout rules appear immediately, while keeping any curated pins,
+    // exclusions, cover choice, and custom texts saved in /book.
     return generateBookPlan(specimens, taxonomy, {
       targetPages: savedPlan?.targetPages ?? 100,
       grouping: savedPlan?.grouping ?? "bagOrigin",
