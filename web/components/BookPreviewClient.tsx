@@ -379,9 +379,12 @@ export function BookPreviewClient({
                       )}
                     </div>
                     {showCode && specimen && (
-                      <span className="mono-meta mt-0.5 self-end text-[8px] leading-none text-[var(--ink-muted)]">
-                        {shortPrintCode(specimen)}
-                      </span>
+                      <div className="mono-meta mt-0.5 flex w-full items-baseline justify-between gap-2 text-[8px] leading-none text-[var(--ink-muted)]">
+                        <span className="truncate">
+                          {page.layout === "1x1" && page.subtitle ? page.subtitle : ""}
+                        </span>
+                        <span className="shrink-0">{shortPrintCode(specimen)}</span>
+                      </div>
                     )}
                   </div>
                 );

@@ -318,6 +318,140 @@ function hexLightness(hex: string | null | undefined): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
+function orderByEmbeddingChain(items: BundleSpecimen[]): BundleSpecimen[] {
+  const withEmb = items.filter(
+    (s) =>
+      typeof s.ml?.embeddingX === "number" &&
+      typeof s.ml?.embeddingY === "number"
+  );
+  const withoutEmb = items.filter(
+    (s) =>
+      typeof s.ml?.embeddingX !== "number" ||
+      typeof s.ml?.embeddingY !== "number"
+  );
+  if (withEmb.length <= 2) {
+    return [...withEmb, ...withoutEmb];
+  }
+  const remaining = [...withEmb].sort(
+    (a, b) => specimenHeroScore(b) - specimenHeroScore(a)
+  );
+  const chain: BundleSpecimen[] = [remaining.shift()!];
+  while (remaining.length > 0) {
+    const prev = chain[chain.length - 1];
+    const px = prev.ml!.embeddingX as number;
+    const py = prev.ml!.embeddingY as number;
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < remaining.length; i += 1) {
+      const dx = (remaining[i].ml!.embeddingX as number) - px;
+      const dy = (remaining[i].ml!.embeddingY as number) - py;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    chain.push(remaining.splice(bestIdx, 1)[0]);
+  }
+  return [...chain, ...withoutEmb];
+}
+
+function pickRecurringComboPairs(
+  pool: BundleSpecimen[],
+  maxPairs: number
+): Array<{ earlier: BundleSpecimen; later: BundleSpecimen; daysApart: number }> {
+  if (maxPairs <= 0 || pool.length < 10) return [];
+  const candidates: Array<{
+    a: BundleSpecimen;
+    b: BundleSpecimen;
+    daysApart: number;
+    score: number;
+  }> = [];
+
+  for (let i = 0; i < pool.length; i += 1) {
+    const a = pool[i];
+    if (
+      a.framing.belowResolutionFloor ||
+      typeof a.ml?.embeddingX !== "number" ||
+      typeof a.ml?.embeddingY !== "number"
+    ) {
+      continue;
+    }
+    for (let j = i + 1; j < pool.length; j += 1) {
+      const b = pool[j];
+      if (
+        b.framing.belowResolutionFloor ||
+        typeof b.ml?.embeddingX !== "number" ||
+        typeof b.ml?.embeddingY !== "number"
+      ) {
+        continue;
+      }
+      if (
+        a.taxonomy.bagColor &&
+        b.taxonomy.bagColor &&
+        a.taxonomy.bagColor !== b.taxonomy.bagColor
+      ) {
+        continue;
+      }
+      if (
+        a.taxonomy.bikeBrand &&
+        b.taxonomy.bikeBrand &&
+        a.taxonomy.bikeBrand !== b.taxonomy.bikeBrand
+      ) {
+        continue;
+      }
+      const timeA = Date.parse(a.capturedAt);
+      const timeB = Date.parse(b.capturedAt);
+      if (Number.isNaN(timeA) || Number.isNaN(timeB)) continue;
+      const daysApart = Math.round(Math.abs(timeA - timeB) / 86_400_000);
+      if (daysApart < 14) continue;
+
+      const dist = Math.hypot(
+        (a.ml.embeddingX as number) - (b.ml.embeddingX as number),
+        (a.ml.embeddingY as number) - (b.ml.embeddingY as number)
+      );
+      if (dist > 0.028) continue;
+
+      const diffNeighborhood =
+        formatNeighborhood(a) !== formatNeighborhood(b) ? 1 : 0;
+      const score =
+        (0.03 - dist) * 1000 +
+        diffNeighborhood * 12 +
+        Math.min(10, daysApart / 45);
+      candidates.push({ a, b, daysApart, score });
+    }
+  }
+
+  candidates.sort((x, y) => y.score - x.score);
+  const used = new Set<string>();
+  const picked: Array<{
+    earlier: BundleSpecimen;
+    later: BundleSpecimen;
+    daysApart: number;
+  }> = [];
+
+  for (const c of candidates) {
+    if (picked.length >= maxPairs) break;
+    if (used.has(c.a.id) || used.has(c.b.id)) continue;
+    used.add(c.a.id);
+    used.add(c.b.id);
+    const [earlier, later] =
+      c.a.capturedAt <= c.b.capturedAt ? [c.a, c.b] : [c.b, c.a];
+    picked.push({ earlier, later, daysApart: c.daysApart });
+  }
+
+  // Remove picked specimens from pool in-place.
+  if (used.size > 0) {
+    for (let i = pool.length - 1; i >= 0; i -= 1) {
+      if (used.has(pool[i].id)) {
+        pool.splice(i, 1);
+      }
+    }
+  }
+
+  return picked;
+}
+
 function isNamedGroup(key: string): boolean {
   return groupSortTier(key) === 0;
 }
@@ -568,17 +702,18 @@ function groupSpecimens(
     let rest = scored.slice(1);
     if (!isNamedGroup(key) && grouping !== "bagColor") {
       // Cluster misc/unbranded/unlabeled bags by bagColor (clear together, white together,
-      // blue together, etc.) and smooth lightness within each color, so improving color tags
-      // automatically tightens the misc spreads.
-      rest = [...rest].sort((a, b) => {
-        const cDiff = colorRankFor(a) - colorRankFor(b);
-        if (cDiff !== 0) return cDiff;
-        const lDiff =
-          hexLightness(b.ml?.dominantColorHex) -
-          hexLightness(a.ml?.dominantColorHex);
-        if (Math.abs(lDiff) >= 0.08) return lDiff;
-        return specimenHeroScore(b) - specimenHeroScore(a);
-      });
+      // blue together, etc.), then chain visually similar shapes/textures inside each color
+      // block using a nearest-neighbor Vision embedding walk.
+      const byColor = new Map<number, BundleSpecimen[]>();
+      for (const item of rest) {
+        const rank = colorRankFor(item);
+        const list = byColor.get(rank) ?? [];
+        list.push(item);
+        byColor.set(rank, list);
+      }
+      rest = [...byColor.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .flatMap(([, itemsInColor]) => orderByEmbeddingChain(itemsInColor));
     } else if (scaleMatching === "cluster") {
       // Group into scale bands with crisp mid-scale shots first (so p.10 opens with
       // strong, balanced plates instead of extreme cropped/blurry close-ups), and
@@ -1031,6 +1166,32 @@ export function generateBookPlan(
       }
     }
 
+    // Reserve up to 2 recurring-combo facing diptychs (same bike/bag combo photographed
+    // weeks or months apart) in large chapters so they land across a facing verso|recto spread.
+    const recurringPairs =
+      isHeroGroup && pool.length >= 24
+        ? pickRecurringComboPairs(pool, pool.length >= 80 ? 2 : 1)
+        : [];
+    const diptychSpreads: Array<[BookPage, BookPage]> = recurringPairs.map(
+      ({ earlier, later, daysApart }) => [
+        {
+          id: createPageId(),
+          layout: "1x1",
+          title: group.label,
+          subtitle: `${formatNeighborhood(earlier)} · ${earlier.capturedAt.slice(0, 10)}`,
+          slots: [earlier.id],
+        },
+        {
+          id: createPageId(),
+          layout: "1x1",
+          title: group.label,
+          subtitle: `${formatNeighborhood(later)} · ${later.capturedAt.slice(0, 10)} · ${daysApart} days later`,
+          slots: [later.id],
+        },
+      ]
+    );
+    platesLeft = Math.max(0, platesLeft - recurringPairs.length * 2);
+
     // Reserve filler slots for any pinned 2x2 pages (e.g. riders/people) before draining the normal pool,
     // so they always complete a full 2x2 when inserted toward the middle/end of the chapter.
     const deferredSpecialPages: BookPage[] = [];
@@ -1165,12 +1326,13 @@ export function generateBookPlan(
       platesLeft = Math.max(0, platesLeft - batch.length);
     }
 
-    // 3. Weave deferred special pages (extra pinned 1x1 heroes + pinned 2x2 groups)
-    //    into the middle/latter half of the chapter (~55% to ~85% through normalPages),
-    //    then re-align normal grid pages to their true final verso/recto page indices.
-    if (deferredSpecialPages.length === 0) {
+    // 3. Weave recurring-combo facing diptychs (strictly on verso|recto spread boundaries)
+    //    and deferred special pages (extra pinned 1x1 heroes + pinned 2x2 groups)
+    //    into the middle/latter half of the chapter, then re-align normal grid pages.
+    if (deferredSpecialPages.length === 0 && diptychSpreads.length === 0) {
       pages.push(...normalPages);
     } else if (normalPages.length === 0) {
+      for (const [verso, recto] of diptychSpreads) pages.push(verso, recto);
       pages.push(...deferredSpecialPages);
     } else {
       const startIdx = Math.max(1, Math.floor(normalPages.length * 0.55));
@@ -1200,6 +1362,26 @@ export function generateBookPlan(
           woven.push({ page: normalPages[i], isNormal: true });
         }
       }
+
+      // Splice each recurring-combo diptych at a verso index so the pair faces across the gutter.
+      diptychSpreads.forEach(([versoPage, rectoPage], dIdx) => {
+        const targetFraction =
+          diptychSpreads.length === 1 ? 0.45 : dIdx === 0 ? 0.32 : 0.68;
+        let pos = Math.max(
+          1,
+          Math.min(woven.length, Math.round(woven.length * targetFraction))
+        );
+        // Ensure (chapterStartIndex + pos) is odd (verso = left-hand page).
+        if ((chapterStartIndex + pos) % 2 === 0) {
+          pos = pos < woven.length ? pos + 1 : Math.max(0, pos - 1);
+        }
+        woven.splice(
+          pos,
+          0,
+          { page: versoPage, isNormal: false },
+          { page: rectoPage, isNormal: false }
+        );
+      });
 
       if (
         options.facingAlignment === "gutter" ||
