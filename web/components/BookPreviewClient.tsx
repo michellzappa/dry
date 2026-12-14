@@ -111,7 +111,7 @@ export function BookPreviewClient({
       facingAlignment: savedPlan?.facingAlignment ?? "gutter",
       scaleMatching: savedPlan?.scaleMatching ?? "cluster",
       separateNightSection: savedPlan?.separateNightSection ?? true,
-      includeSectionPages: true,
+      includeSectionPages: false,
       coverSpecimenId: savedPlan?.coverSpecimenId ?? null,
       pinnedHeroIds: savedPlan?.pinnedHeroIds ?? [],
       pinned2x2Ids: savedPlan?.pinned2x2Ids ?? [],

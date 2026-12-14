@@ -88,8 +88,8 @@ const AMSTEL_LINE: Array<[number, number]> = [
  */
 export function BookMapPage({
   specimens,
-  title = "Where I spend my days / Waar ik mijn dagen doorbreng",
-  subtitle = "Amsterdam, 10 m grid / 10 m raster",
+  title = "Where I spend my days",
+  subtitle = "Amsterdam, 10 m grid",
   variant = "color",
 }: BookMapPageProps) {
   const isMono = variant === "monochrome";
@@ -390,7 +390,7 @@ interface BookStatsPageProps {
 export function BookStatsPage({
   specimens,
   taxonomy,
-  title = "Field index / Veldindex",
+  title = "Field index",
   subtitle,
 }: BookStatsPageProps) {
   const [weather, setWeather] = useState<WeatherDataset | null>(null);
@@ -468,7 +468,7 @@ export function BookStatsPage({
     <div className="flex h-full w-full flex-col justify-between gap-2.5 text-left">
       <div className="shrink-0 space-y-0.5">
         <p className="meta-label text-[9px]">
-          {subtitle || `${specimens.length} sightings / waarnemingen`}
+          {subtitle || `${specimens.length} sightings`}
           {stats.dateRange ? ` · ${stats.dateRange}` : ""}
         </p>
         <h3 className="text-sm font-semibold tracking-tight text-[var(--ink-primary)] sm:text-base">
@@ -479,7 +479,7 @@ export function BookStatsPage({
       <div className="grid grid-cols-2 gap-4">
         {/* Bag origins */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Most seen bags / Tasjes</p>
+          <p className="meta-label text-[9px]">Most seen bags</p>
           <div className="space-y-1">
             {stats.origins.map((row) => (
               <div key={row.label} className="space-y-0.5">
@@ -506,7 +506,7 @@ export function BookStatsPage({
 
         {/* Bike brands */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Bike brands / Merken</p>
+          <p className="meta-label text-[9px]">Bike brands</p>
           <div className="space-y-1">
             {stats.brands.map((row) => (
               <div key={row.label} className="space-y-0.5">
@@ -534,7 +534,7 @@ export function BookStatsPage({
 
       {/* Time of day */}
       <div className="shrink-0 space-y-1.5">
-        <p className="meta-label text-[9px]">Time of day / Dagdeel</p>
+        <p className="meta-label text-[9px]">Time of day</p>
         <div className="grid grid-cols-4 gap-2">
           {stats.times.map((row) => (
             <div key={row.label} className="space-y-1">
@@ -559,7 +559,7 @@ export function BookStatsPage({
       {weatherSummary && (
         <div className="shrink-0 space-y-1">
           <div className="flex items-baseline justify-between gap-2">
-            <p className="meta-label text-[9px]">Rain vs. dry days / Regen vs. droog</p>
+            <p className="meta-label text-[9px]">Rain vs. dry days</p>
             <span className="mono-meta text-[9px] text-[var(--ink-muted)]">
               Dry {weatherSummary.dryPct}% · Rain {weatherSummary.rainyPct}%
               {weatherSummary.wettestDay
@@ -583,7 +583,7 @@ export function BookStatsPage({
       {/* Bag color barcode strip */}
       {stats.swatches.length > 0 && (
         <div className="shrink-0 space-y-1">
-          <p className="meta-label text-[9px]">Bag color spectrum / Kleurspectrum</p>
+          <p className="meta-label text-[9px]">Bag color spectrum</p>
           <div className="flex h-3 w-full overflow-hidden border border-[var(--line-hairline)]">
             {stats.swatches.slice(0, 120).map((hex, i) => (
               <span
@@ -615,8 +615,8 @@ export function BookDistributionsPage({
   specimens,
   taxonomy,
   mlSummary = null,
-  title = "Distributions & vision map / Verdelingen & beeldkaart",
-  subtitle = "Color, posture & 2D similarity / Kleur, stand & 2D-gelijkenis",
+  title = "Distributions & vision map",
+  subtitle = "Color, posture & 2D similarity",
 }: BookDistributionsPageProps) {
   const data = useMemo(() => {
     const countMap = (fn: (s: BundleSpecimen) => string | null | undefined) => {
@@ -689,7 +689,7 @@ export function BookDistributionsPage({
       <div className="grid grid-cols-2 gap-4">
         {/* Bag colors */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Bag colors / Taskleuren</p>
+          <p className="meta-label text-[9px]">Bag colors</p>
           <div className="space-y-1">
             {data.colors.map((row) => (
               <div key={row.label} className="space-y-0.5">
@@ -716,7 +716,7 @@ export function BookDistributionsPage({
 
         {/* Neighborhoods */}
         <div className="space-y-1.5">
-          <p className="meta-label text-[9px]">Top neighborhoods / Topbuurten</p>
+          <p className="meta-label text-[9px]">Top neighborhoods</p>
           <div className="space-y-1">
             {data.neighborhoods.map((row) => (
               <div key={row.label} className="space-y-0.5">
@@ -767,7 +767,7 @@ export function BookDistributionsPage({
       {/* 2D Visual Embedding Map (PCA) */}
       <div className="space-y-1">
         <div className="flex items-baseline justify-between">
-          <p className="meta-label text-[9px]">Vision model 2D bag map / 2D-beeldkaart</p>
+          <p className="meta-label text-[9px]">Vision model 2D bag map</p>
           {mlSummary?.leaveOneOutAccuracy != null && (
             <span className="mono-meta text-[9px] text-[var(--ink-muted)]">
               {Math.round(mlSummary.leaveOneOutAccuracy * 100)}% LOO ·{" "}
@@ -1482,8 +1482,8 @@ export function BookMethodPage({
   const histMax = Math.max(...histogramBins, 0.0001);
 
   return (
-    <article className="flex h-full w-full flex-col justify-between gap-2.5 text-left">
-      <div className="space-y-1.5">
+    <article className="grid h-full w-full grid-rows-[minmax(0,1fr)_44%] gap-2.5 text-left">
+      <div className="min-h-0 space-y-1.5 overflow-hidden">
         <div className="flex items-baseline justify-between gap-2">
           {title && (
             <h3 className="text-[12.5px] font-semibold tracking-tight text-[var(--ink-primary)] sm:text-[13.5px]">
@@ -1496,7 +1496,7 @@ export function BookMethodPage({
             </span>
           )}
         </div>
-        <div className="space-y-1.5 text-[9px] leading-[1.4] text-[var(--ink-primary)] sm:text-[9.8px] sm:leading-[1.44]">
+        <div className="space-y-1.5 text-[9px] leading-[1.4] text-[var(--ink-primary)] sm:text-[9.6px] sm:leading-[1.43]">
           {paragraphs.map((para, i) => (
             <p key={i}>{para}</p>
           ))}
@@ -1505,7 +1505,7 @@ export function BookMethodPage({
 
       {/* WIDGET 1 (Part I EN): Mini Dry.app Inspector + live 24-bin HSV histogram */}
       {variant === "method-1-en" && inspectorExemplar && (
-        <div className="space-y-1.5 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+        <div className="flex h-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
           <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
             <span>Dry.app Inspector · Live plate signals</span>
             <span>
@@ -1513,7 +1513,7 @@ export function BookMethodPage({
               {inspectorExemplar.capturedAt.slice(0, 10)}
             </span>
           </div>
-          <div className="grid grid-cols-[76px_1fr] gap-2.5">
+          <div className="grid min-h-0 flex-1 grid-cols-[78px_1fr] items-center gap-2.5 py-1">
             <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
               <img
                 src={mediaUrlFor(inspectorExemplar.images.w800, mediaBaseUrl)}
@@ -1575,7 +1575,7 @@ export function BookMethodPage({
                   )}
                 </div>
                 <div
-                  className="flex h-8 items-end gap-[1px]"
+                  className="flex h-7 items-end gap-[1px]"
                   role="img"
                   aria-label="24-bin HSV colour histogram: 16 hues and 8 neutral steps"
                 >
@@ -1606,17 +1606,21 @@ export function BookMethodPage({
               </div>
             </div>
           </div>
+          <div className="mono-meta flex items-center justify-between border-t border-[var(--line-hairline)] pt-1 text-[7.5px] text-[var(--ink-muted)]">
+            <span>Human overrides · 1 2 3 pick shop · U unbranded</span>
+            <span>On-device</span>
+          </div>
         </div>
       )}
 
       {/* WIDGET 2 (Part I NL): Odd OCR reads from the live archive */}
       {variant === "method-1-nl" && ocrFinds.length > 0 && (
-        <div className="space-y-1.5 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+        <div className="flex h-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
           <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
             <span>NL/EN OCR · Wat de tekstlezer opvangt</span>
             <span>Ruwe tekst rond het zadel</span>
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5 py-1">
             {ocrFinds.map(({ specimen, snippet }) => (
               <div key={specimen.id} className="space-y-1">
                 <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
@@ -1632,18 +1636,22 @@ export function BookMethodPage({
               </div>
             ))}
           </div>
+          <div className="mono-meta flex items-center justify-between border-t border-[var(--line-hairline)] pt-1 text-[7.5px] text-[var(--ink-muted)]">
+            <span>Winkels, straatborden en toevallige opdrukken</span>
+            <span>Apple Vision OCR</span>
+          </div>
         </div>
       )}
 
       {/* WIDGET 3 (Part II EN): Cosine-similarity neighbours + Colour vs Brand + LOO scorecard */}
       {variant === "method-2-en" && similarityData.target && (
-        <div className="space-y-1.5 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+        <div className="flex h-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
           <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
             <span>Cosine similarity · Exemplar vs. ground truth</span>
-            <span>Colour & brand kept separate</span>
+            <span>Colour & brand separate</span>
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            <div className="space-y-1">
+          <div className="grid grid-cols-4 gap-1.5 py-1">
+            <div className="space-y-0.5">
               <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--ink-primary)] bg-[var(--bg-surface)]">
                 <img
                   src={mediaUrlFor(
@@ -1654,10 +1662,10 @@ export function BookMethodPage({
                   className="h-full w-full object-cover"
                 />
               </div>
-              <div className="mono-meta text-[7.5px] text-[var(--ink-primary)]">
+              <div className="mono-meta truncate text-[7.5px] text-[var(--ink-primary)]">
                 Query plate
               </div>
-              <div className="mono-meta text-[7px] text-[var(--ink-muted)]">
+              <div className="mono-meta truncate text-[7px] text-[var(--ink-muted)]">
                 {similarityData.target.taxonomy.bagOrigin
                   ? labelFor(
                       similarityData.target.taxonomy.bagOrigin,
@@ -1667,7 +1675,7 @@ export function BookMethodPage({
               </div>
             </div>
             {similarityData.neighbors.map((n) => (
-              <div key={n.specimen.id} className="space-y-1">
+              <div key={n.specimen.id} className="space-y-0.5">
                 <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
                   <img
                     src={mediaUrlFor(n.specimen.images.w800, mediaBaseUrl)}
@@ -1687,14 +1695,14 @@ export function BookMethodPage({
                     style={{ width: `${Math.round(n.similarity * 100)}%` }}
                   />
                 </div>
-                <div className="mono-meta text-[7px] text-[var(--ink-muted)]">
+                <div className="mono-meta truncate text-[7px] text-[var(--ink-muted)]">
                   {n.role}
                 </div>
               </div>
             ))}
           </div>
-          {mlSummary && (
-            <div className="mono-meta grid grid-cols-3 gap-2 border-t border-[var(--line-hairline)] pt-1.5 text-[7.5px] text-[var(--ink-muted)]">
+          {mlSummary ? (
+            <div className="mono-meta grid grid-cols-3 gap-2 border-t border-[var(--line-hairline)] pt-1 text-[7.5px] text-[var(--ink-muted)]">
               <div>
                 <span className="font-semibold text-[var(--ink-primary)]">
                   {mlSummary.handLabeledBagOriginCount}
@@ -1716,18 +1724,23 @@ export function BookMethodPage({
                 LOO cross-val
               </div>
             </div>
+          ) : (
+            <div className="mono-meta border-t border-[var(--line-hairline)] pt-1 text-[7.5px] text-[var(--ink-muted)]">
+              Nearest verified neighbours in FeaturePrint space
+            </div>
           )}
         </div>
       )}
 
       {/* WIDGET 4 (Part II NL): Saliency Scale + Saddle Facing Gutter Alignment */}
       {variant === "method-2-nl" && (
-        <div className="grid grid-cols-2 gap-2 border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
-          {/* Scale / Saliency mini-diagram */}
-          <div className="space-y-1">
-            <div className="mono-meta text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
-              01 Beeldschaal · Saliency
-            </div>
+        <div className="flex h-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2">
+          <div className="mono-meta flex items-center justify-between text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
+            <span>01 Beeldschaal · Saliency</span>
+            <span>02 Zadelrichting · Spread</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 py-1">
+            {/* Scale / Saliency mini-diagram */}
             <div className="grid grid-cols-2 gap-1">
               {[
                 { item: pacingData.wide, label: "Wijd" },
@@ -1745,9 +1758,7 @@ export function BookMethodPage({
                         <span
                           aria-hidden="true"
                           className={`pointer-events-none absolute border border-white/85 ${
-                            label === "Wijd"
-                              ? "inset-[26%]"
-                              : "inset-[10%]"
+                            label === "Wijd" ? "inset-[26%]" : "inset-[10%]"
                           }`}
                         />
                       </div>
@@ -1765,14 +1776,9 @@ export function BookMethodPage({
                   )
               )}
             </div>
-          </div>
 
-          {/* Facing / Gutter alignment mini-diagram */}
-          <div className="space-y-1 border-l border-[var(--line-hairline)] pl-2">
-            <div className="mono-meta text-[7.5px] uppercase tracking-wider text-[var(--ink-muted)]">
-              02 Zadelrichting · Spread
-            </div>
-            <div className="relative grid grid-cols-2 gap-0.5">
+            {/* Facing / Gutter alignment mini-diagram */}
+            <div className="relative grid grid-cols-2 gap-1 border-l border-[var(--line-hairline)] pl-2">
               {pacingData.rightFacing && (
                 <div className="space-y-0.5">
                   <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
@@ -1810,9 +1816,13 @@ export function BookMethodPage({
               {/* Center spine indicator */}
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[var(--ink-primary)]/40"
+                className="pointer-events-none absolute inset-y-0 left-[calc(50%+4px)] w-px -translate-x-1/2 bg-[var(--ink-primary)]/40"
               />
             </div>
+          </div>
+          <div className="mono-meta flex items-center justify-between border-t border-[var(--line-hairline)] pt-1 text-[7.5px] text-[var(--ink-muted)]">
+            <span>Close-ups bij elkaar</span>
+            <span>Zadels gericht op de rug</span>
           </div>
         </div>
       )}
