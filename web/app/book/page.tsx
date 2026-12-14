@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { BookEditorClient } from "@/components/BookEditorClient";
+import { StudioNav } from "@/components/StudioNav";
 import { loadTaxonomy } from "@/lib/archive";
 import siteCopy from "@/lib/site-copy.json";
 
@@ -18,6 +19,7 @@ export default function BookEditorPage() {
 
   return (
     <div className="space-y-6">
+      <StudioNav active="book" />
       <section className="no-print space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           Book editor

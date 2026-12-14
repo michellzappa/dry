@@ -2029,8 +2029,17 @@ export default {
       }
     }
 
-    // Protect /book (and its static RSC/HTML variants) behind the publish token cookie.
-    if (cleaned === "/book" || cleaned === "/book.html" || cleaned === "/book.txt" || cleaned.startsWith("/book/")) {
+    // Protect /book and /studio/* (and their static RSC/HTML variants) behind the publish token cookie.
+    const isProtectedStudioPath =
+      cleaned === "/book" ||
+      cleaned === "/book.html" ||
+      cleaned === "/book.txt" ||
+      cleaned.startsWith("/book/") ||
+      cleaned === "/studio" ||
+      cleaned === "/studio.html" ||
+      cleaned === "/studio.txt" ||
+      cleaned.startsWith("/studio/");
+    if (isProtectedStudioPath) {
       if (!(await hasValidBookSession(request, env))) {
         const hasError = url.searchParams.get("err") === "1";
         return textResponse(
@@ -2039,6 +2048,9 @@ export default {
           401,
           { cacheControl: "no-store", robotsTag: "noindex, nofollow" }
         );
+      }
+      if (cleaned === "/studio" || cleaned === "/studio.html") {
+        return Response.redirect(new URL("/studio/book", url.origin).toString(), 302);
       }
     }
 
