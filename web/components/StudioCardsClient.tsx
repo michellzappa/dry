@@ -145,8 +145,8 @@ export function StudioCardsClient({
       ctx.fillStyle = "#f4f3ef";
       ctx.fillRect(0, 0, W, H);
 
-      const pad = 44;
-      const footerH = includeFooterOnPng ? 52 : 0;
+      const pad = isPostcard ? 44 : 16;
+      const footerH = isPostcard && includeFooterOnPng ? 52 : 0;
       const availW = W - pad * 2;
       const availH = H - pad * 2 - footerH;
       const cols = layoutMeta.cols;
@@ -180,7 +180,7 @@ export function StudioCardsClient({
         ctx.strokeRect(x + 0.5, y + 0.5, drawCellW - 1, drawCellH - 1);
       }
 
-      if (includeFooterOnPng) {
+      if (isPostcard && includeFooterOnPng) {
         ctx.fillStyle = "#5a5a5a";
         ctx.font = "500 22px ui-monospace, SFMono-Regular, Menlo, monospace";
         ctx.textBaseline = "middle";
@@ -220,20 +220,26 @@ export function StudioCardsClient({
 
   return (
     <div className="space-y-6">
-      {/* 1-click Postcard themes */}
+      {/* 1-click Postcard / IG Post themes */}
       <div className="no-print flex flex-wrap items-center gap-1.5">
         <span className="meta-label mr-1">Theme</span>
-        {STUDIO_THEMES.map((theme) => (
-          <button
-            key={theme.id}
-            type="button"
-            className="choice"
-            data-active={activeThemeId === theme.id ? "true" : "false"}
-            onClick={() => applyTheme(theme)}
-          >
-            {theme.label}
-          </button>
-        ))}
+        {STUDIO_THEMES.map((theme) => {
+          const isActive = activeThemeId === theme.id;
+          return (
+            <button
+              key={theme.id}
+              type="button"
+              onClick={() => applyTheme(theme)}
+              className={`rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors ${
+                isActive
+                  ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
+                  : "border-[var(--line-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+              }`}
+            >
+              {theme.label}
+            </button>
+          );
+        })}
       </div>
 
       <StudioFilterBar
@@ -262,14 +268,16 @@ export function StudioCardsClient({
               {l.label}
             </button>
           ))}
-          <button
-            type="button"
-            className="toggle ml-2"
-            aria-pressed={includeFooterOnPng}
-            onClick={() => setIncludeFooterOnPng((v) => !v)}
-          >
-            Footer on PNG
-          </button>
+          {isPostcard && (
+            <button
+              type="button"
+              className="toggle ml-2"
+              aria-pressed={includeFooterOnPng}
+              onClick={() => setIncludeFooterOnPng((v) => !v)}
+            >
+              Footer on front
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -305,25 +313,31 @@ export function StudioCardsClient({
         </div>
       </div>
 
-      {/* Editable caption line */}
-      <div className="no-print flex flex-wrap items-center gap-3">
-        <label className="meta-label shrink-0" htmlFor="studio-card-caption">
-          Card caption
-        </label>
-        <input
-          id="studio-card-caption"
-          type="text"
-          value={caption}
-          onChange={(e) => setCaption(e.target.value)}
-          placeholder={defaultAutoSubtitle}
-          className="index-input max-w-md text-xs"
-        />
-        {exportStatus && (
-          <span className="mono-meta text-xs text-[var(--ink-muted)]">
-            {exportStatus}
-          </span>
-        )}
-      </div>
+      {/* Editable caption line (postcard mode only) */}
+      {isPostcard ? (
+        <div className="no-print flex flex-wrap items-center gap-3">
+          <label className="meta-label shrink-0" htmlFor="studio-card-caption">
+            Card caption
+          </label>
+          <input
+            id="studio-card-caption"
+            type="text"
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder={defaultAutoSubtitle}
+            className="index-input max-w-md text-xs"
+          />
+          {exportStatus && (
+            <span className="mono-meta text-xs text-[var(--ink-muted)]">
+              {exportStatus}
+            </span>
+          )}
+        </div>
+      ) : exportStatus ? (
+        <p className="no-print mono-meta text-xs text-[var(--ink-muted)]">
+          {exportStatus}
+        </p>
+      ) : null}
 
       {/* Live front (+ A6 postcard back in postcard mode) */}
       <div className={isPostcard ? "grid gap-6 lg:grid-cols-2" : "mx-auto max-w-xl"}>
@@ -332,7 +346,11 @@ export function StudioCardsClient({
           <p className="no-print meta-label">
             {isPostcard ? "Front (click any plate to swap)" : "1080×1350 IG Grid (click any plate to swap)"}
           </p>
-          <div className="postcard-print-page flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[#f4f3ef] p-4 text-[#111111] sm:p-6">
+          <div
+            className={`postcard-print-page flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[#f4f3ef] text-[#111111] ${
+              isPostcard ? "p-4 sm:p-6" : "p-2"
+            }`}
+          >
             <div
               className={`grid flex-1 items-center content-center ${
                 layout === "1x1"
@@ -363,7 +381,7 @@ export function StudioCardsClient({
                 </button>
               ))}
             </div>
-            {includeFooterOnPng && (
+            {isPostcard && includeFooterOnPng && (
               <div className="mono-meta mt-3 flex items-baseline justify-between gap-2 text-[9px] text-[#5a5a5a]">
                 <span className="truncate">{caption || defaultAutoSubtitle}</span>
                 <span className="shrink-0">dry.amsterdam · @dry.ams</span>

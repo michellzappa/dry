@@ -309,17 +309,23 @@ export function StudioPostsClient({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="meta-label mr-1">Theme</span>
-        {STUDIO_THEMES.map((theme) => (
-          <button
-            key={theme.id}
-            type="button"
-            className="choice"
-            data-active={activeThemeId === theme.id ? "true" : "false"}
-            onClick={() => applyTheme(theme)}
-          >
-            {theme.label}
-          </button>
-        ))}
+        {STUDIO_THEMES.map((theme) => {
+          const isActive = activeThemeId === theme.id;
+          return (
+            <button
+              key={theme.id}
+              type="button"
+              onClick={() => applyTheme(theme)}
+              className={`rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors ${
+                isActive
+                  ? "border-[var(--ink-primary)] bg-[var(--ink-primary)] text-[var(--bg-surface)]"
+                  : "border-[var(--line-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-paper)]"
+              }`}
+            >
+              {theme.label}
+            </button>
+          );
+        })}
       </div>
 
       <StudioFilterBar
