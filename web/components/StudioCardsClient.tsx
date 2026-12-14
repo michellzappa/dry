@@ -27,6 +27,7 @@ const LAYOUTS: Array<{ id: CardGridLayout; label: string; cols: number; count: n
 interface StudioCardsClientProps {
   taxonomy: TaxonomyCatalog;
   mediaBaseUrl: string;
+  mode?: "postcard" | "post";
 }
 
 interface PostcardTheme {
@@ -119,7 +120,9 @@ const DRY_AMSTERDAM_QR_PATH =
 export function StudioCardsClient({
   taxonomy,
   mediaBaseUrl,
+  mode = "postcard",
 }: StudioCardsClientProps) {
+  const isPostcard = mode === "postcard";
   const { bundle, isLoading } = useLiveArchive();
   const specimens = bundle.specimens;
 
@@ -352,22 +355,35 @@ export function StudioCardsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="action"
-            disabled={isExporting || activePlates.length === 0}
-            onClick={handleDownloadIgPng}
-          >
-            {isExporting ? "Rendering..." : "Download 1080×1350 PNG"}
-          </button>
-          <button
-            type="button"
-            className="choice"
-            disabled={activePlates.length === 0}
-            onClick={() => window.print()}
-          >
-            Print A6 Postcard PDF
-          </button>
+          {isPostcard ? (
+            <>
+              <button
+                type="button"
+                className="action"
+                disabled={activePlates.length === 0}
+                onClick={() => window.print()}
+              >
+                Print A6 Postcard PDF
+              </button>
+              <button
+                type="button"
+                className="choice"
+                disabled={isExporting || activePlates.length === 0}
+                onClick={handleDownloadIgPng}
+              >
+                {isExporting ? "Rendering..." : "Download Front PNG"}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="action"
+              disabled={isExporting || activePlates.length === 0}
+              onClick={handleDownloadIgPng}
+            >
+              {isExporting ? "Rendering..." : "Download 1080×1350 PNG"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -391,12 +407,12 @@ export function StudioCardsClient({
         )}
       </div>
 
-      {/* Live front + A6 postcard back preview */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* Live front (+ A6 postcard back in postcard mode) */}
+      <div className={isPostcard ? "grid gap-6 lg:grid-cols-2" : "mx-auto max-w-xl"}>
         {/* FRONT (4:5 / A6 portrait) */}
         <div className="space-y-2">
           <p className="no-print meta-label">
-            Front (click any plate to swap)
+            {isPostcard ? "Front (click any plate to swap)" : "1080×1350 IG Grid (click any plate to swap)"}
           </p>
           <div className="postcard-print-page flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[#f4f3ef] p-4 text-[#111111] sm:p-6">
             <div
@@ -439,6 +455,7 @@ export function StudioCardsClient({
         </div>
 
         {/* BACK (Classic Swiss A6 Postcard Back) */}
+        {isPostcard && (
         <div className="space-y-2">
           <p className="no-print meta-label">A6 Postcard back (prints as page 2)</p>
           <div className="postcard-print-page flex aspect-[148/105] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[#f4f3ef] p-5 text-[#111111] sm:p-7">
@@ -494,6 +511,7 @@ export function StudioCardsClient({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Print CSS for clean 2-page A6 postcard export */}

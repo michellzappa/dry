@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-export type StudioTab = "book" | "cards" | "posts";
+export type StudioTab = "book" | "cards" | "posts" | "reels";
 
 interface StudioNavProps {
   active: StudioTab;
@@ -10,8 +10,9 @@ interface StudioNavProps {
 
 const TABS: Array<{ id: StudioTab; href: string; label: string }> = [
   { id: "book", href: "/studio/book", label: "Book" },
-  { id: "cards", href: "/studio/cards", label: "Cards & Grids" },
-  { id: "posts", href: "/studio/posts", label: "Posts & Reels" },
+  { id: "cards", href: "/studio/cards", label: "Postcards" },
+  { id: "posts", href: "/studio/posts", label: "IG Posts" },
+  { id: "reels", href: "/studio/reels", label: "Reels" },
 ];
 
 export function StudioNav({ active }: StudioNavProps) {

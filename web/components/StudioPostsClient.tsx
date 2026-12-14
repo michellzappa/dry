@@ -47,11 +47,19 @@ export function StudioPostsClient({
   const [subline, setSubline] = useState("43% were photographed on dry days.");
   const [footer, setFooter] = useState("dry.amsterdam · @dry.ams");
 
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(true);
   const [previewFrame, setPreviewFrame] = useState(0);
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState<string | null>(null);
+  const [renderedVideoUrl, setRenderedVideoUrl] = useState<string | null>(null);
+  const [renderedFileName, setRenderedFileName] = useState<string>("dry-reel.mp4");
   const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (renderedVideoUrl) URL.revokeObjectURL(renderedVideoUrl);
+    };
+  }, [renderedVideoUrl]);
 
   useEffect(() => {
     let active = true;
@@ -250,14 +258,13 @@ export function StudioPostsClient({
       recorder.stop();
       const blob = await donePromise;
       const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      if (renderedVideoUrl) URL.revokeObjectURL(renderedVideoUrl);
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
       const slug = filter.bagOrigin || filter.bagColor || "amsterdam";
-      a.href = url;
-      a.download = `dry-reel-${slug}-${sequence.length}plates.${ext}`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setRenderProgress(`Downloaded ${ext.toUpperCase()} (${totalDurationSec}s).`);
+      const fileName = `dry-reel-${slug}-${sequence.length}plates.${ext}`;
+      setRenderedVideoUrl(url);
+      setRenderedFileName(fileName);
+      setRenderProgress(`Ready: ${ext.toUpperCase()} (${totalDurationSec}s).`);
     } catch (err) {
       setRenderProgress(
         err instanceof Error ? err.message : "Could not render Reel."
@@ -376,14 +383,23 @@ export function StudioPostsClient({
               disabled={isRendering || sequence.length === 0}
               onClick={handleRenderReel}
             >
-              {isRendering ? "Rendering Reel..." : "Render & Download 9:16 Reel"}
+              {isRendering ? "Rendering Reel..." : "Render 9:16 Reel"}
             </button>
+            {renderedVideoUrl && (
+              <a
+                href={renderedVideoUrl}
+                download={renderedFileName}
+                className="choice"
+              >
+                Download video
+              </a>
+            )}
             <button
               type="button"
               className="choice"
               disabled={isRendering || sequence.length === 0}
               onClick={() => {
-                setPreviewFrame(0);
+                setRenderedVideoUrl(null);
                 setIsPlaying((v) => !v);
               }}
             >
@@ -398,10 +414,37 @@ export function StudioPostsClient({
           )}
         </div>
 
-        {/* Live 9:16 vertical Reel preview */}
+        {/* Live 9:16 vertical Reel player */}
         <div className="space-y-2">
-          <p className="meta-label">9:16 Preview</p>
-          <div className="relative flex aspect-[9/16] w-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[#f4f3ef] p-5 text-[#111111]">
+          <div className="flex items-baseline justify-between">
+            <p className="meta-label">
+              {renderedVideoUrl ? "Rendered video player" : "Live 9:16 player"}
+            </p>
+            {renderedVideoUrl && (
+              <button
+                type="button"
+                className="text-action text-[11px]"
+                onClick={() => {
+                  setRenderedVideoUrl(null);
+                  setIsPlaying(true);
+                }}
+              >
+                Back to live preview
+              </button>
+            )}
+          </div>
+          {renderedVideoUrl ? (
+            <video
+              src={renderedVideoUrl}
+              controls
+              autoPlay
+              loop
+              playsInline
+              className="aspect-[9/16] w-full border border-[var(--line-hairline)] bg-black object-contain"
+            />
+          ) : (
+            <div className="space-y-2">
+              <div className="relative flex aspect-[9/16] w-full flex-col justify-between overflow-hidden border border-[var(--line-hairline)] bg-[#f4f3ef] p-5 text-[#111111]">
             {showingEndCard ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#111111] px-6 text-center text-[#f4f3ef]">
                 <p className="text-base font-semibold tracking-tight">{headline}</p>
@@ -455,7 +498,21 @@ export function StudioPostsClient({
                 </div>
               </>
             )}
-          </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, totalPreviewSteps - 1)}
+                value={Math.min(previewFrame, Math.max(0, totalPreviewSteps - 1))}
+                onChange={(e) => {
+                  setIsPlaying(false);
+                  setPreviewFrame(Number(e.target.value));
+                }}
+                aria-label="Scrub reel preview frame"
+                className="w-full accent-[var(--ink-primary)]"
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -5,8 +5,8 @@ import { loadTaxonomy } from "@/lib/archive";
 import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
-  title: `Cards & Grids | Studio | ${siteCopy.siteName}`,
-  description: "Generate A6 postcards and 1080x1350 Instagram typology grids from the live archive.",
+  title: `Postcards | Studio | ${siteCopy.siteName}`,
+  description: "Generate themed A6 print postcards (front and Swiss QR back) from the live archive.",
   robots: { index: false, follow: false },
 };
 
@@ -19,13 +19,17 @@ export default function StudioCardsPage() {
       <StudioNav active="cards" />
       <section className="no-print space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Cards &amp; Grids
+          Postcards
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Build 2×2, 3×3, or 4×4 typology walls from any filter. Export print-ready A6 postcards (front and back) or 1080×1350 PNGs for Murmur and Instagram.
+          Pick a typology theme or filter to build themed 2×2, 3×3, or 4×4 A6 postcards with a Swiss back and QR code to dry.amsterdam.
         </p>
       </section>
-      <StudioCardsClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} />
+      <StudioCardsClient
+        taxonomy={taxonomy}
+        mediaBaseUrl={mediaBaseUrl}
+        mode="postcard"
+      />
     </div>
   );
 }
