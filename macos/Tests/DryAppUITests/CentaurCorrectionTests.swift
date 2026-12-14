@@ -951,7 +951,8 @@ final class CentaurCorrectionTests: XCTestCase {
                 featureVector: BagMLClassifier.l2Normalize([1, 0, 0]),
                 colorHistogram: makeBlueHistogram(),
                 ocrTokens: [],
-                subjectFrameCoverage: 0.32
+                subjectFrameCoverage: 0.32,
+                facingDescriptor: Array(repeating: 0.1, count: 64)
             )
         )
 
