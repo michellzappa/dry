@@ -188,7 +188,7 @@ function MetadataDrawer({ rows }: { rows: Array<[string, string]> }) {
   return (
     <dl
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-full space-y-0.5 border-t border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] leading-snug opacity-0 transition-[transform,opacity] duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none"
+      className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-full space-y-0.5 border-t border-[var(--line-hairline)] bg-[color-mix(in_srgb,var(--bg-surface)_58%,transparent)] px-2.5 py-2 text-[11px] leading-snug opacity-0 backdrop-blur-[3px] transition-[transform,opacity] duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none"
     >
       {rows.map(([label, value]) => (
         <div key={label} className="flex items-baseline justify-between gap-2">
