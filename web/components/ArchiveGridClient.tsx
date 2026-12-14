@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import {
   PrintWaitlistForm,
@@ -22,6 +22,8 @@ import {
   formatNeighborhood,
   formatSpecimenAlt,
   formatTaxonomySummary,
+  formatAmsterdamTime,
+  formatTagWithSource,
   labelFor,
   mediaUrlFor,
   publicSpecimenKey,
@@ -83,11 +85,13 @@ function ProgressivePlateImage({
   alt,
   eager,
   placeholderHex,
+  drawer,
 }: {
   src: string;
   alt: string;
   eager: boolean;
   placeholderHex: string | null;
+  drawer?: ReactNode;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -115,11 +119,64 @@ function ProgressivePlateImage({
         fetchPriority={eager ? "high" : "low"}
         onLoad={() => setLoaded(true)}
         onError={() => setLoaded(true)}
-        className={`relative h-full w-full object-cover transition-[opacity,transform] duration-300 group-hover:scale-[1.02] ${
+        className={`relative h-full w-full object-cover transition-opacity duration-300 ${
           loaded ? "opacity-100" : "opacity-0"
         }`}
       />
+      {drawer}
     </div>
+  );
+}
+
+/** Machine data for the hover drawer. Only rows with a value. */
+function machineRows(
+  s: BundleSpecimen,
+  taxonomy: TaxonomyCatalog
+): Array<[string, string]> {
+  const rows: Array<[string, string]> = [];
+  if (s.taxonomy.bagOrigin) {
+    rows.push([
+      "Origin",
+      formatTagWithSource(
+        s.taxonomy.bagOrigin,
+        taxonomy.bagOrigin,
+        s.ml?.bagOriginSource,
+        s.ml?.bagOriginConfidence
+      ),
+    ]);
+  }
+  const lens = [
+    s.camera.cameraModel?.trim() || labelFor(s.camera.profile, taxonomy.cameraProfile),
+    typeof s.camera.focalLength35mm === "number" ? `${s.camera.focalLength35mm}mm` : null,
+  ].filter(Boolean);
+  if (lens.length > 0) rows.push(["Camera", lens.join(" · ")]);
+  const coverage = s.ml?.subjectFrameCoverage;
+  if (typeof coverage === "number" && Number.isFinite(coverage)) {
+    rows.push(["Bag fills", `${Math.round(coverage * 100)}% of frame`]);
+  }
+  const time = formatAmsterdamTime(s.capturedAt);
+  if (time) rows.push(["Time", time]);
+  const tokens = s.ml?.ocrTokens?.filter((t) => t.trim().length > 0) ?? [];
+  if (tokens.length > 0) rows.push(["Text", tokens.slice(0, 3).join(" ")]);
+  return rows;
+}
+
+function MetadataDrawer({ rows }: { rows: Array<[string, string]> }) {
+  if (rows.length === 0) return null;
+  return (
+    <dl
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-full space-y-0.5 border-t border-[var(--line-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] leading-snug opacity-0 transition-[transform,opacity] duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none"
+    >
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-2">
+          <dt className="shrink-0 text-[var(--ink-muted)]">{label}</dt>
+          <dd className="mono-meta truncate text-right text-[var(--ink-primary)]">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -636,6 +693,9 @@ export function ArchiveGridClient({
                         alt={formatSpecimenAlt(specimen, taxonomy)}
                         eager={idx < 8}
                         placeholderHex={validColorHex}
+                        drawer={
+                          <MetadataDrawer rows={machineRows(specimen, taxonomy)} />
+                        }
                       />
                       <figcaption className="space-y-0.5 text-xs">
                         <div className="flex items-baseline justify-between gap-2">
