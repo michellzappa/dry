@@ -44,6 +44,7 @@ interface BookMapPageProps {
   specimens: BundleSpecimen[];
   title?: string;
   subtitle?: string;
+  variant?: "color" | "monochrome";
 }
 
 // Approximate WGS84 polygon of Het IJ through central Amsterdam (north & south banks)
@@ -89,7 +90,9 @@ export function BookMapPage({
   specimens,
   title = "Where I spend my days / Waar ik mijn dagen doorbreng",
   subtitle = "Amsterdam, 10 m grid / 10 m raster",
+  variant = "color",
 }: BookMapPageProps) {
+  const isMono = variant === "monochrome";
   const [buurten, setBuurten] = useState<RawBuurtFile | null>(null);
 
   useEffect(() => {
@@ -259,14 +262,22 @@ export function BookMapPage({
 
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3">
-      <div className="space-y-0.5">
-        <p className="meta-label">{subtitle}</p>
-        <h3 className="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
-          {title}
-        </h3>
-      </div>
+      {!isMono && (
+        <div className="space-y-0.5">
+          <p className="meta-label">{subtitle}</p>
+          <h3 className="text-base font-semibold tracking-tight text-[var(--ink-primary)]">
+            {title}
+          </h3>
+        </div>
+      )}
 
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+      <div
+        className={`flex min-h-0 flex-1 items-center justify-center overflow-hidden ${
+          isMono
+            ? "bg-transparent"
+            : "border border-[var(--line-hairline)] bg-[var(--bg-paper)]"
+        }`}
+      >
         <svg
           viewBox="0 0 360 320"
           className="h-full w-full"
@@ -279,10 +290,10 @@ export function BookMapPage({
               <path
                 key={idx}
                 d={poly.d}
-                fill="var(--bg-surface)"
-                fillOpacity={poly.hasSightings ? 0.95 : 0.45}
+                fill={isMono ? "none" : "var(--bg-surface)"}
+                fillOpacity={isMono ? 0 : poly.hasSightings ? 0.95 : 0.45}
                 stroke="var(--line-hairline)"
-                strokeWidth={poly.hasSightings ? 0.7 : 0.45}
+                strokeWidth={poly.hasSightings ? 0.65 : 0.4}
               />
             ))}
           </g>
@@ -293,7 +304,7 @@ export function BookMapPage({
               <path
                 d={amstelPath}
                 fill="none"
-                stroke="var(--bg-paper)"
+                stroke={isMono ? "var(--bg-surface)" : "var(--bg-paper)"}
                 strokeWidth="5.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -308,11 +319,11 @@ export function BookMapPage({
               />
               <path
                 d={ijPath}
-                fill="var(--bg-paper)"
+                fill={isMono ? "var(--bg-surface)" : "var(--bg-paper)"}
                 stroke="var(--line-hairline)"
                 strokeWidth="0.85"
               />
-              {ijLabelPos && (
+              {!isMono && ijLabelPos && (
                 <text
                   x={ijLabelPos.x}
                   y={ijLabelPos.y}
@@ -337,8 +348,8 @@ export function BookMapPage({
                 cx={pt.x}
                 cy={pt.y}
                 r={pt.r}
-                fill={pt.color || "var(--ink-primary)"}
-                fillOpacity={pt.count > 1 ? 0.88 : 0.82}
+                fill={isMono ? "var(--ink-primary)" : pt.color || "var(--ink-primary)"}
+                fillOpacity={isMono ? (pt.count > 1 ? 0.95 : 0.78) : pt.count > 1 ? 0.88 : 0.82}
                 stroke="var(--bg-surface)"
                 strokeWidth="0.6"
               />
@@ -347,18 +358,20 @@ export function BookMapPage({
         </svg>
       </div>
 
-      <div className="space-y-1.5">
-        <div className="mono-meta flex flex-wrap justify-between gap-x-3 gap-y-1 text-[10px] text-[var(--ink-muted)]">
-          {districtTop.map(([name, count]) => (
-            <span key={name}>
-              {name} <strong className="text-[var(--ink-primary)]">{count}</strong>
-            </span>
-          ))}
+      {!isMono && (
+        <div className="space-y-1.5">
+          <div className="mono-meta flex flex-wrap justify-between gap-x-3 gap-y-1 text-[10px] text-[var(--ink-muted)]">
+            {districtTop.map(([name, count]) => (
+              <span key={name}>
+                {name} <strong className="text-[var(--ink-primary)]">{count}</strong>
+              </span>
+            ))}
+          </div>
+          <p className="mono-meta text-[10px] leading-snug text-[var(--ink-muted)]">
+            {mappedCount} sightings along my own walks, as biased as data gets. Maybe the next edition is crowdsourced.
+          </p>
         </div>
-        <p className="mono-meta text-[10px] text-[var(--ink-muted)]">
-          {mappedCount} mapped sightings / in kaart gebracht. Dot size reflects repeated spots.
-        </p>
-      </div>
+      )}
     </div>
   );
 }

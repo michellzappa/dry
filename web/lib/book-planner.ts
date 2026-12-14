@@ -880,15 +880,15 @@ export function generateBookPlan(
   // Book front matter (bilingual facing spreads where prose matters):
   // p.1  (recto): Cover
   // p.2  (verso): Blank inside cover
-  // p.3  (recto): Amsterdam sightings map
+  // p.3  (recto): Silent monochrome Amsterdam data-map frontispiece (no text)
   // p.4  (verso): A note on the street (EN)
   // p.5  (recto): Notitie van de straat (NL)
   // p.6  (verso): How the model works (EN)
   // p.7  (recto): Hoe het model werkt (NL)
   // p.8  (verso): What the model sees
-  // p.9  (recto): Field index graphs
-  // p.10 (verso): Distributions & 2D vision map
-  // p.11 (recto): First chapter opener
+  // p.9  (recto): Full-color Amsterdam sightings map
+  // p.10 (verso): Field index graphs
+  // p.11 (recto): Distributions & 2D vision map
   const pages: BookPage[] = [
     {
       id: createPageId(),
@@ -905,10 +905,8 @@ export function generateBookPlan(
     },
     {
       id: createPageId(),
-      slotKey: "map",
+      slotKey: "map-frontispiece",
       layout: "map",
-      title: "Where I spend my days / Waar ik mijn dagen doorbreng",
-      subtitle: "Amsterdam, 10 m grid / 10 m raster",
       slots: [],
     },
     {
@@ -961,6 +959,14 @@ export function generateBookPlan(
       layout: "process",
       title: "What the model sees / Wat het model ziet",
       subtitle: "Cosine similarity & confidence / Cosinusgelijkenis & score",
+      slots: [],
+    },
+    {
+      id: createPageId(),
+      slotKey: "map",
+      layout: "map",
+      title: "Where I spend my days / Waar ik mijn dagen doorbreng",
+      subtitle: "Amsterdam, 10 m grid / 10 m raster",
       slots: [],
     },
     {
@@ -1726,30 +1732,36 @@ export function ensureBilingualFrontMatter(plan: BookPlan): BookPlan {
   }
 
   const nextPages: BookPage[] = [];
-  const mapPage = plan.pages.find((p) => p.slotKey === "map");
-  let mapPlacedEarly = false;
+  let frontispiecePlaced = plan.pages.some(
+    (p) => p.slotKey === "map-frontispiece"
+  );
 
   for (let i = 0; i < plan.pages.length; i += 1) {
     const p = plan.pages[i];
 
-    // Skip original map position if we already moved it to p.3 (recto) to pair EN/NL essays on verso/recto.
-    if (mapPlacedEarly && p.slotKey === "map") {
-      continue;
-    }
-
-    // Place the map on p.3 (recto) right after blank inside cover so p.4-5 and p.6-7 are facing EN/NL spreads.
+    // Place a silent monochrome data-map frontispiece on p.3 (recto) right after blank inside
+    // cover so p.4-5 and p.6-7 are facing EN/NL spreads, while keeping the full-color map after the essays.
     if (
-      !mapPlacedEarly &&
-      mapPage &&
+      !frontispiecePlaced &&
       p.slotKey === "essay-street" &&
       nextPages.length === 2
     ) {
       nextPages.push({
-        ...mapPage,
+        id: createPageId(),
+        slotKey: "map-frontispiece",
+        layout: "map",
+        slots: [],
+      });
+      frontispiecePlaced = true;
+    }
+
+    if (p.slotKey === "map" && p.title === "Where I spend my days") {
+      nextPages.push({
+        ...p,
         title: "Where I spend my days / Waar ik mijn dagen doorbreng",
         subtitle: "Amsterdam, 10 m grid / 10 m raster",
       });
-      mapPlacedEarly = true;
+      continue;
     }
 
     if (p.slotKey === "essay-street") {

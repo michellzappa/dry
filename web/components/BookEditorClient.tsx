@@ -915,6 +915,9 @@ export function BookEditorClient({
                 specimens={specimens}
                 title={page.title}
                 subtitle={page.subtitle}
+                variant={
+                  page.slotKey === "map-frontispiece" ? "monochrome" : "color"
+                }
               />
             ) : page.layout === "stats" ? (
               <BookStatsPage
@@ -1780,6 +1783,9 @@ export function BookEditorClient({
                   specimens={specimens}
                   title={page.title}
                   subtitle={page.subtitle}
+                  variant={
+                    page.slotKey === "map-frontispiece" ? "monochrome" : "color"
+                  }
                 />
               ) : page.layout === "stats" ? (
                 <BookStatsPage

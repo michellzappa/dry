@@ -276,6 +276,9 @@ export function BookPreviewClient({
               specimens={specimens}
               title={page.title}
               subtitle={page.subtitle}
+              variant={
+                page.slotKey === "map-frontispiece" ? "monochrome" : "color"
+              }
             />
           ) : page.layout === "stats" ? (
             <BookStatsPage
@@ -399,7 +402,11 @@ export function BookPreviewClient({
             side === "verso" ? "justify-start" : "justify-end"
           }`}
         >
-          {page.layout === "blank" || pageIndex === 0 ? "" : pageNum}
+          {page.layout === "blank" ||
+          pageIndex === 0 ||
+          page.slotKey === "map-frontispiece"
+            ? ""
+            : pageNum}
         </div>
       </div>
     );
