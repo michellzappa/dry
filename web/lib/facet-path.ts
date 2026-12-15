@@ -13,8 +13,7 @@ export type FacetAxis =
   | "integrity"
   | "state"
   | "facing"
-  | "time"
-  | "camera";
+  | "time";
 
 /** Path order. `query` is the old ?key= name, kept for redirects. */
 export const FACET_AXES: readonly { axis: FacetAxis; segment: string; query: string }[] = [
@@ -27,7 +26,6 @@ export const FACET_AXES: readonly { axis: FacetAxis; segment: string; query: str
   { axis: "state", segment: "state", query: "state" },
   { axis: "facing", segment: "facing", query: "facing" },
   { axis: "time", segment: "time", query: "time" },
-  { axis: "camera", segment: "camera", query: "camera" },
 ];
 
 export type FacetValues = Partial<Record<FacetAxis, string>>;
