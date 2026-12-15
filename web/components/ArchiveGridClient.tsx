@@ -219,7 +219,7 @@ export function ArchiveGridClient({
     { value: "oldest", label: ui.archive.sortOptions.oldest },
     { value: "neighborhood", label: ui.archive.sortOptions.neighborhood },
   ];
-  const { bundle } = useLiveArchive();
+  const { bundle, ready } = useLiveArchive();
   const specimens = bundle.specimens;
 
   const [neighborhoodFilter, setNeighborhoodFilter] = useState("");
@@ -639,6 +639,7 @@ export function ArchiveGridClient({
   }, [filtered.length, visibleCount]);
 
   if (specimens.length === 0) {
+    if (!ready) return <section aria-hidden className="min-h-[60vh]" />;
     return (
       <section className="rounded-md border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-10 text-center">
         <p className="text-sm text-[var(--ink-muted)]">
