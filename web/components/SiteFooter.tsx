@@ -13,7 +13,7 @@ import {
 } from "@/lib/i18n";
 
 export function SiteFooter() {
-  const { bundle } = useLiveArchive();
+  const { bundle, ready } = useLiveArchive();
   const pathname = usePathname() || "/";
   const locale = localeFromPathname(pathname);
   const siteCopy = getSiteCopy(locale);
@@ -25,7 +25,7 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
         <p>{siteCopy.footerLine}</p>
         <div className="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span>{ui.footer.updated(exportedDay)}</span>
+          <span className={ready ? undefined : "invisible"}>{ui.footer.updated(exportedDay)}</span>
           <a
             href={siteCopy.authorUrl}
             className="underline underline-offset-2 hover:text-[var(--ink-primary)]"

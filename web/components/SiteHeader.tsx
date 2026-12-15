@@ -14,7 +14,7 @@ import {
 } from "@/lib/i18n";
 
 export function SiteHeader() {
-  const { bundle } = useLiveArchive();
+  const { bundle, ready } = useLiveArchive();
   const pathname = usePathname() || "/";
   const locale = localeFromPathname(pathname);
   const { path: barePath } = stripLocalePrefix(pathname);
@@ -58,7 +58,9 @@ export function SiteHeader() {
           >
             {siteCopy.siteName}
           </Link>
-          <span className="mono-meta text-xs text-[var(--ink-muted)]">
+          <span
+            className={`mono-meta text-xs text-[var(--ink-muted)]${ready ? "" : " invisible"}`}
+          >
             {ui.nav.platesCount(bundle.specimens.length)}
           </span>
         </div>

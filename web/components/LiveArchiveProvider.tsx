@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -13,6 +14,8 @@ import { type WebBundle, WebBundleSchema } from "@/lib/schema";
 interface LiveArchiveContextValue {
   bundle: WebBundle;
   isLoading: boolean;
+  /** False while the static shell holds no plates and no live bundle has arrived yet. */
+  ready: boolean;
   lastError: string | null;
   refresh: () => Promise<void>;
 }
@@ -20,6 +23,24 @@ interface LiveArchiveContextValue {
 const LiveArchiveContext = createContext<LiveArchiveContextValue | null>(null);
 
 const FOCUS_THROTTLE_MS = 3000;
+const CACHE_KEY = "dry.live-archive.v1";
+
+function readCachedBundle(): WebBundle | null {
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    return raw ? WebBundleSchema.parse(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedBundle(raw: unknown) {
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify(raw));
+  } catch {
+    // Storage full or blocked: the next visit waits for the network.
+  }
+}
 
 export function LiveArchiveProvider({
   initialBundle,
@@ -30,6 +51,7 @@ export function LiveArchiveProvider({
 }) {
   const [bundle, setBundle] = useState<WebBundle>(initialBundle);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [ready, setReady] = useState<boolean>(initialBundle.specimens.length > 0);
   const [lastError, setLastError] = useState<string | null>(null);
   const lastFetchedAtRef = useRef<number>(0);
   const inFlightRef = useRef<boolean>(false);
@@ -58,6 +80,7 @@ export function LiveArchiveProvider({
       const raw = await res.json();
       const parsed = WebBundleSchema.parse(raw);
       lastFetchedAtRef.current = Date.now();
+      writeCachedBundle(raw);
       setBundle(parsed);
       setLastError(null);
     } catch (err) {
@@ -65,12 +88,24 @@ export function LiveArchiveProvider({
     } finally {
       inFlightRef.current = false;
       setIsLoading(false);
+      setReady(true);
     }
   }, []);
 
   const refresh = useCallback(async () => {
     await fetchLatest(false);
   }, [fetchLatest]);
+
+  // The static shell ships an empty bundle. Swap in the cached live bundle
+  // before first paint so the count and grid are right with no empty flash.
+  useLayoutEffect(() => {
+    if (initialBundle.specimens.length > 0) return;
+    const cached = readCachedBundle();
+    if (cached) {
+      setBundle(cached);
+      setReady(true);
+    }
+  }, [initialBundle]);
 
   useEffect(() => {
     void fetchLatest(false);
@@ -98,6 +133,7 @@ export function LiveArchiveProvider({
       value={{
         bundle,
         isLoading,
+        ready,
         lastError,
         refresh,
       }}
