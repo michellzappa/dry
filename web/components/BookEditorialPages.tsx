@@ -1741,10 +1741,10 @@ export function BookMethodPage({
           </div>
           <div className="grid grid-cols-2 gap-2 py-1">
             {/* Scale / Saliency mini-diagram */}
-            <div className="grid grid-cols-2 gap-1">
+            <div className="grid grid-cols-2 gap-1 pr-2">
               {[
-                { item: pacingData.wide, label: "Wijd" },
-                { item: pacingData.tight, label: "Close-up" },
+                { item: pacingData.wide, label: "Smal vak" },
+                { item: pacingData.tight, label: "Breed vak" },
               ].map(
                 ({ item, label }) =>
                   item && (
@@ -1758,7 +1758,7 @@ export function BookMethodPage({
                         <span
                           aria-hidden="true"
                           className={`pointer-events-none absolute border border-white/85 ${
-                            label === "Wijd" ? "inset-[26%]" : "inset-[10%]"
+                            label === "Smal vak" ? "inset-[26%]" : "inset-[10%]"
                           }`}
                         />
                       </div>
@@ -1767,7 +1767,7 @@ export function BookMethodPage({
                         <span>
                           {typeof item.ml?.subjectFrameCoverage === "number"
                             ? `${Math.round(item.ml.subjectFrameCoverage * 100)}%`
-                            : label === "Wijd"
+                            : label === "Smal vak"
                               ? "~20%"
                               : "~65%"}
                         </span>
@@ -1778,7 +1778,7 @@ export function BookMethodPage({
             </div>
 
             {/* Facing / Gutter alignment mini-diagram */}
-            <div className="relative grid grid-cols-2 gap-1 border-l border-[var(--line-hairline)] pl-2">
+            <div className="relative grid grid-cols-2 gap-1 border-l border-[var(--line-hairline)] pl-[7px]">
               {pacingData.rightFacing && (
                 <div className="space-y-0.5">
                   <div className="aspect-[4/5] w-full overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]">
@@ -1821,7 +1821,7 @@ export function BookMethodPage({
             </div>
           </div>
           <div className="mono-meta flex items-center justify-between border-t border-[var(--line-hairline)] pt-1 text-[7.5px] text-[var(--ink-muted)]">
-            <span>Close-ups bij elkaar</span>
+            <span>Gelijke vakken bij elkaar</span>
             <span>Zadels gericht op de rug</span>
           </div>
         </div>
