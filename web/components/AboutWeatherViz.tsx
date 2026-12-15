@@ -190,11 +190,15 @@ export function AboutWeatherViz({ locale = "en" }: AboutWeatherVizProps) {
             const rainSightH = (m.rainSightings / maxSightings) * innerH;
             const drySightH = totalH - rainSightH;
             const isHovered = hoveredMonth === m.month;
+            // Every quarter, plus the first and last month when no quarter
+            // label sits next to them.
+            const last = summary.months.length - 1;
+            const isQuarter = (i: number) =>
+              /-(01|04|07|10)$/.test(summary.months[i].month);
             const showLabel =
-              idx === 0 ||
-              idx === summary.months.length - 1 ||
-              m.month.endsWith("-01") ||
-              m.month.endsWith("-07");
+              isQuarter(idx) ||
+              (idx === 0 && !isQuarter(1)) ||
+              (idx === last && !isQuarter(last - 1));
 
             return (
               <g
