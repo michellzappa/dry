@@ -143,7 +143,6 @@ export interface UiCopy {
       time: string;
       bikeState: string;
       saddleFacing: string;
-      camera: string;
     };
   };
   map: {
@@ -328,7 +327,6 @@ const UI_COPY: Record<Locale, UiCopy> = {
         time: "Time",
         bikeState: "Bike state",
         saddleFacing: "Saddle facing",
-        camera: "Camera",
       },
     },
     map: {
@@ -551,7 +549,6 @@ const UI_COPY: Record<Locale, UiCopy> = {
         time: "Dagdeel",
         bikeState: "Fietsstatus",
         saddleFacing: "Richting zadel",
-        camera: "Camera",
       },
     },
     map: {

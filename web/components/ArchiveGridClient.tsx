@@ -75,8 +75,6 @@ function facetValueFor(s: BundleSpecimen, axis: FacetAxis): string | null {
       return s.taxonomy.saddleFacing?.trim() || null;
     case "time":
       return timeOfDayFor(s.capturedAt);
-    case "camera":
-      return s.camera.profile?.trim() || null;
   }
 }
 
@@ -231,7 +229,6 @@ export function ArchiveGridClient({
   const [bikeStateFilter, setBikeStateFilter] = useState("");
   const [saddleFacingFilter, setSaddleFacingFilter] = useState("");
   const [timeFilter, setTimeFilter] = useState("");
-  const [cameraFilter, setCameraFilter] = useState("");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [filtersHydrated, setFiltersHydrated] = useState(false);
@@ -260,7 +257,6 @@ export function ArchiveGridClient({
     state: setBikeStateFilter,
     facing: setSaddleFacingFilter,
     time: setTimeFilter,
-    camera: setCameraFilter,
   };
 
   // Read filters from the clean path (/origin/albert-heijn) once the archive
@@ -301,7 +297,6 @@ export function ArchiveGridClient({
       state: bikeStateFilter,
       facing: saddleFacingFilter,
       time: timeFilter,
-      camera: cameraFilter,
     });
     const path = localizePath(barePath, locale);
     const nextUrl = sortMode !== "newest" ? `${path}?sort=${sortMode}` : path;
@@ -321,7 +316,6 @@ export function ArchiveGridClient({
     bikeStateFilter,
     saddleFacingFilter,
     timeFilter,
-    cameraFilter,
     sortMode,
   ]);
 
@@ -390,13 +384,6 @@ export function ArchiveGridClient({
       ) {
         return false;
       }
-      if (
-        excluding !== "camera" &&
-        cameraFilter &&
-        s.camera.profile?.trim() !== cameraFilter
-      ) {
-        return false;
-      }
       return true;
     },
     [
@@ -409,7 +396,6 @@ export function ArchiveGridClient({
       bikeStateFilter,
       saddleFacingFilter,
       timeFilter,
-      cameraFilter,
     ]
   );
 
@@ -515,12 +501,6 @@ export function ArchiveGridClient({
         timeFilter,
         (id) => labelFor(id, TIME_OF_DAY_OPTIONS, locale)
       ),
-      cameras: buildFacet(
-        "camera",
-        (s) => s.camera.profile,
-        cameraFilter,
-        (id) => labelFor(id, taxonomy.cameraProfile, locale)
-      ),
     };
   }, [
     specimens,
@@ -536,7 +516,6 @@ export function ArchiveGridClient({
     bikeStateFilter,
     saddleFacingFilter,
     timeFilter,
-    cameraFilter,
   ]);
 
   const filtered = useMemo(() => {
@@ -567,8 +546,7 @@ export function ArchiveGridClient({
       integrityFilter ||
       bikeStateFilter ||
       saddleFacingFilter ||
-      timeFilter ||
-      cameraFilter
+      timeFilter
   );
 
   function resetFilters() {
@@ -581,7 +559,6 @@ export function ArchiveGridClient({
     setBikeStateFilter("");
     setSaddleFacingFilter("");
     setTimeFilter("");
-    setCameraFilter("");
     setVisibleCount(PAGE_SIZE);
   }
 
@@ -601,7 +578,6 @@ export function ArchiveGridClient({
     { label: ui.archive.filters.time, value: timeFilter, set: setTimeFilter, facet: filterFacets.timeOfDay, show: true },
     { label: ui.archive.filters.bikeState, value: bikeStateFilter, set: setBikeStateFilter, facet: filterFacets.bikeStates, show: hasAny.bikeStates },
     { label: ui.archive.filters.saddleFacing, value: saddleFacingFilter, set: setSaddleFacingFilter, facet: filterFacets.saddleFacings, show: hasAny.saddleFacings },
-    { label: ui.archive.filters.camera, value: cameraFilter, set: setCameraFilter, facet: filterFacets.cameras, show: true },
   ].filter((field) => field.show || Boolean(field.value));
 
   const displayed = useMemo(
