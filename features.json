@@ -75,6 +75,16 @@
       }
     },
     {
+      "id": "issued-grids",
+      "name": "Numbered grid pages",
+      "area": "Publish",
+      "summary": "Studio freezes a strict 2x2, 3x3 or 4x4 grid on its first export, gives it the next number in one series and an issue date, and serves it at /grid/:id with a share card. Postcards, prints and IG captions carry the number, date, link and QR code.",
+      "surfaces": {
+        "mac": "no",
+        "web": "ships"
+      }
+    },
+    {
       "id": "agent-access-twins",
       "name": "Sitemap, Markdown twins, and agent index",
       "area": "Discovery",

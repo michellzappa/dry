@@ -17,10 +17,18 @@ import {
   generateInstagramCaption,
   loadCanvasImage,
 } from "@/lib/studio-filter";
+import { drawQr, qrModules, qrSvgPath } from "@/lib/qr";
 import {
+  type IssuedGrid,
   type StudioGrid,
   type StudioGridSize,
   buildStudioGrids,
+  captionWithGrid,
+  fetchIssuedGrids,
+  formatGridNumber,
+  gridPlateKey,
+  issueStudioGrid,
+  shortGridUrl,
 } from "@/lib/studio-grids";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
 
@@ -32,6 +40,15 @@ const LAYOUTS: Array<{ id: CardGridLayout; label: string; cols: number; count: n
   { id: "3x3", label: "3×3", cols: 3, count: 9 },
   { id: "4x4", label: "4×4", cols: 4, count: 16 },
 ];
+
+function layoutLabelFor(size: number): string {
+  const side = Math.round(Math.sqrt(size));
+  return `${side}×${side}`;
+}
+
+function identityLineFor(issued: IssuedGrid): string {
+  return `${formatGridNumber(issued.number)} · ${layoutLabelFor(issued.size)} · ${issued.issuedAt}`;
+}
 
 interface StudioCardsClientProps {
   taxonomy: TaxonomyCatalog;
@@ -46,8 +63,9 @@ const EXPORT_SIZE = {
   print: { w: 4724, h: 5906 },
 } as const;
 
-const DRY_AMSTERDAM_QR_PATH =
-  "M1 1.5h7m1 0h2m2 0h2m4 0h7M1 2.5h1m5 0h1m5 0h2m2 0h1m1 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h4m2 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m2 0h2m2 0h2m3 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m2 0h2m2 0h2m3 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h1m3 0h1m1 0h1m3 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M17 8.5h1M1 9.5h1m1 0h1m3 0h2m1 0h1m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1M1 10.5h5m3 0h3m1 0h1m2 0h5m1 0h1m1 0h2M4 11.5h1m2 0h4m1 0h1m1 0h3m1 0h6m1 0h1M3 12.5h1m1 0h1m2 0h1m2 0h1m1 0h1m1 0h2m2 0h2m1 0h1M1 13.5h1m1 0h5m3 0h1m1 0h1m2 0h1m2 0h2m4 0h1M2 14.5h3m1 0h1m2 0h3m1 0h2m1 0h5m3 0h2M1 15.5h2m1 0h2m1 0h2m4 0h2m1 0h1m1 0h1m3 0h2m1 0h1M3 16.5h1m4 0h1m3 0h2m1 0h1m1 0h2m1 0h3M1 17.5h3m1 0h1m1 0h1m2 0h2m2 0h2m1 0h5m2 0h1M9 18.5h2m3 0h1m2 0h1m3 0h1m3 0h1M1 19.5h7m1 0h1m2 0h1m4 0h1m1 0h1m1 0h1m3 0h1M1 20.5h1m5 0h1m2 0h2m2 0h1m1 0h2m3 0h1m2 0h1M1 21.5h1m1 0h3m1 0h1m3 0h4m1 0h6m3 0h1M1 22.5h1m1 0h3m1 0h1m2 0h2m1 0h1m2 0h1m4 0h1m1 0h2M1 23.5h1m1 0h3m1 0h1m1 0h2m2 0h6m1 0h3m1 0h2M1 24.5h1m5 0h1m3 0h3m1 0h1m1 0h5M1 25.5h7m1 0h3m2 0h2m1 0h2m3 0h1m2 0h1";
+const SITE_URL = "https://dry.amsterdam";
+/** WhatsApp drops a link preview over about 300 KB. */
+const SHARE_IMAGE_MAX_BYTES = 290_000;
 
 export function StudioCardsClient({
   taxonomy,
@@ -65,6 +83,7 @@ export function StudioCardsClient({
   const [layout, setLayout] = useState<CardGridLayout>("3x3");
   const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
   const [activeGridId, setActiveGridId] = useState<string | null>(null);
+  const [issuedGrids, setIssuedGrids] = useState<IssuedGrid[]>([]);
   const [slotOffsets, setSlotOffsets] = useState<Record<number, number>>({});
   const [caption, setCaption] = useState("Vol. I (2024-2026)");
   const [igCaptionVariant, setIgCaptionVariant] = useState(0);
@@ -93,6 +112,13 @@ export function StudioCardsClient({
     loadWeatherData().then((d) => {
       if (active) setWeatherDataset(d);
     });
+    fetchIssuedGrids()
+      .then((g) => {
+        if (active) setIssuedGrids(g);
+      })
+      .catch(() => {
+        // Studio still works without issued numbers.
+      });
     return () => {
       active = false;
     };
@@ -118,6 +144,14 @@ export function StudioCardsClient({
     [specimens, layoutMeta.count, taxonomy]
   );
   const activeGrid = grids.find((g) => g.id === activeGridId) ?? null;
+  const activeIssued = useMemo<IssuedGrid | null>(() => {
+    if (!activeGrid) return null;
+    const key = gridPlateKey(activeGrid.plates.map((p) => p.id));
+    return issuedGrids.find((g) => gridPlateKey(g.plateIds) === key) ?? null;
+  }, [activeGrid, issuedGrids]);
+  const qrUrl = activeIssued?.url ?? SITE_URL;
+  const qr = useMemo(() => qrModules(qrUrl), [qrUrl]);
+  const identityLine = activeIssued ? identityLineFor(activeIssued) : null;
   const gridFamilyCount = useMemo(
     () => new Set(grids.map((g) => g.familyKey)).size,
     [grids]
@@ -180,17 +214,16 @@ export function StudioCardsClient({
   // Regenerate IG caption whenever active plates, filter, or style variant change
   useEffect(() => {
     if (isPostcard) return;
-    setIgCaptionText(
-      generateInstagramCaption(
-        activePlates,
-        filter,
-        taxonomy,
-        weatherDataset,
-        igCaptionVariant
-      )
+    const generated = generateInstagramCaption(
+      activePlates,
+      filter,
+      taxonomy,
+      weatherDataset,
+      igCaptionVariant
     );
+    setIgCaptionText(activeIssued ? captionWithGrid(generated, activeIssued) : generated);
     setCopiedCaption(false);
-  }, [isPostcard, activePlates, filter, taxonomy, weatherDataset, igCaptionVariant]);
+  }, [isPostcard, activePlates, filter, taxonomy, weatherDataset, igCaptionVariant, activeIssued]);
 
   const handleCopyIgCaption = async () => {
     if (!igCaptionText.trim()) return;
@@ -226,9 +259,23 @@ export function StudioCardsClient({
     }));
   };
 
-  const renderCardBlob = async (): Promise<{ blob: Blob; filename: string }> => {
-    const W = exportSize.w;
-    const H = exportSize.h;
+  const renderCardBlob = async ({
+    w = exportSize.w,
+    h = exportSize.h,
+    footer = hasFooter && includeFooterOnPng,
+    mime = "image/png",
+    quality,
+    issued = activeIssued,
+  }: {
+    w?: number;
+    h?: number;
+    footer?: boolean;
+    mime?: "image/png" | "image/jpeg";
+    quality?: number;
+    issued?: IssuedGrid | null;
+  } = {}): Promise<{ blob: Blob; filename: string }> => {
+    const W = w;
+    const H = h;
     const k = W / 1080;
     const canvas = document.createElement("canvas");
     canvas.width = W;
@@ -240,7 +287,7 @@ export function StudioCardsClient({
     ctx.fillRect(0, 0, W, H);
 
     const pad = Math.round((isPostcard ? 44 : isPrint ? 72 : 16) * k);
-    const footerH = hasFooter && includeFooterOnPng ? Math.round(52 * k) : 0;
+    const footerH = footer ? Math.round((issued ? 72 : 52) * k) : 0;
     const availW = W - pad * 2;
     const availH = H - pad * 2 - footerH;
     const cols = layoutMeta.cols;
@@ -276,25 +323,74 @@ export function StudioCardsClient({
       ctx.strokeRect(x + 0.5, y + 0.5, drawCellW - 1, drawCellH - 1);
     }
 
-    if (hasFooter && includeFooterOnPng) {
+    if (footer) {
       ctx.fillStyle = "#5a5a5a";
       ctx.font = `500 ${Math.round(22 * k)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textBaseline = "middle";
-      const footerY = H - pad / 2 - footerH / 2 + Math.round(8 * k);
+      const footerTop = startY + drawTotalH + Math.round(14 * k);
+      const footerY = footerTop + footerH / 2 - Math.round(7 * k);
+      const right = startX + drawTotalW;
       ctx.textAlign = "left";
-      ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY);
-      ctx.textAlign = "right";
-      ctx.fillText("dry.amsterdam  ·  @dry.ams", startX + drawTotalW, footerY);
+      if (issued) {
+        ctx.fillStyle = "#111111";
+        ctx.fillText(identityLineFor(issued), startX, footerY - Math.round(14 * k));
+        ctx.fillStyle = "#5a5a5a";
+        ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY + Math.round(16 * k));
+        const qrSize = footerH;
+        drawQr(ctx, qrModules(issued.url), right - qrSize, footerTop, qrSize);
+        ctx.textAlign = "right";
+        ctx.fillText(shortGridUrl(issued.url), right - qrSize - Math.round(14 * k), footerY);
+      } else {
+        ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY);
+        ctx.textAlign = "right";
+        ctx.fillText("dry.amsterdam  ·  @dry.ams", right, footerY);
+      }
     }
 
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/png")
+      canvas.toBlob(resolve, mime, quality)
     );
-    if (!blob) throw new Error("Failed to encode PNG");
-    const slug = activeGrid
-      ? `${activeGrid.familyKey.replace(/[^a-z0-9]+/gi, "-")}-${activeGrid.rank}`
-      : filter.bagOrigin || filter.bagColor || "amsterdam";
-    return { blob, filename: `dry-${slug}-${layout}-${W}x${H}.png` };
+    if (!blob) throw new Error("Failed to encode image");
+    const slug = issued
+      ? `grid-${String(issued.number).padStart(3, "0")}`
+      : activeGrid
+        ? `${activeGrid.familyKey.replace(/[^a-z0-9]+/gi, "-")}-${activeGrid.rank}`
+        : filter.bagOrigin || filter.bagColor || "amsterdam";
+    const ext = mime === "image/jpeg" ? "jpg" : "png";
+    return { blob, filename: `dry-${slug}-${layout}-${W}x${H}.${ext}` };
+  };
+
+  const blobToDataUrl = (blob: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Could not read image bytes."));
+      reader.readAsDataURL(blob);
+    });
+
+  /**
+   * Freezes the active strict grid on first export (adr/0009). Returns null
+   * for a free pick, or when issuing fails; the export still runs.
+   */
+  const ensureIssued = async (): Promise<IssuedGrid | null> => {
+    if (!activeGrid) return null;
+    if (activeIssued) return activeIssued;
+    try {
+      let share = await renderCardBlob({ w: 800, h: 1000, footer: false, mime: "image/jpeg", quality: 0.82, issued: null });
+      if (share.blob.size > SHARE_IMAGE_MAX_BYTES) {
+        share = await renderCardBlob({ w: 800, h: 1000, footer: false, mime: "image/jpeg", quality: 0.62, issued: null });
+      }
+      const issued = await issueStudioGrid(activeGrid, await blobToDataUrl(share.blob));
+      setIssuedGrids((prev) =>
+        prev.some((g) => g.id === issued.id) ? prev : [...prev, issued]
+      );
+      return issued;
+    } catch (err) {
+      setExportStatus(
+        `Not issued: ${err instanceof Error ? err.message : "unknown error"}. Exporting without a number.`
+      );
+      return null;
+    }
   };
 
   const handleDownloadIgPng = async () => {
@@ -302,7 +398,8 @@ export function StudioCardsClient({
     setIsExporting(true);
     setExportStatus(`Rendering ${exportSize.w}×${exportSize.h} PNG...`);
     try {
-      const { blob, filename } = await renderCardBlob();
+      const issued = await ensureIssued();
+      const { blob, filename } = await renderCardBlob({ issued });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -324,13 +421,14 @@ export function StudioCardsClient({
     setIsSendingToMurmur(true);
     setExportStatus("Rendering & sending to Murmur...");
     try {
-      const { blob, filename } = await renderCardBlob();
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = () => reject(new Error("Could not read PNG bytes."));
-        reader.readAsDataURL(blob);
-      });
+      const issued = await ensureIssued();
+      const { blob, filename } = await renderCardBlob({ issued });
+      const dataUrl = await blobToDataUrl(blob);
+      const baseCaption = igCaptionText.trim() || defaultAutoSubtitle;
+      const postCaption =
+        issued && !baseCaption.includes(issued.url.replace(/^https?:\/\//, ""))
+          ? captionWithGrid(baseCaption, issued)
+          : baseCaption;
       const resp = await fetch("/api/book/murmur", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -339,7 +437,7 @@ export function StudioCardsClient({
           contentType: "image/png",
           dataBase64: dataUrl,
           aspect: "4:5",
-          caption: igCaptionText.trim() || defaultAutoSubtitle,
+          caption: postCaption,
         }),
       });
       const json = (await resp.json().catch(() => null)) as {
@@ -436,6 +534,25 @@ export function StudioCardsClient({
           <span className="mono-meta text-xs text-[var(--ink-muted)]">
             {grids.length} grids from {gridFamilyCount} families
           </span>
+          {activeGrid && (
+            <span className="mono-meta basis-full text-xs text-[var(--ink-muted)]">
+              {activeIssued ? (
+                <>
+                  {identityLine} ·{" "}
+                  <a
+                    href={activeIssued.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-action"
+                  >
+                    {shortGridUrl(activeIssued.url)}
+                  </a>
+                </>
+              ) : (
+                "Not issued yet. The first export issues the next number."
+              )}
+            </span>
+          )}
         </div>
       )}
 
@@ -474,7 +591,11 @@ export function StudioCardsClient({
                   type="button"
                   className="action"
                   disabled={activePlates.length === 0}
-                  onClick={() => window.print()}
+                  onClick={async () => {
+                    await ensureIssued();
+                    // Let React paint the number and QR before the print dialog.
+                    window.setTimeout(() => window.print(), 120);
+                  }}
                 >
                   Print A6 Postcard PDF
                 </button>
@@ -590,8 +711,13 @@ export function StudioCardsClient({
             </div>
             {hasFooter && includeFooterOnPng && (
               <div className="mono-meta mt-3 flex items-baseline justify-between gap-2 text-[9px] text-[#5a5a5a]">
-                <span className="truncate">{caption || defaultAutoSubtitle}</span>
-                <span className="shrink-0">dry.amsterdam · @dry.ams</span>
+                <span className="truncate">
+                  {identityLine ? `${identityLine} · ` : ""}
+                  {caption || defaultAutoSubtitle}
+                </span>
+                <span className="shrink-0">
+                  {activeIssued ? shortGridUrl(activeIssued.url) : "dry.amsterdam · @dry.ams"}
+                </span>
               </div>
             )}
           </div>
@@ -609,6 +735,9 @@ export function StudioCardsClient({
                   <p className="text-xs font-semibold tracking-tight">
                     {siteCopy.siteName}
                   </p>
+                  {identityLine && (
+                    <p className="mono-meta text-[9px] text-[#111111]">{identityLine}</p>
+                  )}
                   <p className="mono-meta text-[9px] text-[#5a5a5a]">
                     {caption || defaultAutoSubtitle}
                   </p>
@@ -616,19 +745,19 @@ export function StudioCardsClient({
                 <div className="flex items-end gap-2.5">
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 27 27"
+                    viewBox={`0 0 ${qr.length + 2} ${qr.length + 2}`}
                     shapeRendering="crispEdges"
                     className="h-11 w-11 shrink-0 border border-black/15 bg-white"
                     role="img"
-                    aria-label="QR code for https://dry.amsterdam"
+                    aria-label={`QR code for ${qrUrl}`}
                   >
-                    <path fill="#ffffff" d="M0 0h27v27H0z" />
-                    <path stroke="#111111" d={DRY_AMSTERDAM_QR_PATH} />
+                    <path fill="#ffffff" d={`M0 0h${qr.length + 2}v${qr.length + 2}H0z`} />
+                    <path fill="#111111" d={qrSvgPath(qr)} />
                   </svg>
                   <div className="mono-meta space-y-0.5 text-[8px] leading-snug text-[#5a5a5a]">
                     <p>Electric bikes in Amsterdam with plastic bags over their saddles.</p>
                     <p className="pt-0.5 text-[#111111]">
-                      dry.amsterdam · @dry.ams
+                      {activeIssued ? shortGridUrl(activeIssued.url) : "dry.amsterdam · @dry.ams"}
                     </p>
                   </div>
                 </div>

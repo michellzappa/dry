@@ -1233,6 +1233,58 @@ async function pickShareImage(env, specimen) {
   return { path: `/media/${rel}`, width: 800, height: Math.round((800 * rawH) / rawW), alt: null };
 }
 
+function renderSiteHeader({ locale, enPath, nlPath, plateCount }) {
+  const copy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
+  const enSwitchClass =
+    locale === "en"
+      ? "font-medium text-[var(--ink-primary)]"
+      : "transition-colors hover:text-[var(--ink-primary)]";
+  const nlSwitchClass =
+    locale === "nl"
+      ? "font-medium text-[var(--ink-primary)]"
+      : "transition-colors hover:text-[var(--ink-primary)]";
+  return `    <header class="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
+        <div class="flex min-w-0 items-baseline gap-3 sm:gap-4">
+          <a href="${escapeHtml(localizePath("/", locale))}" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">${escapeHtml(copy.siteName)}</a>
+          <span class="mono-meta text-xs text-[var(--ink-muted)]">${escapeHtml(ui.nav.platesCount(plateCount))}</span>
+        </div>
+        <nav aria-label="${escapeHtml(ui.nav.primaryAria)}" class="flex items-center gap-4 text-sm text-[var(--ink-muted)] sm:gap-6">
+          <a href="${escapeHtml(localizePath("/", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
+          <a href="${escapeHtml(localizePath("/map", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.map)}</a>
+          <a href="${escapeHtml(localizePath("/about", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.about)}</a>
+          <span aria-label="${escapeHtml(ui.nav.languageSwitcherAria)}" class="mono-meta flex items-center gap-1.5 border-l border-[var(--line-hairline)] pl-3 text-xs sm:pl-4">
+            <a href="${escapeHtml(enPath)}" hreflang="en" lang="en"${locale === "en" ? ' aria-current="page"' : ""} class="${enSwitchClass}">EN</a>
+            <span aria-hidden="true" class="text-[var(--line-hairline)]">/</span>
+            <a href="${escapeHtml(nlPath)}" hreflang="nl" lang="nl"${locale === "nl" ? ' aria-current="page"' : ""} class="${nlSwitchClass}">NL</a>
+          </span>
+        </nav>
+      </div>
+    </header>`;
+}
+
+function renderSiteFooter({ locale, exportedDay }) {
+  const copy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
+  return `    <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
+      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
+        <p>${escapeHtml(copy.footerLine)}</p>
+        <div class="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span>${escapeHtml(ui.footer.updated(exportedDay))}</span>
+          <a href="${escapeHtml(copy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.authorName)}</a>
+          <a href="${escapeHtml(copy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(copy.instagramHandle)})</a>
+          <a href="${escapeHtml(copy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
+          <a href="${escapeHtml(localizePath("/about", locale))}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(ui.footer.about)}</a>
+          <a href="${escapeHtml(localizePath("/print", locale))}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.printWaitlist.link)}</a>
+          <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.contactLink)}</a>
+          <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
+          <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
+        </div>
+      </div>
+    </footer>`;
+}
+
 function renderSpecimenHtml({
   bundle,
   specimen,
@@ -1462,15 +1514,6 @@ function renderSpecimenHtml({
   const subtitleText = taxonomySubtitle ? `${capturedDay} · ${taxonomySubtitle}` : capturedDay;
   const navScript = `<script>(function(){var p=${JSON.stringify(prevUrl).replace(/</g, "\\u003c")},n=${JSON.stringify(nextUrl).replace(/</g, "\\u003c")};document.addEventListener("keydown",function(e){if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;var t=e.target;if(t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable))return;if(e.key==="ArrowLeft"&&p){location.href=p;}else if(e.key==="ArrowRight"&&n){location.href=n;}});})();</script>`;
 
-  const enSwitchClass =
-    locale === "en"
-      ? "font-medium text-[var(--ink-primary)]"
-      : "transition-colors hover:text-[var(--ink-primary)]";
-  const nlSwitchClass =
-    locale === "nl"
-      ? "font-medium text-[var(--ink-primary)]"
-      : "transition-colors hover:text-[var(--ink-primary)]";
-
   return `<!DOCTYPE html>
 <html lang="${locale}">
   <head>
@@ -1509,24 +1552,7 @@ function renderSpecimenHtml({
     ${stylesheetLinks}
   </head>
   <body class="flex min-h-screen flex-col antialiased">
-    <header class="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
-        <div class="flex min-w-0 items-baseline gap-3 sm:gap-4">
-          <a href="${escapeHtml(localizePath("/", locale))}" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">${escapeHtml(copy.siteName)}</a>
-          <span class="mono-meta text-xs text-[var(--ink-muted)]">${escapeHtml(ui.nav.platesCount(specimens.length))}</span>
-        </div>
-        <nav aria-label="${escapeHtml(ui.nav.primaryAria)}" class="flex items-center gap-4 text-sm text-[var(--ink-muted)] sm:gap-6">
-          <a href="${escapeHtml(localizePath("/", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
-          <a href="${escapeHtml(localizePath("/map", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.map)}</a>
-          <a href="${escapeHtml(localizePath("/about", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.about)}</a>
-          <span aria-label="${escapeHtml(ui.nav.languageSwitcherAria)}" class="mono-meta flex items-center gap-1.5 border-l border-[var(--line-hairline)] pl-3 text-xs sm:pl-4">
-            <a href="${escapeHtml(enPath)}" hreflang="en" lang="en"${locale === "en" ? ' aria-current="page"' : ""} class="${enSwitchClass}">EN</a>
-            <span aria-hidden="true" class="text-[var(--line-hairline)]">/</span>
-            <a href="${escapeHtml(nlPath)}" hreflang="nl" lang="nl"${locale === "nl" ? ' aria-current="page"' : ""} class="${nlSwitchClass}">NL</a>
-          </span>
-        </nav>
-      </div>
-    </header>
+${renderSiteHeader({ locale, enPath, nlPath, plateCount: specimens.length })}
     <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
       <div class="space-y-8">
         <nav aria-label="${escapeHtml(sUi.breadcrumbAria)}" class="text-xs text-[var(--ink-muted)]">
@@ -1562,23 +1588,326 @@ function renderSpecimenHtml({
         </div>
       </div>
     </main>
-    <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
-        <p>${escapeHtml(copy.footerLine)}</p>
-        <div class="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span>${escapeHtml(ui.footer.updated(exportedDay))}</span>
-          <a href="${escapeHtml(copy.authorUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.authorName)}</a>
-          <a href="${escapeHtml(copy.instagramUrl)}" target="_blank" rel="noopener noreferrer" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">Instagram (${escapeHtml(copy.instagramHandle)})</a>
-          <a href="${escapeHtml(copy.repoUrl)}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">GitHub</a>
-          <a href="${escapeHtml(localizePath("/about", locale))}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(ui.footer.about)}</a>
-          <a href="${escapeHtml(localizePath("/print", locale))}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.printWaitlist.link)}</a>
-          <a href="${escapeHtml(contactHref())}" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">${escapeHtml(copy.contactLink)}</a>
-          <a href="/feed.xml" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">RSS</a>
-          <a href="/llms.txt" class="underline underline-offset-2 hover:text-[var(--ink-primary)]">llms.txt</a>
+${renderSiteFooter({ locale, exportedDay })}
+    ${navScript}
+  </body>
+</html>
+`;
+}
+
+// Issued grids (adr/0009): frozen, numbered sets of plates in R2 data/grids.json.
+const GRIDS_KEY = "data/grids.json";
+const GRID_SIZES = new Set([4, 9, 16]);
+const GRID_ID_RE = /^[a-f0-9]{8}$/;
+const TAXONOMY_ID_RE = /^[a-z0-9-]{1,32}$/;
+const NON_STORE_ORIGINS = new Set(["other", "unbranded"]);
+
+async function readGrids(env) {
+  if (!env.MEDIA) return { grids: [], etag: null };
+  const obj = await env.MEDIA.get(GRIDS_KEY);
+  if (!obj) return { grids: [], etag: null };
+  try {
+    const parsed = JSON.parse(await obj.text());
+    return { grids: Array.isArray(parsed?.grids) ? parsed.grids : [], etag: obj.etag };
+  } catch {
+    return { grids: [], etag: obj.etag };
+  }
+}
+
+function amsterdamDay(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Amsterdam",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+function gridPlateKey(plateIds) {
+  return [...plateIds].sort().join(",");
+}
+
+function randomGridId(taken) {
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(4));
+    const id = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (!taken.has(id)) return id;
+  }
+}
+
+function parseGridRule(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const facing = raw.saddleFacing;
+  if (facing !== "left" && facing !== "right") return null;
+  const rule = { saddleFacing: facing };
+  for (const key of ["bagOrigin", "bagColor", "bikeBrand"]) {
+    const v = raw[key];
+    if (v === undefined || v === null || v === "") continue;
+    if (typeof v !== "string" || !TAXONOMY_ID_RE.test(v)) return null;
+    rule[key] = v;
+  }
+  if (Boolean(rule.bagOrigin) === Boolean(rule.bagColor)) return null;
+  return rule;
+}
+
+// Same family rule as web/lib/studio-grids.ts.
+function plateMatchesGridRule(specimen, rule) {
+  const t = specimen?.taxonomy || {};
+  if (t.saddleFacing !== rule.saddleFacing) return false;
+  if (rule.bagOrigin) {
+    if (t.bagOrigin !== rule.bagOrigin) return false;
+  } else {
+    if (t.bagOrigin && !NON_STORE_ORIGINS.has(t.bagOrigin)) return false;
+    if (t.bagColor !== rule.bagColor) return false;
+  }
+  return (t.bikeBrand || null) === (rule.bikeBrand || null);
+}
+
+function decodeJpegDataUrl(value) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return null;
+  let binary;
+  try {
+    binary = atob(match[1]);
+  } catch {
+    return null;
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  if (bytes.length < 3 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    return null;
+  }
+  return bytes;
+}
+
+function publicGrid(grid, origin) {
+  return {
+    id: grid.id,
+    number: grid.number,
+    size: grid.size,
+    rule: grid.rule,
+    plateIds: grid.plateIds,
+    issuedAt: grid.issuedAt,
+    url: `${origin}/grid/${grid.id}`,
+  };
+}
+
+async function handleGridIssue(request, env, origin) {
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed." }, 405);
+  }
+  if (!(await hasValidBookSession(request, env))) {
+    return jsonResponse({ error: "Unauthorized." }, 401);
+  }
+  if (!env.MEDIA) {
+    return jsonResponse({ error: "MEDIA R2 bucket binding is missing." }, 503);
+  }
+  let payload;
+  try {
+    payload = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON." }, 400);
+  }
+
+  const size = Number(payload?.size);
+  const rule = parseGridRule(payload?.rule);
+  const plateIds = Array.isArray(payload?.plateIds) ? payload.plateIds : null;
+  if (!GRID_SIZES.has(size) || !rule || !plateIds) {
+    return jsonResponse({ error: "Invalid size, rule or plates." }, 422);
+  }
+  if (
+    plateIds.length !== size ||
+    !plateIds.every((id) => typeof id === "string" && id.length <= 64) ||
+    new Set(plateIds).size !== size
+  ) {
+    return jsonResponse({ error: "Plate list does not fill the grid." }, 422);
+  }
+
+  const { bundle } = await readLiveBundle(env);
+  const byId = new Map((bundle.specimens || []).map((s) => [s.id, s]));
+  for (const id of plateIds) {
+    const specimen = byId.get(id);
+    if (!specimen) return jsonResponse({ error: `Plate ${id} is not live.` }, 422);
+    if (!plateMatchesGridRule(specimen, rule)) {
+      return jsonResponse({ error: `Plate ${id} does not match the grid rule.` }, 422);
+    }
+  }
+
+  const key = gridPlateKey(plateIds);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { grids, etag } = await readGrids(env);
+    const existing = grids.find((g) => gridPlateKey(g.plateIds || []) === key);
+    if (existing) {
+      return jsonResponse({ ok: true, created: false, grid: publicGrid(existing, origin) });
+    }
+
+    const shareBytes = decodeJpegDataUrl(payload?.shareImage);
+    if (!shareBytes || shareBytes.length > SHARE_IMAGE_MAX_BYTES) {
+      return jsonResponse({ error: "Share image must be a JPEG under 300 KB." }, 422);
+    }
+
+    const id = randomGridId(new Set(grids.map((g) => g.id)));
+    const number = grids.reduce((max, g) => Math.max(max, Number(g.number) || 0), 0) + 1;
+    const shareKey = `grids/${id}/share.jpg`;
+    const grid = {
+      id,
+      number,
+      size,
+      rule,
+      plateIds,
+      issuedAt: amsterdamDay(),
+      shareImage: shareKey,
+    };
+
+    await env.MEDIA.put(shareKey, shareBytes, {
+      httpMetadata: { contentType: "image/jpeg" },
+    });
+    const body = JSON.stringify({ version: 1, grids: [...grids, grid] }, null, 2);
+    const stored = await env.MEDIA.put(GRIDS_KEY, body, {
+      httpMetadata: { contentType: "application/json; charset=utf-8" },
+      ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
+    });
+    if (stored) {
+      return jsonResponse({ ok: true, created: true, grid: publicGrid(grid, origin) });
+    }
+    await env.MEDIA.delete(shareKey);
+  }
+  return jsonResponse({ error: "Grid store changed during issue. Try again." }, 409);
+}
+
+function formatGridRule(rule, taxonomy, locale) {
+  const g = getUiCopy(locale).grid;
+  const parts = [];
+  if (rule.bagOrigin) parts.push(labelFor(rule.bagOrigin, taxonomy.bagOrigin, locale));
+  if (rule.bagColor) parts.push(labelFor(rule.bagColor, taxonomy.bagColor, locale));
+  if (rule.bikeBrand) parts.push(labelFor(rule.bikeBrand, taxonomy.bikeBrand, locale));
+  parts.push(rule.saddleFacing === "left" ? g.facingLeft : g.facingRight);
+  return parts.join(" · ");
+}
+
+function renderGridHtml({ bundle, grid, plates, taxonomy, stylesheets, origin, locale }) {
+  const copy = getSiteCopy(locale);
+  const ui = getUiCopy(locale);
+  const g = ui.grid;
+  const side = Math.round(Math.sqrt(grid.size));
+  const sizeLabel = `${side}×${side}`;
+  const title = g.title(grid.number);
+  const ruleText = formatGridRule(grid.rule, taxonomy, locale);
+
+  const days = plates.map((p) => String(p.capturedAt || "").slice(0, 7)).filter(Boolean).sort();
+  const capturedSpan =
+    days.length === 0 ? null : days[0] === days[days.length - 1] ? days[0] : g.span(days[0], days[days.length - 1]);
+  const hoodCounts = new Map();
+  for (const p of plates) {
+    const hood = formatNeighborhood(p, locale);
+    hoodCounts.set(hood, (hoodCounts.get(hood) || 0) + 1);
+  }
+  const districts = [...hoodCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([h]) => h)
+    .join(", ");
+
+  const enPath = `/grid/${grid.id}`;
+  const nlPath = `/nl/grid/${grid.id}`;
+  const canonicalUrl = `${origin}${locale === "nl" ? nlPath : enPath}`;
+  const pageTitle = `${title} | ${copy.siteName}`;
+  const description = `${sizeLabel} · ${ruleText}. ${g.plateCount(plates.length)}.`;
+  const ogImageUrl = `${origin}/media/${grid.shareImage}`;
+  const exportedDay = String(bundle.exportedAt || "").slice(0, 10);
+
+  const stylesheetLinks = (stylesheets || [])
+    .map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`)
+    .join("\n    ");
+
+  const rows = [
+    [g.rows.size, sizeLabel],
+    [g.rows.rule, ruleText],
+    [g.rows.issued, grid.issuedAt],
+    ...(capturedSpan ? [[g.rows.captured, capturedSpan]] : []),
+    ...(districts ? [[g.rows.neighborhoods, districts]] : []),
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="flex items-baseline justify-between gap-4 py-2">\n` +
+        `  <dt class="text-[var(--ink-muted)]">${escapeHtml(label)}</dt>\n` +
+        `  <dd class="mono-meta text-right text-[var(--ink-primary)]">${escapeHtml(value)}</dd>\n` +
+        `</div>`
+    )
+    .join("\n            ");
+
+  const gapClass = side === 2 ? "gap-2" : side === 3 ? "gap-1.5" : "gap-1";
+  const tiles = plates
+    .map((p) => {
+      const href = localizePath(`/specimen/${publicSpecimenKey(p)}`, locale);
+      const src = `/media/${String(p.images.w800).replace(/^\/+/, "")}`;
+      const alt = formatSpecimenAlt(p, taxonomy, locale);
+      return `<a href="${escapeHtml(href)}" class="block aspect-[4/5] overflow-hidden border border-[var(--line-hairline)] bg-[var(--bg-surface)]"><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" class="h-full w-full object-cover"></a>`;
+    })
+    .join("\n              ");
+
+  return `<!DOCTYPE html>
+<html lang="${locale}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0b">
+    <title>${escapeHtml(pageTitle)}</title>
+    <meta name="description" content="${escapeHtml(description)}">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="${escapeHtml(copy.siteName)}">
+    <meta property="og:locale" content="${locale === "nl" ? "nl_NL" : "en_US"}">
+    <meta property="og:title" content="${escapeHtml(pageTitle)}">
+    <meta property="og:description" content="${escapeHtml(description)}">
+    <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
+    <meta property="og:image" content="${escapeHtml(ogImageUrl)}">
+    <meta property="og:image:width" content="800">
+    <meta property="og:image:height" content="1000">
+    <meta property="og:image:alt" content="${escapeHtml(description)}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${escapeHtml(pageTitle)}">
+    <meta name="twitter:description" content="${escapeHtml(description)}">
+    <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
+    <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+    <link rel="alternate" hreflang="en" href="${escapeHtml(origin + enPath)}">
+    <link rel="alternate" hreflang="nl" href="${escapeHtml(origin + nlPath)}">
+    <link rel="alternate" hreflang="x-default" href="${escapeHtml(origin + enPath)}">
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/apple-icon.png">
+    <script defer data-domain="${escapeHtml(copy.plausibleDomain)}" data-api="/api/event" src="/api/script.js"></script>
+    ${stylesheetLinks}
+  </head>
+  <body class="flex min-h-screen flex-col antialiased">
+${renderSiteHeader({ locale, enPath, nlPath, plateCount: (bundle.specimens || []).length })}
+    <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+      <div class="space-y-8">
+        <nav aria-label="${escapeHtml(ui.specimen.breadcrumbAria)}" class="text-xs text-[var(--ink-muted)]">
+          <a href="${escapeHtml(localizePath("/", locale))}" class="hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
+          <span class="mx-2">/</span>
+          <span class="text-[var(--ink-primary)]">${escapeHtml(title)}</span>
+        </nav>
+        <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div class="border border-[var(--line-hairline)] bg-[var(--bg-paper)] p-2 sm:p-3">
+            <div class="grid grid-cols-${side} ${gapClass}">
+              ${tiles}
+            </div>
+          </div>
+          <aside class="space-y-6">
+            <div>
+              <h1 class="text-xl font-semibold tracking-tight">${escapeHtml(title)}</h1>
+              <p class="mt-1 text-sm text-[var(--ink-muted)]">${escapeHtml(`${sizeLabel} · ${ruleText}`)}</p>
+            </div>
+            <dl class="divide-y divide-[var(--line-hairline)] border-y border-[var(--line-hairline)] text-xs">
+              ${rows}
+            </dl>
+          </aside>
         </div>
       </div>
-    </footer>
-    ${navScript}
+    </main>
+${renderSiteFooter({ locale, exportedDay })}
   </body>
 </html>
 `;
@@ -2075,6 +2404,22 @@ export default {
       });
     }
 
+    if (cleaned === "/api/grids/issue") {
+      return handleGridIssue(request, env, url.origin);
+    }
+
+    if (cleaned === "/api/grids.json") {
+      if (!isReadMethod) {
+        return jsonResponse({ error: "Method not allowed." }, 405);
+      }
+      const { grids } = await readGrids(env);
+      return jsonResponse(
+        { version: 1, grids: grids.map((grid) => publicGrid(grid, url.origin)) },
+        200,
+        { "Cache-Control": "public, max-age=0, must-revalidate" }
+      );
+    }
+
     // Public read-only projection of the current book dummy for the /print preview viewer.
     if (cleaned === "/api/book-preview.json") {
       if (!isReadMethod) {
@@ -2195,6 +2540,24 @@ export default {
     }
 
     // Public live R2 media variants.
+    const gridShareMatch = pathname.match(/^\/media\/grids\/([a-f0-9]{8})\/share\.jpg$/);
+    if (gridShareMatch) {
+      if (!isReadMethod || !env.MEDIA) {
+        return textResponse("Not found", "text/plain; charset=utf-8", 404);
+      }
+      const object = await env.MEDIA.get(`grids/${gridShareMatch[1]}/share.jpg`);
+      if (!object) {
+        return textResponse("Not found", "text/plain; charset=utf-8", 404, { cacheControl: "no-store" });
+      }
+      return withSecurityHeaders(
+        new Response(request.method === "HEAD" ? null : object.body, {
+          status: 200,
+          headers: { "Content-Type": "image/jpeg", ETag: object.httpEtag || "" },
+        }),
+        { cacheControl: "public, max-age=86400, immutable" }
+      );
+    }
+
     const publicMediaMatch = pathname.match(
       /^\/media\/images\/([a-z0-9-]{1,64})\/(master\.jpg|1600\.jpg|800\.jpg)$/
     );
@@ -2354,6 +2717,40 @@ export default {
           { includeVaryAccept: true, cacheControl: "public, max-age=0, must-revalidate" }
         );
       }
+    }
+
+    // Issued grid page (/grid/:id and /nl/grid/:id), adr/0009.
+    const gridRouteMatch = bareCleaned.match(/^\/grid\/([a-z0-9]+)$/i);
+    if (gridRouteMatch && isReadMethod) {
+      const gridId = gridRouteMatch[1].toLowerCase();
+      if (!GRID_ID_RE.test(gridId)) {
+        return handleNotFound(request, env, url.origin, { includeVaryAccept: true });
+      }
+      const [{ bundle }, { grids }, taxonomy, shellAssets] = await Promise.all([
+        readLiveBundle(env),
+        readGrids(env),
+        loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
+        loadInternalAssetJson(env, "/_shell-assets.json", url.origin, { stylesheets: [] }),
+      ]);
+      const grid = grids.find((item) => item.id === gridId);
+      if (!grid) {
+        return handleNotFound(request, env, url.origin, { includeVaryAccept: true });
+      }
+      const byId = new Map((bundle.specimens || []).map((s) => [s.id, s]));
+      const plates = (grid.plateIds || []).map((id) => byId.get(id)).filter(Boolean);
+      const html = renderGridHtml({
+        bundle,
+        grid,
+        plates,
+        taxonomy,
+        stylesheets: shellAssets.stylesheets || [],
+        origin: url.origin,
+        locale: routeLocale,
+      });
+      return textResponse(request.method === "HEAD" ? null : html, "text/html; charset=utf-8", 200, {
+        includeVaryAccept: true,
+        cacheControl: "public, max-age=0, must-revalidate",
+      });
     }
 
     // Dynamic SSR Specimen detail route (/specimen/:key and /nl/specimen/:key).
