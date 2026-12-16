@@ -226,3 +226,82 @@ export function printPixels(size: StudioGridSize): { w: number; h: number } {
     h: Math.round((p.hCm / 2.54) * p.dpi),
   };
 }
+
+/** "2024-05 to 2026-11", from the plates' capture months. */
+export function captureSpan(plates: BundleSpecimen[]): string | null {
+  const months = plates
+    .map((p) => p.capturedAt.slice(0, 7))
+    .filter((m) => m.length === 7)
+    .sort();
+  if (months.length === 0) return null;
+  const first = months[0];
+  const last = months[months.length - 1];
+  return first === last ? first : `${first} to ${last}`;
+}
+
+/** What a print carries on paper, under the grid. */
+export interface PrintMeta {
+  title: string;
+  lines: string[];
+  /** Short grid URL, or null before the grid is issued. */
+  url: string | null;
+  qrUrl: string | null;
+}
+
+export function printMetaFor(grid: StudioGrid, issued: IssuedGrid | null): PrintMeta {
+  const side = Math.round(Math.sqrt(grid.size));
+  const p = PRINT_SIZES[grid.size];
+  const rule = grid.label.replace("←", "facing left").replace("→", "facing right");
+  const span = captureSpan(grid.plates);
+  return {
+    title: issued ? formatGridNumber(issued.number) : "Grid No. ___",
+    lines: [
+      `${side}×${side} · ${p.wCm}×${p.hCm} cm · 1/1 · ${
+        issued ? `issued ${issued.issuedAt}` : "issued on first export"
+      }`,
+      span ? `${rule} · captured ${span}` : rule,
+    ],
+    url: issued ? shortGridUrl(issued.url) : null,
+    qrUrl: issued ? issued.url : null,
+  };
+}
+
+/**
+ * Footer proportions as a share of print width, shared by the canvas export
+ * and the on-screen previews.
+ */
+export const PRINT_FOOTER = {
+  height: 96 / 1080,
+  title: 26 / 1080,
+  line: 19 / 1080,
+  gapAboveGrid: 18 / 1080,
+};
+
+/**
+ * Print geometry as shares of print width (height is 1.25). The canvas
+ * export and the on-screen posters both read it, so they match.
+ */
+export function printLayout(cols: number) {
+  const pad = 72 / 1080;
+  const gap = (cols === 2 ? 16 : cols === 3 ? 12 : 10) / 1080;
+  const H = 1.25;
+  const availW = 1 - pad * 2;
+  const availH = H - pad * 2 - PRINT_FOOTER.height - PRINT_FOOTER.gapAboveGrid;
+  let cellW = (availW - gap * (cols - 1)) / cols;
+  const fullH = cellW * 1.25 * cols + gap * (cols - 1);
+  if (fullH > availH) cellW *= availH / fullH;
+  const gridW = cellW * cols + gap * (cols - 1);
+  const gridH = cellW * 1.25 * cols + gap * (cols - 1);
+  const blockH = gridH + PRINT_FOOTER.gapAboveGrid + PRINT_FOOTER.height;
+  const top = pad + (H - pad * 2 - blockH) / 2;
+  return {
+    gap,
+    cellW,
+    cellH: cellW * 1.25,
+    gridW,
+    gridH,
+    left: (1 - gridW) / 2,
+    top,
+    footerTop: top + gridH + PRINT_FOOTER.gapAboveGrid,
+  };
+}
