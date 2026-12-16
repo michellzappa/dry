@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { StudioFilterBar } from "@/components/StudioFilterBar";
+import { IndexSelect } from "@/components/ui/IndexSelect";
 import { labelFor, mediaUrlFor } from "@/lib/format";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 import siteCopy from "@/lib/site-copy.json";
@@ -16,6 +17,11 @@ import {
   generateInstagramCaption,
   loadCanvasImage,
 } from "@/lib/studio-filter";
+import {
+  type StudioGrid,
+  type StudioGridSize,
+  buildStudioGrids,
+} from "@/lib/studio-grids";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
 
 type CardGridLayout = "1x1" | "2x2" | "3x3" | "4x4";
@@ -30,8 +36,15 @@ const LAYOUTS: Array<{ id: CardGridLayout; label: string; cols: number; count: n
 interface StudioCardsClientProps {
   taxonomy: TaxonomyCatalog;
   mediaBaseUrl: string;
-  mode?: "postcard" | "post";
+  mode?: "postcard" | "post" | "print";
 }
+
+/** Export canvas per mode. Prints are 40×50 cm at 300 dpi. */
+const EXPORT_SIZE = {
+  postcard: { w: 1080, h: 1350 },
+  post: { w: 1080, h: 1350 },
+  print: { w: 4724, h: 5906 },
+} as const;
 
 const DRY_AMSTERDAM_QR_PATH =
   "M1 1.5h7m1 0h2m2 0h2m4 0h7M1 2.5h1m5 0h1m5 0h2m2 0h1m1 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h4m2 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m2 0h2m2 0h2m3 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m2 0h2m2 0h2m3 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h1m3 0h1m1 0h1m3 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M17 8.5h1M1 9.5h1m1 0h1m3 0h2m1 0h1m1 0h1m3 0h1m3 0h1m2 0h1m1 0h1M1 10.5h5m3 0h3m1 0h1m2 0h5m1 0h1m1 0h2M4 11.5h1m2 0h4m1 0h1m1 0h3m1 0h6m1 0h1M3 12.5h1m1 0h1m2 0h1m2 0h1m1 0h1m1 0h2m2 0h2m1 0h1M1 13.5h1m1 0h5m3 0h1m1 0h1m2 0h1m2 0h2m4 0h1M2 14.5h3m1 0h1m2 0h3m1 0h2m1 0h5m3 0h2M1 15.5h2m1 0h2m1 0h2m4 0h2m1 0h1m1 0h1m3 0h2m1 0h1M3 16.5h1m4 0h1m3 0h2m1 0h1m1 0h2m1 0h3M1 17.5h3m1 0h1m1 0h1m2 0h2m2 0h2m1 0h5m2 0h1M9 18.5h2m3 0h1m2 0h1m3 0h1m3 0h1M1 19.5h7m1 0h1m2 0h1m4 0h1m1 0h1m1 0h1m3 0h1M1 20.5h1m5 0h1m2 0h2m2 0h1m1 0h2m3 0h1m2 0h1M1 21.5h1m1 0h3m1 0h1m3 0h4m1 0h6m3 0h1M1 22.5h1m1 0h3m1 0h1m2 0h2m1 0h1m2 0h1m4 0h1m1 0h2M1 23.5h1m1 0h3m1 0h1m1 0h2m2 0h6m1 0h3m1 0h2M1 24.5h1m5 0h1m3 0h3m1 0h1m1 0h5M1 25.5h7m1 0h3m2 0h2m1 0h2m3 0h1m2 0h1";
@@ -42,6 +55,8 @@ export function StudioCardsClient({
   mode = "postcard",
 }: StudioCardsClientProps) {
   const isPostcard = mode === "postcard";
+  const isPrint = mode === "print";
+  const hasFooter = isPostcard || isPrint;
   const { bundle, isLoading } = useLiveArchive();
   const specimens = bundle.specimens;
 
@@ -49,6 +64,7 @@ export function StudioCardsClient({
   const [filter, setFilter] = useState<StudioFilterState>(DEFAULT_STUDIO_FILTER);
   const [layout, setLayout] = useState<CardGridLayout>("3x3");
   const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
+  const [activeGridId, setActiveGridId] = useState<string | null>(null);
   const [slotOffsets, setSlotOffsets] = useState<Record<number, number>>({});
   const [caption, setCaption] = useState("Vol. I (2024-2026)");
   const [igCaptionVariant, setIgCaptionVariant] = useState(0);
@@ -57,6 +73,7 @@ export function StudioCardsClient({
 
   const applyTheme = (theme: StudioThemePreset) => {
     setActiveThemeId(theme.id);
+    setActiveGridId(null);
     setLayout(theme.layout);
     setCaption(theme.caption);
     setFilter((prev) => ({
@@ -66,6 +83,7 @@ export function StudioCardsClient({
     }));
   };
   const [includeFooterOnPng, setIncludeFooterOnPng] = useState(isPostcard);
+  const exportSize = EXPORT_SIZE[mode];
   const [isExporting, setIsExporting] = useState(false);
   const [isSendingToMurmur, setIsSendingToMurmur] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -92,7 +110,55 @@ export function StudioCardsClient({
 
   const layoutMeta = LAYOUTS.find((l) => l.id === layout) ?? LAYOUTS[2];
 
+  const grids = useMemo<StudioGrid[]>(
+    () =>
+      layoutMeta.count > 1
+        ? buildStudioGrids(specimens, layoutMeta.count as StudioGridSize, taxonomy)
+        : [],
+    [specimens, layoutMeta.count, taxonomy]
+  );
+  const activeGrid = grids.find((g) => g.id === activeGridId) ?? null;
+  const gridFamilyCount = useMemo(
+    () => new Set(grids.map((g) => g.familyKey)).size,
+    [grids]
+  );
+
+  const applyGrid = (grid: StudioGrid | null) => {
+    setActiveGridId(grid?.id ?? null);
+    if (!grid) return;
+    setActiveThemeId(null);
+    setFilter((prev) => ({
+      ...DEFAULT_STUDIO_FILTER,
+      highResOnly: prev.highResOnly,
+      ...grid.filter,
+    }));
+  };
+
+  const stepGrid = (delta: number) => {
+    if (grids.length === 0) return;
+    const idx = activeGrid ? grids.indexOf(activeGrid) : -1;
+    const next = (idx + delta + grids.length) % grids.length;
+    applyGrid(grids[next]);
+  };
+
+  const changeLayout = (next: CardGridLayout) => {
+    setLayout(next);
+    const nextMeta = LAYOUTS.find((l) => l.id === next);
+    if (!activeGrid || !nextMeta || nextMeta.count === 1) {
+      setActiveGridId(null);
+      return;
+    }
+    // Keep the same family in the new size when it still fills a grid.
+    const sameFamily = buildStudioGrids(
+      specimens,
+      nextMeta.count as StudioGridSize,
+      taxonomy
+    ).find((g) => g.familyKey === activeGrid.familyKey);
+    setActiveGridId(sameFamily?.id ?? null);
+  };
+
   const activePlates = useMemo<BundleSpecimen[]>(() => {
+    if (activeGrid) return activeGrid.plates;
     if (pool.length === 0) return [];
     const chosen: BundleSpecimen[] = [];
     const used = new Set<string>();
@@ -109,7 +175,7 @@ export function StudioCardsClient({
       chosen.push(candidate);
     }
     return chosen;
-  }, [pool, layoutMeta.count, slotOffsets]);
+  }, [activeGrid, pool, layoutMeta.count, slotOffsets]);
 
   // Regenerate IG caption whenever active plates, filter, or style variant change
   useEffect(() => {
@@ -147,12 +213,13 @@ export function StudioCardsClient({
     }
     if (filter.weather === "dry") parts.push("Dry days");
     if (filter.weather === "rainy") parts.push("Rainy days");
+    if (activeGrid) return activeGrid.label;
     if (parts.length === 0) return `${pool.length} sightings in Amsterdam`;
     return `${parts.join(" · ")} · ${pool.length} sightings`;
-  }, [filter, taxonomy, pool.length]);
+  }, [filter, taxonomy, pool.length, activeGrid]);
 
   const handleCycleSlot = (slotIdx: number) => {
-    if (pool.length <= layoutMeta.count) return;
+    if (activeGrid || pool.length <= layoutMeta.count) return;
     setSlotOffsets((prev) => ({
       ...prev,
       [slotIdx]: (prev[slotIdx] ?? 0) + 1,
@@ -160,8 +227,9 @@ export function StudioCardsClient({
   };
 
   const renderCardBlob = async (): Promise<{ blob: Blob; filename: string }> => {
-    const W = 1080;
-    const H = 1350;
+    const W = exportSize.w;
+    const H = exportSize.h;
+    const k = W / 1080;
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -171,12 +239,12 @@ export function StudioCardsClient({
     ctx.fillStyle = "#f4f3ef";
     ctx.fillRect(0, 0, W, H);
 
-    const pad = isPostcard ? 44 : 16;
-    const footerH = isPostcard && includeFooterOnPng ? 52 : 0;
+    const pad = Math.round((isPostcard ? 44 : isPrint ? 72 : 16) * k);
+    const footerH = hasFooter && includeFooterOnPng ? Math.round(52 * k) : 0;
     const availW = W - pad * 2;
     const availH = H - pad * 2 - footerH;
     const cols = layoutMeta.cols;
-    const gap = cols === 1 ? 0 : cols === 2 ? 16 : cols === 3 ? 12 : 10;
+    const gap = Math.round((cols === 1 ? 0 : cols === 2 ? 16 : cols === 3 ? 12 : 10) * k);
 
     const cellW = Math.floor((availW - gap * (cols - 1)) / cols);
     const cellH = Math.floor(cellW * 1.25);
@@ -189,9 +257,12 @@ export function StudioCardsClient({
     const startX = Math.floor((W - drawTotalW) / 2);
     const startY = Math.floor(pad + (availH - drawTotalH) / 2);
 
-    const urls = activePlates.map((s) =>
-      mediaUrlFor(cols <= 2 ? s.images.w1600 : s.images.w800, mediaBaseUrl)
-    );
+    const urls = activePlates.map((s) => {
+      const cellPx = drawCellW;
+      const src =
+        cellPx > 1600 ? s.images.master : cellPx > 800 ? s.images.w1600 : s.images.w800;
+      return mediaUrlFor(src, mediaBaseUrl);
+    });
     const imgs = await Promise.all(urls.map(loadCanvasImage));
 
     for (let i = 0; i < imgs.length; i += 1) {
@@ -201,15 +272,15 @@ export function StudioCardsClient({
       const y = startY + r * (drawCellH + gap);
       drawCoverImage(ctx, imgs[i], x, y, drawCellW, drawCellH);
       ctx.strokeStyle = "rgba(17, 17, 17, 0.12)";
-      ctx.lineWidth = 1;
+      ctx.lineWidth = Math.max(1, Math.round(k));
       ctx.strokeRect(x + 0.5, y + 0.5, drawCellW - 1, drawCellH - 1);
     }
 
-    if (isPostcard && includeFooterOnPng) {
+    if (hasFooter && includeFooterOnPng) {
       ctx.fillStyle = "#5a5a5a";
-      ctx.font = "500 22px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.font = `500 ${Math.round(22 * k)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textBaseline = "middle";
-      const footerY = H - pad / 2 - footerH / 2 + 8;
+      const footerY = H - pad / 2 - footerH / 2 + Math.round(8 * k);
       ctx.textAlign = "left";
       ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY);
       ctx.textAlign = "right";
@@ -220,14 +291,16 @@ export function StudioCardsClient({
       canvas.toBlob(resolve, "image/png")
     );
     if (!blob) throw new Error("Failed to encode PNG");
-    const slug = filter.bagOrigin || filter.bagColor || "amsterdam";
-    return { blob, filename: `dry-${slug}-${layout}-1080x1350.png` };
+    const slug = activeGrid
+      ? `${activeGrid.familyKey.replace(/[^a-z0-9]+/gi, "-")}-${activeGrid.rank}`
+      : filter.bagOrigin || filter.bagColor || "amsterdam";
+    return { blob, filename: `dry-${slug}-${layout}-${W}x${H}.png` };
   };
 
   const handleDownloadIgPng = async () => {
     if (activePlates.length === 0 || isExporting) return;
     setIsExporting(true);
-    setExportStatus("Rendering 1080×1350 PNG...");
+    setExportStatus(`Rendering ${exportSize.w}×${exportSize.h} PNG...`);
     try {
       const { blob, filename } = await renderCardBlob();
       const url = URL.createObjectURL(blob);
@@ -236,7 +309,7 @@ export function StudioCardsClient({
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      setExportStatus("Downloaded 1080×1350 PNG.");
+      setExportStatus(`Downloaded ${exportSize.w}×${exportSize.h} PNG.`);
     } catch (err) {
       setExportStatus(
         err instanceof Error ? err.message : "Could not render PNG."
@@ -324,26 +397,64 @@ export function StudioCardsClient({
         filter={filter}
         onChange={(next) => {
           setActiveThemeId(null);
+          setActiveGridId(null);
           setFilter(next);
         }}
       />
 
+      {/* Strict grids: same facing, bag and bike in every cell */}
+      {layoutMeta.count > 1 && (
+        <div className="no-print flex flex-wrap items-end gap-3">
+          <div className="min-w-[18rem] flex-1 sm:max-w-md">
+            <IndexSelect
+              label={`Grids ${layoutMeta.label}`}
+              value={activeGridId ?? ""}
+              onChange={(id) => applyGrid(grids.find((g) => g.id === id) ?? null)}
+              emptyLabel="Free pick"
+              options={grids.map((g) => ({
+                value: g.id,
+                label: `${g.label} · ${g.rank}/${g.familyGrids}`,
+              }))}
+            />
+          </div>
+          <button
+            type="button"
+            className="text-action"
+            disabled={grids.length === 0}
+            onClick={() => stepGrid(-1)}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            className="text-action"
+            disabled={grids.length === 0}
+            onClick={() => stepGrid(1)}
+          >
+            Next
+          </button>
+          <span className="mono-meta text-xs text-[var(--ink-muted)]">
+            {grids.length} grids from {gridFamilyCount} families
+          </span>
+        </div>
+      )}
+
       {/* Layout + export controls */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-hairline)] pb-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="meta-label mr-1">Grid</span>
+          <span className="meta-label mr-1">Size</span>
           {LAYOUTS.map((l) => (
             <button
               key={l.id}
               type="button"
               className="choice"
               data-active={layout === l.id ? "true" : "false"}
-              onClick={() => setLayout(l.id)}
+              onClick={() => changeLayout(l.id)}
             >
               {l.label}
             </button>
           ))}
-          {isPostcard && (
+          {hasFooter && (
             <button
               type="button"
               className="toggle ml-2"
@@ -356,23 +467,29 @@ export function StudioCardsClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isPostcard ? (
+          {hasFooter ? (
             <>
+              {isPostcard && (
+                <button
+                  type="button"
+                  className="action"
+                  disabled={activePlates.length === 0}
+                  onClick={() => window.print()}
+                >
+                  Print A6 Postcard PDF
+                </button>
+              )}
               <button
                 type="button"
-                className="action"
-                disabled={activePlates.length === 0}
-                onClick={() => window.print()}
-              >
-                Print A6 Postcard PDF
-              </button>
-              <button
-                type="button"
-                className="choice"
+                className={isPrint ? "action" : "choice"}
                 disabled={isExporting || activePlates.length === 0}
                 onClick={handleDownloadIgPng}
               >
-                {isExporting ? "Rendering..." : "Download Front PNG"}
+                {isExporting
+                  ? "Rendering..."
+                  : isPrint
+                    ? "Download 300 dpi PNG"
+                    : "Download Front PNG"}
               </button>
             </>
           ) : (
@@ -398,8 +515,8 @@ export function StudioCardsClient({
         </div>
       </div>
 
-      {/* Editable caption line (postcard mode only) */}
-      {isPostcard ? (
+      {/* Editable caption line (postcard and print) */}
+      {hasFooter ? (
         <div className="no-print flex flex-wrap items-center gap-3">
           <label className="meta-label shrink-0" htmlFor="studio-card-caption">
             Card caption
@@ -429,11 +546,16 @@ export function StudioCardsClient({
         {/* FRONT (4:5 / A6 portrait) */}
         <div className="space-y-2">
           <p className="no-print meta-label">
-            {isPostcard ? "Front (click any plate to swap)" : "1080×1350 IG Grid (click any plate to swap)"}
+            {isPostcard
+              ? "Front"
+              : isPrint
+                ? "40×50 cm print"
+                : "1080×1350 IG grid"}
+            {activeGrid ? "" : " (click any plate to swap)"}
           </p>
           <div
             className={`postcard-print-page flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[#f4f3ef] text-[#111111] ${
-              isPostcard ? "p-4 sm:p-6" : "p-2"
+              isPostcard ? "p-4 sm:p-6" : isPrint ? "p-6 sm:p-8" : "p-2"
             }`}
           >
             <div
@@ -466,7 +588,7 @@ export function StudioCardsClient({
                 </button>
               ))}
             </div>
-            {isPostcard && includeFooterOnPng && (
+            {hasFooter && includeFooterOnPng && (
               <div className="mono-meta mt-3 flex items-baseline justify-between gap-2 text-[9px] text-[#5a5a5a]">
                 <span className="truncate">{caption || defaultAutoSubtitle}</span>
                 <span className="shrink-0">dry.amsterdam · @dry.ams</span>
