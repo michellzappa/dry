@@ -47,7 +47,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - `macos/project.yml` is the source of truth for XcodeGen. Never edit `.xcodeproj` by hand.
 - The Mac app version is in `VERSION` (house [versioning standard](https://github.com/michellzappa/factory/blob/main/standards/versioning.md)). The build number is the commit count. `vendor/factory/version.mjs --xcconfig` writes the gitignored `macos/Version.xcconfig`. Never write a version or build number in `project.yml`. Change `VERSION` only when mz names a new version.
 - Run heavy `xcodebuild` commands on `mz-mini` through `remote-build`. Do not run heavy Xcode builds on the laptop.
-- `web/` uses `pnpm`, Next.js App Router (`output: "export"`), React 19, TypeScript, Tailwind CSS, and Zod. Runtime scripts use Node built-ins; build-time share cards use `satori`, `@resvg/resvg-js`, `jpeg-js`, and `@fontsource/inter`.
+- `web/` uses `pnpm`, Next.js App Router (`output: "export"`), React 19, TypeScript, Tailwind CSS, and Zod. Runtime scripts use Node built-ins; build-time share cards use `satori`, `@resvg/resvg-js`, `jpeg-js`, and `@fontsource/inter`. Studio draws grid QR codes with `qrcode-generator`.
 - `macos/` uses zero third-party Swift dependencies.
 
 ## Traps
@@ -59,5 +59,6 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - **Publish by default.** Every non-excluded Specimen is live. Do not add a manual approval gate before publishing.
 - **Public IDs.** The site never shows `dry-0001` slugs or numbering. Public routes use the opaque 8-character ID; old slug URLs redirect with `301`.
 - **Faceted counts.** Filter option counts on Mac and web apply every other active filter. Keep both surfaces on the same rule when filters change.
+- **Issued grids are frozen.** A grid's number, ID and plates never change after issue ([adr/0009](adr/0009-issued-grids.md)). The grid family rule lives twice: `web/lib/studio-grids.ts` builds grids and `plateMatchesGridRule` in `web/worker/index.js` checks them. Change both together.
 - **Effective tags are shared.** The Mac grid, the web filters and `specimens.json` all read `WebPlateBuilder.resolveEffectiveTags`. Change the publish thresholds there, nowhere else.
 - **Swift 6.0 CI type-checker.** The macOS CI job (`macos-15`, `swift test`) uses an older toolchain than the laptop. Long chained expressions can time out its type-checker. Split them into named intermediate values.

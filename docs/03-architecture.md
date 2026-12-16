@@ -25,12 +25,12 @@ dry/
 │       ├── DryCoreTests/  # Pure unit tests with zero live Photos dependency
 │       └── DryAppUITests/ # In-memory SwiftData, Centaur correction, Bag ML and live publish tests
 └── web/                   # Next.js shell, live data components, and Cloudflare Worker
-    ├── app/               # Static shell pages (/, /map, /about) and fallback /specimen/[slug]
+    ├── app/               # Static shell pages (/, /map, /about), Studio (/studio/*) and fallback /specimen/[slug]
     ├── components/        # LiveArchiveProvider, ArchiveGridClient, AmsterdamMapClient, AboutStatsClient, AboutMLShowcase, SiteHeader, SiteFooter
     ├── data/              # Fallback specimens.json, taxonomy.json, amsterdam-buurten.json
     ├── lib/               # Zod schemas, archive loaders, formatting, site-copy.json
     ├── scripts/           # validate-bundle, postbuild, og-cards, sync-geo, check-live
-    ├── worker/index.js    # Cloudflare Worker: R2 live API and media, publish API, SSR specimen pages, Markdown twins, analytics proxy
+    ├── worker/index.js    # Cloudflare Worker: R2 live API and media, publish API, SSR specimen and grid pages, grid issue API, Markdown twins, analytics proxy
     └── wrangler.jsonc
 ```
 

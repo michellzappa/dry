@@ -251,6 +251,20 @@ export interface UiCopy {
       coverLabel: string;
     };
   };
+  grid: {
+    title: (n: number) => string;
+    plateCount: (n: number) => string;
+    span: (from: string, to: string) => string;
+    facingLeft: string;
+    facingRight: string;
+    rows: {
+      size: string;
+      rule: string;
+      issued: string;
+      captured: string;
+      neighborhoods: string;
+    };
+  };
   specimen: {
     breadcrumbAria: string;
     fullPlateJpeg: string;
@@ -475,6 +489,20 @@ const UI_COPY: Record<Locale, UiCopy> = {
         coverLabel: "Cover",
       },
     },
+    grid: {
+      title: (n) => `Grid No. ${String(n).padStart(3, "0")}`,
+      plateCount: (n) => `${n} plates`,
+      span: (from, to) => `${from} to ${to}`,
+      facingLeft: "facing left",
+      facingRight: "facing right",
+      rows: {
+        size: "Size",
+        rule: "Rule",
+        issued: "Issued",
+        captured: "Captured",
+        neighborhoods: "Neighborhoods",
+      },
+    },
     specimen: {
       breadcrumbAria: "Breadcrumb",
       fullPlateJpeg: "Full plate JPEG",
@@ -696,6 +724,20 @@ const UI_COPY: Record<Locale, UiCopy> = {
         keyboardHint: "Gebruik pijltjestoetsen of klik op een pagina om te bladeren.",
         blankPage: "Blanco pagina",
         coverLabel: "Omslag",
+      },
+    },
+    grid: {
+      title: (n) => `Grid nr. ${String(n).padStart(3, "0")}`,
+      plateCount: (n) => `${n} platen`,
+      span: (from, to) => `${from} tot ${to}`,
+      facingLeft: "naar links",
+      facingRight: "naar rechts",
+      rows: {
+        size: "Formaat",
+        rule: "Regel",
+        issued: "Uitgegeven",
+        captured: "Gefotografeerd",
+        neighborhoods: "Buurten",
       },
     },
     specimen: {

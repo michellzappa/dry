@@ -142,3 +142,68 @@ export function buildStudioGrids(
   }
   return grids;
 }
+
+/** A grid frozen by the Worker (adr/0009). */
+export interface IssuedGrid {
+  id: string;
+  number: number;
+  size: StudioGridSize;
+  plateIds: string[];
+  issuedAt: string;
+  url: string;
+}
+
+export function gridPlateKey(plateIds: string[]): string {
+  return [...plateIds].sort().join(",");
+}
+
+export function formatGridNumber(n: number): string {
+  return `Grid No. ${String(n).padStart(3, "0")}`;
+}
+
+/** dry.amsterdam/grid/<id>, without the scheme, for print. */
+export function shortGridUrl(url: string): string {
+  return url.replace(/^https?:\/\//, "");
+}
+
+export async function fetchIssuedGrids(): Promise<IssuedGrid[]> {
+  const resp = await fetch("/api/grids.json", { cache: "no-store" });
+  if (!resp.ok) return [];
+  const json = (await resp.json().catch(() => null)) as { grids?: IssuedGrid[] } | null;
+  return Array.isArray(json?.grids) ? json.grids : [];
+}
+
+export async function issueStudioGrid(
+  grid: StudioGrid,
+  shareImage: string
+): Promise<IssuedGrid> {
+  const resp = await fetch("/api/grids/issue", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      size: grid.size,
+      rule: grid.filter,
+      plateIds: grid.plates.map((p) => p.id),
+      shareImage,
+    }),
+  });
+  const json = (await resp.json().catch(() => null)) as {
+    ok?: boolean;
+    grid?: IssuedGrid;
+    error?: string;
+  } | null;
+  if (!resp.ok || !json?.ok || !json.grid) {
+    throw new Error(json?.error || `Issue returned HTTP ${resp.status}`);
+  }
+  return json.grid;
+}
+
+/** Replaces the caption's closing link line with the grid number and URL. */
+export function captionWithGrid(caption: string, issued: IssuedGrid): string {
+  const identity = `${formatGridNumber(issued.number)} · ${issued.issuedAt}\n${shortGridUrl(issued.url)}`;
+  const lines = caption.trimEnd().split("\n");
+  if (lines.length > 0 && lines[lines.length - 1].startsWith("dry.amsterdam")) {
+    lines.pop();
+  }
+  return `${lines.join("\n").trimEnd()}\n\n${identity}`;
+}
