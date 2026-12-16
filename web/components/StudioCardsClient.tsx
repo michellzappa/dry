@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { StudioFilterBar } from "@/components/StudioFilterBar";
 import { PrintPoster } from "@/components/PrintPoster";
@@ -24,6 +24,7 @@ import {
   type IssuedGrid,
   type StudioGrid,
   type StudioGridSize,
+  buildPrintableGrids,
   buildStudioGrids,
   captionWithGrid,
   cleanSourceTag,
@@ -35,6 +36,7 @@ import {
   PRINT_SIZES,
   printLayout,
   printMetaFor,
+  printCount,
   printPixels,
   shortGridUrl,
   taggedUrl,
@@ -150,13 +152,23 @@ export function StudioCardsClient({
 
   const layoutMeta = LAYOUTS.find((l) => l.id === layout) ?? LAYOUTS[2];
 
-  const grids = useMemo<StudioGrid[]>(
-    () =>
-      layoutMeta.count > 1
-        ? buildStudioGrids(specimens, layoutMeta.count as StudioGridSize, taxonomy)
-        : [],
-    [specimens, layoutMeta.count, taxonomy]
+  // Prints follow the photo budget: Studio offers only grids whose plates are
+  // in no print of this size yet. Posts and postcards may reuse any plate.
+  const gridsFor = useCallback(
+    (size: StudioGridSize) =>
+      isPrint
+        ? buildPrintableGrids(specimens, size, taxonomy, issuedGrids)
+        : buildStudioGrids(specimens, size, taxonomy),
+    [isPrint, specimens, taxonomy, issuedGrids]
   );
+  const grids = useMemo<StudioGrid[]>(
+    () => (layoutMeta.count > 1 ? gridsFor(layoutMeta.count as StudioGridSize) : []),
+    [gridsFor, layoutMeta.count]
+  );
+  const printedAtSize =
+    isPrint && layoutMeta.count > 1
+      ? printCount(issuedGrids, layoutMeta.count as StudioGridSize)
+      : 0;
   const activeGrid = grids.find((g) => g.id === activeGridId) ?? null;
   const activeIssued = useMemo<IssuedGrid | null>(() => {
     if (!activeGrid) return null;
@@ -198,11 +210,9 @@ export function StudioCardsClient({
       return;
     }
     // Keep the same family in the new size when it still fills a grid.
-    const sameFamily = buildStudioGrids(
-      specimens,
-      nextMeta.count as StudioGridSize,
-      taxonomy
-    ).find((g) => g.familyKey === activeGrid.familyKey);
+    const sameFamily = gridsFor(nextMeta.count as StudioGridSize).find(
+      (g) => g.familyKey === activeGrid.familyKey
+    );
     setActiveGridId(sameFamily?.id ?? null);
   };
 
@@ -433,15 +443,22 @@ export function StudioCardsClient({
    */
   const ensureIssued = async (): Promise<IssuedGrid | null> => {
     if (!activeGrid) return null;
-    if (activeIssued) return activeIssued;
+    // A print export also marks the grid as a print, which spends its plates.
+    if (activeIssued && (!isPrint || activeIssued.print)) return activeIssued;
     try {
-      let share = await renderCardBlob({ w: 800, h: 1000, footer: false, mime: "image/jpeg", quality: 0.82, issued: null });
-      if (share.blob.size > SHARE_IMAGE_MAX_BYTES) {
-        share = await renderCardBlob({ w: 800, h: 1000, footer: false, mime: "image/jpeg", quality: 0.62, issued: null });
+      let shareImage = "";
+      if (!activeIssued) {
+        let share = await renderCardBlob({ w: 800, h: 1000, footer: false, mime: "image/jpeg", quality: 0.82, issued: null });
+        if (share.blob.size > SHARE_IMAGE_MAX_BYTES) {
+          share = await renderCardBlob({ w: 800, h: 1000, footer: false, mime: "image/jpeg", quality: 0.62, issued: null });
+        }
+        shareImage = await blobToDataUrl(share.blob);
       }
-      const issued = await issueStudioGrid(activeGrid, await blobToDataUrl(share.blob));
+      const issued = await issueStudioGrid(activeGrid, shareImage, { print: isPrint });
       setIssuedGrids((prev) =>
-        prev.some((g) => g.id === issued.id) ? prev : [...prev, issued]
+        prev.some((g) => g.id === issued.id)
+          ? prev.map((g) => (g.id === issued.id ? issued : g))
+          : [...prev, issued]
       );
       return issued;
     } catch (err) {
@@ -470,7 +487,15 @@ export function StudioCardsClient({
       a.download = filename;
       a.click();
       URL.revokeObjectURL(url);
-      setExportStatus(`Downloaded ${exportSize.w}×${exportSize.h} PNG.`);
+      if (isPrint && issued) {
+        // Its plates are spent at this size, so the picker moves on.
+        setActiveGridId(null);
+        setExportStatus(
+          `Printed ${formatGridNumber(issued.number)}. Its plates go in no other ${layoutLabelFor(issued.size)} print.`
+        );
+      } else {
+        setExportStatus(`Downloaded ${exportSize.w}×${exportSize.h} PNG.`);
+      }
     } catch (err) {
       setExportStatus(
         err instanceof Error ? err.message : "Could not render PNG."
@@ -596,7 +621,9 @@ export function StudioCardsClient({
             Next
           </button>
           <span className="mono-meta text-xs text-[var(--ink-muted)]">
-            {grids.length} grids from {gridFamilyCount} families
+            {isPrint
+              ? `${grids.length} prints left at this size · ${printedAtSize} printed`
+              : `${grids.length} grids from ${gridFamilyCount} families`}
           </span>
           {activeGrid && (
             <span className="mono-meta basis-full text-xs text-[var(--ink-muted)]">

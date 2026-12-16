@@ -8,7 +8,7 @@ import {
   PRINT_SIZES,
   type StudioGrid,
   type StudioGridSize,
-  buildStudioGrids,
+  buildPrintableGrids,
   gridPlateKey,
   printMetaFor,
 } from "@/lib/studio-grids";
@@ -38,7 +38,9 @@ export function StudioWallPreview({
     return issuedGrids.find((g) => gridPlateKey(g.plateIds) === key) ?? null;
   };
   const prints = useMemo(() => {
-    const bySize = SIZES.map((size) => buildStudioGrids(specimens, size, taxonomy));
+    const bySize = SIZES.map((size) =>
+      buildPrintableGrids(specimens, size, taxonomy, issuedGrids)
+    );
     const key = familyKey ?? bySize[2][0]?.familyKey ?? null;
     return SIZES.map((size, i) => {
       const grids = bySize[i];
@@ -46,7 +48,7 @@ export function StudioWallPreview({
         grids.find((g) => g.familyKey === key) ?? grids[0];
       return { size, grid };
     });
-  }, [specimens, taxonomy, familyKey]);
+  }, [specimens, taxonomy, familyKey, issuedGrids]);
 
   const totalCm =
     SIZES.reduce((sum, s) => sum + PRINT_SIZES[s].wCm, 0) + WALL_GAP_CM * (SIZES.length - 1);

@@ -1689,8 +1689,40 @@ function publicGrid(grid, origin) {
     rule: grid.rule,
     plateIds: grid.plateIds,
     issuedAt: grid.issuedAt,
+    print: grid.print === true,
     url: `${origin}/grid/${grid.id}`,
   };
+}
+
+// Photo budget (docs/08-editions.md): a plate appears in at most one print of
+// each size. Returns the print that already holds one of these plates.
+function printConflict(grids, size, plateIds, selfId) {
+  const wanted = new Set(plateIds);
+  return (
+    grids.find(
+      (g) =>
+        g.print === true &&
+        g.id !== selfId &&
+        Number(g.size) === size &&
+        (g.plateIds || []).some((id) => wanted.has(id))
+    ) || null
+  );
+}
+
+function printConflictResponse(conflict) {
+  const number = String(conflict.number).padStart(3, "0");
+  return jsonResponse(
+    { error: `A plate is already in print Grid No. ${number}. Each plate goes in one print per size.` },
+    409
+  );
+}
+
+async function writeGrids(env, grids, etag) {
+  const body = JSON.stringify({ version: 1, grids }, null, 2);
+  return env.MEDIA.put(GRIDS_KEY, body, {
+    httpMetadata: { contentType: "application/json; charset=utf-8" },
+    ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
+  });
 }
 
 async function handleGridIssue(request, env, origin) {
@@ -1711,6 +1743,7 @@ async function handleGridIssue(request, env, origin) {
   }
 
   const size = Number(payload?.size);
+  const asPrint = payload?.print === true;
   const rule = parseGridRule(payload?.rule);
   const plateIds = Array.isArray(payload?.plateIds) ? payload.plateIds : null;
   if (!GRID_SIZES.has(size) || !rule || !plateIds) {
@@ -1739,7 +1772,22 @@ async function handleGridIssue(request, env, origin) {
     const { grids, etag } = await readGrids(env);
     const existing = grids.find((g) => gridPlateKey(g.plateIds || []) === key);
     if (existing) {
-      return jsonResponse({ ok: true, created: false, grid: publicGrid(existing, origin) });
+      if (!asPrint || existing.print === true) {
+        return jsonResponse({ ok: true, created: false, grid: publicGrid(existing, origin) });
+      }
+      // A grid issued by a postcard or post becomes a print.
+      const conflict = printConflict(grids, size, existing.plateIds || [], existing.id);
+      if (conflict) return printConflictResponse(conflict);
+      const printed = { ...existing, print: true, printedAt: amsterdamDay() };
+      const next = grids.map((g) => (g.id === existing.id ? printed : g));
+      if (await writeGrids(env, next, etag)) {
+        return jsonResponse({ ok: true, created: false, grid: publicGrid(printed, origin) });
+      }
+      continue;
+    }
+    if (asPrint) {
+      const conflict = printConflict(grids, size, plateIds, null);
+      if (conflict) return printConflictResponse(conflict);
     }
 
     const shareBytes = decodeJpegDataUrl(payload?.shareImage);
@@ -1758,17 +1806,13 @@ async function handleGridIssue(request, env, origin) {
       plateIds,
       issuedAt: amsterdamDay(),
       shareImage: shareKey,
+      ...(asPrint ? { print: true, printedAt: amsterdamDay() } : {}),
     };
 
     await env.MEDIA.put(shareKey, shareBytes, {
       httpMetadata: { contentType: "image/jpeg" },
     });
-    const body = JSON.stringify({ version: 1, grids: [...grids, grid] }, null, 2);
-    const stored = await env.MEDIA.put(GRIDS_KEY, body, {
-      httpMetadata: { contentType: "application/json; charset=utf-8" },
-      ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
-    });
-    if (stored) {
+    if (await writeGrids(env, [...grids, grid], etag)) {
       return jsonResponse({ ok: true, created: true, grid: publicGrid(grid, origin) });
     }
     await env.MEDIA.delete(shareKey);
