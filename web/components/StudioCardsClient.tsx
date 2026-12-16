@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { StudioFilterBar } from "@/components/StudioFilterBar";
+import { StudioWallPreview } from "@/components/StudioWallPreview";
 import { IndexSelect } from "@/components/ui/IndexSelect";
 import { labelFor, mediaUrlFor } from "@/lib/format";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
@@ -28,6 +29,8 @@ import {
   formatGridNumber,
   gridPlateKey,
   issueStudioGrid,
+  PRINT_SIZES,
+  printPixels,
   shortGridUrl,
 } from "@/lib/studio-grids";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
@@ -56,7 +59,7 @@ interface StudioCardsClientProps {
   mode?: "postcard" | "post" | "print";
 }
 
-/** Export canvas per mode. Prints are 40×50 cm at 300 dpi. */
+/** Export canvas per mode. Grid prints take their size from PRINT_SIZES. */
 const EXPORT_SIZE = {
   postcard: { w: 1080, h: 1350 },
   post: { w: 1080, h: 1350 },
@@ -102,7 +105,10 @@ export function StudioCardsClient({
     }));
   };
   const [includeFooterOnPng, setIncludeFooterOnPng] = useState(isPostcard);
-  const exportSize = EXPORT_SIZE[mode];
+  const exportSize =
+    isPrint && layout !== "1x1"
+      ? printPixels(LAYOUTS.find((l) => l.id === layout)!.count as StudioGridSize)
+      : EXPORT_SIZE[mode];
   const [isExporting, setIsExporting] = useState(false);
   const [isSendingToMurmur, setIsSendingToMurmur] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
@@ -609,7 +615,7 @@ export function StudioCardsClient({
                 {isExporting
                   ? "Rendering..."
                   : isPrint
-                    ? "Download 300 dpi PNG"
+                    ? "Download print PNG"
                     : "Download Front PNG"}
               </button>
             </>
@@ -670,7 +676,9 @@ export function StudioCardsClient({
             {isPostcard
               ? "Front"
               : isPrint
-                ? "40×50 cm print"
+                ? layoutMeta.count > 1
+                  ? `${PRINT_SIZES[layoutMeta.count as StudioGridSize].wCm}×${PRINT_SIZES[layoutMeta.count as StudioGridSize].hCm} cm print`
+                  : "Print"
                 : "1080×1350 IG grid"}
             {activeGrid ? "" : " (click any plate to swap)"}
           </p>
@@ -785,6 +793,17 @@ export function StudioCardsClient({
         </div>
         )}
       </div>
+
+      {isPrint && (
+        <div className="no-print">
+          <StudioWallPreview
+            specimens={specimens}
+            taxonomy={taxonomy}
+            mediaBaseUrl={mediaBaseUrl}
+            familyKey={activeGrid?.familyKey ?? null}
+          />
+        </div>
+      )}
 
       {/* Generative IG Caption box (IG Posts mode only) */}
       {!isPostcard && activePlates.length > 0 && (
