@@ -26,6 +26,7 @@ import {
   type StudioGridSize,
   buildStudioGrids,
   captionWithGrid,
+  cleanSourceTag,
   fetchIssuedGrids,
   formatGridNumber,
   gridPlateKey,
@@ -36,6 +37,7 @@ import {
   printMetaFor,
   printPixels,
   shortGridUrl,
+  taggedUrl,
 } from "@/lib/studio-grids";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
 
@@ -93,6 +95,8 @@ export function StudioCardsClient({
   const [issuedGrids, setIssuedGrids] = useState<IssuedGrid[]>([]);
   const [slotOffsets, setSlotOffsets] = useState<Record<number, number>>({});
   const [caption, setCaption] = useState("Vol. I (2024-2026)");
+  // Waitlist source on the postcard QR, e.g. card-athenaeum for one stack.
+  const [qrSource, setQrSource] = useState("card");
   const [igCaptionVariant, setIgCaptionVariant] = useState(0);
   const [igCaptionText, setIgCaptionText] = useState("");
   const [copiedCaption, setCopiedCaption] = useState(false);
@@ -159,7 +163,8 @@ export function StudioCardsClient({
     const key = gridPlateKey(activeGrid.plates.map((p) => p.id));
     return issuedGrids.find((g) => gridPlateKey(g.plateIds) === key) ?? null;
   }, [activeGrid, issuedGrids]);
-  const qrUrl = activeIssued?.url ?? SITE_URL;
+  const qrTag = isPrint ? "print" : qrSource.replace(/-+$/, "") || "card";
+  const qrUrl = taggedUrl(activeIssued?.url ?? SITE_URL, qrTag);
   const qr = useMemo(() => qrModules(qrUrl), [qrUrl]);
   const identityLine = activeIssued ? identityLineFor(activeIssued) : null;
   const gridFamilyCount = useMemo(
@@ -391,7 +396,7 @@ export function StudioCardsClient({
         ctx.fillStyle = "#5a5a5a";
         ctx.fillText(caption.trim() || defaultAutoSubtitle, startX, footerY + Math.round(16 * k));
         const qrSize = footerH;
-        drawQr(ctx, qrModules(issued.url), right - qrSize, footerTop, qrSize);
+        drawQr(ctx, qrModules(taggedUrl(issued.url, qrTag)), right - qrSize, footerTop, qrSize);
         ctx.textAlign = "right";
         ctx.fillText(shortGridUrl(issued.url), right - qrSize - Math.round(14 * k), footerY);
       } else {
@@ -708,6 +713,17 @@ export function StudioCardsClient({
             onChange={(e) => setCaption(e.target.value)}
             placeholder={defaultAutoSubtitle}
             className="index-input max-w-md text-xs"
+          />
+          <label className="meta-label shrink-0" htmlFor="studio-card-source">
+            QR source
+          </label>
+          <input
+            id="studio-card-source"
+            type="text"
+            value={qrSource}
+            onChange={(e) => setQrSource(cleanSourceTag(e.target.value))}
+            placeholder="card"
+            className="index-input max-w-[12rem] text-xs"
           />
           {exportStatus && (
             <span className="mono-meta text-xs text-[var(--ink-muted)]">

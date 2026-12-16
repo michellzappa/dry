@@ -161,6 +161,25 @@ export function formatGridNumber(n: number): string {
   return `Grid No. ${String(n).padStart(3, "0")}`;
 }
 
+/**
+ * A QR target with a waitlist source tag (?src=card, ?src=print). The Worker
+ * keeps the first tag a visitor arrives with and stores it with a signup.
+ */
+export function taggedUrl(url: string, src: string): string {
+  const u = new URL(url);
+  if (src) u.searchParams.set("src", src);
+  return u.toString();
+}
+
+/** Lowercase letters, digits and dashes, as the Worker accepts them. */
+export function cleanSourceTag(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 40);
+}
+
 /** dry.amsterdam/grid/<id>, without the scheme, for print. */
 export function shortGridUrl(url: string): string {
   return url.replace(/^https?:\/\//, "");
@@ -262,7 +281,7 @@ export function printMetaFor(grid: StudioGrid, issued: IssuedGrid | null): Print
       span ? `${rule} · captured ${span}` : rule,
     ],
     url: issued ? shortGridUrl(issued.url) : null,
-    qrUrl: issued ? issued.url : null,
+    qrUrl: issued ? taggedUrl(issued.url, "print") : null,
   };
 }
 

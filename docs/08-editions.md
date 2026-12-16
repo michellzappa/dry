@@ -73,6 +73,12 @@ Supply is not the limit. Demand and pacing are. Release a fixed number of grids 
 - Label store on bags that have none. Unlabelled bags fall back to colour families, which look less uniform.
 - Keep photographing.
 
+## Measuring channels
+
+Every channel links with a source tag: `dry.amsterdam/?src=<tag>`, lowercase letters, digits and dashes. The Worker keeps the first tag a visitor arrives with for 180 days and stores it with their waitlist signup (`src`, plus `slot` for the form placement). A signup with no tag is `direct`.
+
+Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR source set in Studio Postcards (default `card`; use one tag per stack, such as `card-athenaeum`).
+
 ## Open decisions
 
 - Adopt the photo budget for prints (and build the Worker check and the "remaining" count in Studio).
