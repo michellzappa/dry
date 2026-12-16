@@ -38,6 +38,10 @@ Use these terms consistently across code, documents, and UI.
 | **Buurt** | The smallest Gemeente Amsterdam neighborhood polygon containing a Specimen. |
 | **Wijk** | The parent Gemeente Amsterdam district polygon above a Buurt. |
 | **Stadsdeel** | The Gemeente Amsterdam borough polygon above a Wijk. |
+| **Family** | All Specimens that share saddle facing, bag (store, else colour) and bike brand. See [08-editions.md](08-editions.md). |
+| **Grid** | 4, 9 or 16 Specimens from one Family, shown 2×2, 3×3 or 4×4. |
+| **Issued grid** | A grid frozen on its first export, with a number, an issue date and a page at `/grid/<id>`. |
+| **Print** | A signed one-of-one print of one issued grid. |
 | **Status** | `Auto` (`inbox`, default), `Refined` (`curated`), or `Excluded` (`archived`). Every Specimen that is not Excluded is live on the site. |
 | **Model guess** | A tag value predicted by the on-device model. Published and marked as `model` in the Bundle. |
 | **Hand-verified** | A tag value that mz set or confirmed. Always wins over a model guess, and is the only training data. |

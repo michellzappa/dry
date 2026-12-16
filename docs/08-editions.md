@@ -1,0 +1,82 @@
+# Editions: grids, prints and the finite game
+
+Status: working strategy, 2026-12-16. Counts come from the live archive on that date and change when photos are added or labelled. Rules that Studio or the Worker enforce say so.
+
+## Two games
+
+- **Infinite game: the archive.** The site, the map, Instagram posts, Reels and postcards. It never ends. Any combination of photos is allowed, and the same photo can appear any number of times.
+- **Finite game: prints.** Signed, numbered one-of-one prints. A print run has a known end. The supply grows only when mz photographs and labels more bikes.
+
+## The unit: a grid
+
+A grid is 4, 9 or 16 photos (2×2, 3×3, 4×4) that follow one strict rule. All photos in a grid share:
+
+1. **Saddle facing**: left or right.
+2. **Bag**: the store when the bag has a store label, else the bag colour.
+3. **Bike brand**, or all unlabelled.
+
+The photos that share these three values form a **family**. Inside a family, Studio cuts grids from photos with similar subject coverage, so the saddle has the same scale in every cell. Inside a grid, photos are in hue order.
+
+Enforced: Studio builds grids with this rule (`web/lib/studio-grids.ts`). The Worker refuses to issue a grid that breaks it (`plateMatchesGridRule` in `web/worker/index.js`).
+
+## Grid identity
+
+A grid gets its identity the first time it is exported ([adr/0009](../adr/0009-issued-grids.md)):
+
+- **Number**: Grid No. 001, 002 and so on, one series for all sizes, in issue order. A number is never reused.
+- **Issue date**: the Amsterdam date of the first export.
+- **Page**: `dry.amsterdam/grid/<id>` with the photos, the rule, the issue date and the capture span.
+- **Frozen**: the photos of an issued grid never change.
+
+Enforced: the Worker stores issued grids in R2 `data/grids.json` and returns the same number when the same set of photos is exported again.
+
+## Prints
+
+**The grid is the one-of-one.** Each issued grid is printed once, signed, and sold once. Its photos can appear in other prints (see the uniqueness rule below).
+
+The grid size sets the print size, so a single photo has about the same physical size in every print:
+
+| Grid | Print | Export resolution |
+|---|---|---|
+| 2×2 | 40×50 cm | 300 dpi |
+| 3×3 | 60×75 cm | 240 dpi |
+| 4×4 | 80×100 cm | 200 dpi |
+
+Every print carries its metadata on the paper, under the grid: grid number, size, print size, `1/1`, issue date, rule, capture span, short URL and a QR code to the grid page. Prints have no free caption.
+
+Enforced: Studio Prints exports only an issued strict grid. A free pick, or a grid that fails to issue, exports nothing.
+
+Draft prices: €150 (2×2), €300 (3×3), €600 (4×4), unframed, shipping paid by the buyer. Prices rise as numbers sell. Earlier numbers keep their price.
+
+## Uniqueness: making prints finite
+
+How many prints the archive allows depends on how many photos two prints of the same size may share. Each rule is a packing problem: with "share at most *s*", no group of *s* + 1 photos may appear in two prints, which gives a hard ceiling.
+
+| Rule for prints of one size | 2×2 | 3×3 | 4×4 | Finite in practice |
+|---|---|---|---|---|
+| Exact set of photos differs | ~4.6 million | ~1.2 trillion | ~3×10¹⁷ | No |
+| Share at most half the photos | ≤ 56,406 | ≤ 615,199 | ≤ 100 million | No |
+| Share at most 1 photo | ≤ 1,527 | ≤ 247 | ≤ 70 | Yes |
+| **Share no photo (photo budget)** | **94** | **34** | **16** | **Yes: 144 prints** |
+
+**Proposed rule: the photo budget.** A photo appears in at most one print of each size, so in at most 3 prints. The edition is finite now (144 prints), easy to state, and checkable on each grid page. It grows only with new photos: in the last 12 months mz added 156 photos, and about two thirds of photos land in a grid.
+
+Not yet decided or built. Today the Worker blocks only a repeat of the exact same set of photos. Instagram posts and postcards stay free under any rule.
+
+## Release
+
+Supply is not the limit. Demand and pacing are. Release a fixed number of grids at a steady rhythm rather than the whole edition at once. Make more grids only when the released ones sell.
+
+## Growing the edition
+
+- Label saddle facing on the 105 sharp photos without it. They are in no grid today.
+- Label store on bags that have none. Unlabelled bags fall back to colour families, which look less uniform.
+- Keep photographing.
+
+## Open decisions
+
+- Adopt the photo budget for prints (and build the Worker check and the "remaining" count in Studio).
+- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print.
+- Final prices and the release rhythm.
+- Sales: a "sold" state on grid pages, a certificate of authenticity, and how buyers pay.
+- The book: print run size and the number of preorders that triggers it.
