@@ -6,7 +6,7 @@ import siteCopy from "@/lib/site-copy.json";
 
 export const metadata: Metadata = {
   title: `Prints | Studio | ${siteCopy.siteName}`,
-  description: "Build strict 2×2, 3×3 and 4×4 grids as 40×50 cm prints from the live archive.",
+  description: "Build strict 2×2, 3×3 and 4×4 grids as one-of-one prints from the live archive: 40×50, 60×75 and 80×100 cm.",
   robots: { index: false, follow: false },
 };
 
@@ -22,7 +22,7 @@ export default function StudioPrintsPage() {
           Prints
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Pick a strict grid: every plate shares the same facing, bag and bike. Exports a 40×50 cm PNG at 300 dpi.
+          Pick a strict grid: every plate shares the same facing, bag and bike. The grid size sets the print size: 2×2 is 40×50 cm, 3×3 is 60×75 cm, 4×4 is 80×100 cm.
         </p>
       </section>
       <StudioCardsClient

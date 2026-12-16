@@ -207,3 +207,22 @@ export function captionWithGrid(caption: string, issued: IssuedGrid): string {
   }
   return `${lines.join("\n").trimEnd()}\n\n${identity}`;
 }
+
+/**
+ * Print size per grid size. A 4×4 hangs larger so each photo stays about
+ * the same physical size. dpi drops with size so a cell stays close to the
+ * 2100 px master width.
+ */
+export const PRINT_SIZES: Record<StudioGridSize, { wCm: number; hCm: number; dpi: number }> = {
+  4: { wCm: 40, hCm: 50, dpi: 300 },
+  9: { wCm: 60, hCm: 75, dpi: 240 },
+  16: { wCm: 80, hCm: 100, dpi: 200 },
+};
+
+export function printPixels(size: StudioGridSize): { w: number; h: number } {
+  const p = PRINT_SIZES[size];
+  return {
+    w: Math.round((p.wCm / 2.54) * p.dpi),
+    h: Math.round((p.hCm / 2.54) * p.dpi),
+  };
+}
