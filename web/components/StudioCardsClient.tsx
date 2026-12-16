@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLiveArchive } from "@/components/LiveArchiveProvider";
 import { StudioFilterBar } from "@/components/StudioFilterBar";
+import { PrintPoster } from "@/components/PrintPoster";
 import { StudioWallPreview } from "@/components/StudioWallPreview";
 import { IndexSelect } from "@/components/ui/IndexSelect";
 import { labelFor, mediaUrlFor } from "@/lib/format";
@@ -29,7 +30,10 @@ import {
   formatGridNumber,
   gridPlateKey,
   issueStudioGrid,
+  PRINT_FOOTER,
   PRINT_SIZES,
+  printLayout,
+  printMetaFor,
   printPixels,
   shortGridUrl,
 } from "@/lib/studio-grids";
@@ -268,7 +272,7 @@ export function StudioCardsClient({
   const renderCardBlob = async ({
     w = exportSize.w,
     h = exportSize.h,
-    footer = hasFooter && includeFooterOnPng,
+    footer = isPrint || (hasFooter && includeFooterOnPng),
     mime = "image/png",
     quality,
     issued = activeIssued,
@@ -292,6 +296,7 @@ export function StudioCardsClient({
     ctx.fillStyle = "#f4f3ef";
     ctx.fillRect(0, 0, W, H);
 
+    const printGrid = isPrint && footer && activeGrid ? activeGrid : null;
     const pad = Math.round((isPostcard ? 44 : isPrint ? 72 : 16) * k);
     const footerH = footer ? Math.round((issued ? 72 : 52) * k) : 0;
     const availW = W - pad * 2;
@@ -307,11 +312,25 @@ export function StudioCardsClient({
     const drawCellH = Math.floor(cellH * scale);
     const drawTotalW = drawCellW * cols + gap * (cols - 1);
     const drawTotalH = drawCellH * cols + gap * (cols - 1);
-    const startX = Math.floor((W - drawTotalW) / 2);
-    const startY = Math.floor(pad + (availH - drawTotalH) / 2);
+    let startX = Math.floor((W - drawTotalW) / 2);
+    let startY = Math.floor(pad + (availH - drawTotalH) / 2);
+    let cellDrawW = drawCellW;
+    let cellDrawH = drawCellH;
+    let cellGap = gap;
+    let gridDrawW = drawTotalW;
+    if (printGrid) {
+      // Same geometry as the on-screen PrintPoster.
+      const g = printLayout(cols);
+      startX = Math.round(g.left * W);
+      startY = Math.round(g.top * W);
+      cellDrawW = Math.round(g.cellW * W);
+      cellDrawH = Math.round(g.cellH * W);
+      cellGap = Math.round(g.gap * W);
+      gridDrawW = cellDrawW * cols + cellGap * (cols - 1);
+    }
 
     const urls = activePlates.map((s) => {
-      const cellPx = drawCellW;
+      const cellPx = cellDrawW;
       const src =
         cellPx > 1600 ? s.images.master : cellPx > 800 ? s.images.w1600 : s.images.w800;
       return mediaUrlFor(src, mediaBaseUrl);
@@ -321,15 +340,44 @@ export function StudioCardsClient({
     for (let i = 0; i < imgs.length; i += 1) {
       const r = Math.floor(i / cols);
       const c = i % cols;
-      const x = startX + c * (drawCellW + gap);
-      const y = startY + r * (drawCellH + gap);
-      drawCoverImage(ctx, imgs[i], x, y, drawCellW, drawCellH);
+      const x = startX + c * (cellDrawW + cellGap);
+      const y = startY + r * (cellDrawH + cellGap);
+      drawCoverImage(ctx, imgs[i], x, y, cellDrawW, cellDrawH);
       ctx.strokeStyle = "rgba(17, 17, 17, 0.12)";
       ctx.lineWidth = Math.max(1, Math.round(k));
-      ctx.strokeRect(x + 0.5, y + 0.5, drawCellW - 1, drawCellH - 1);
+      ctx.strokeRect(x + 0.5, y + 0.5, cellDrawW - 1, cellDrawH - 1);
     }
 
-    if (footer) {
+    if (printGrid) {
+      const g = printLayout(cols);
+      const meta = printMetaFor(printGrid, issued);
+      const top = g.footerTop * W;
+      const fh = PRINT_FOOTER.height * W;
+      const right = startX + gridDrawW;
+      const mono = "ui-monospace, SFMono-Regular, Menlo, monospace";
+      const titlePx = Math.round(PRINT_FOOTER.title * W);
+      const linePx = Math.round(PRINT_FOOTER.line * W);
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#111111";
+      ctx.font = `600 ${titlePx}px ${mono}`;
+      const blockH = titlePx * 1.35 + meta.lines.length * linePx * 1.35;
+      let y = top + (fh - blockH) / 2;
+      ctx.fillText(meta.title, startX, y);
+      y += titlePx * 1.35;
+      ctx.fillStyle = "#5a5a5a";
+      ctx.font = `500 ${linePx}px ${mono}`;
+      for (const line of meta.lines) {
+        ctx.fillText(line, startX, y);
+        y += linePx * 1.35;
+      }
+      if (meta.qrUrl && meta.url) {
+        drawQr(ctx, qrModules(meta.qrUrl), right - fh, top, fh);
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(meta.url, right - fh - Math.round((14 / 1080) * W), top + fh / 2);
+      }
+    } else if (footer) {
       ctx.fillStyle = "#5a5a5a";
       ctx.font = `500 ${Math.round(22 * k)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.textBaseline = "middle";
@@ -393,7 +441,7 @@ export function StudioCardsClient({
       return issued;
     } catch (err) {
       setExportStatus(
-        `Not issued: ${err instanceof Error ? err.message : "unknown error"}. Exporting without a number.`
+        `Not issued: ${err instanceof Error ? err.message : "unknown error"}. ${isPrint ? "Print not exported." : "Exporting without a number."}`
       );
       return null;
     }
@@ -401,10 +449,15 @@ export function StudioCardsClient({
 
   const handleDownloadIgPng = async () => {
     if (activePlates.length === 0 || isExporting) return;
+    if (isPrint && !activeGrid) {
+      setExportStatus("Pick a grid to print. A print is always one issued grid.");
+      return;
+    }
     setIsExporting(true);
     setExportStatus(`Rendering ${exportSize.w}×${exportSize.h} PNG...`);
     try {
       const issued = await ensureIssued();
+      if (isPrint && !issued) return;
       const { blob, filename } = await renderCardBlob({ issued });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -577,7 +630,7 @@ export function StudioCardsClient({
               {l.label}
             </button>
           ))}
-          {hasFooter && (
+          {isPostcard && (
             <button
               type="button"
               className="toggle ml-2"
@@ -642,8 +695,8 @@ export function StudioCardsClient({
         </div>
       </div>
 
-      {/* Editable caption line (postcard and print) */}
-      {hasFooter ? (
+      {/* Editable caption line (postcard only; prints carry metadata) */}
+      {isPostcard ? (
         <div className="no-print flex flex-wrap items-center gap-3">
           <label className="meta-label shrink-0" htmlFor="studio-card-caption">
             Card caption
@@ -682,6 +735,14 @@ export function StudioCardsClient({
                 : "1080×1350 IG grid"}
             {activeGrid ? "" : " (click any plate to swap)"}
           </p>
+          {isPrint && activeGrid ? (
+            <PrintPoster
+              plates={activeGrid.plates}
+              cols={layoutMeta.cols}
+              meta={printMetaFor(activeGrid, activeIssued)}
+              mediaBaseUrl={mediaBaseUrl}
+            />
+          ) : (
           <div
             className={`postcard-print-page flex aspect-[4/5] w-full flex-col justify-between border border-[var(--line-hairline)] bg-[#f4f3ef] text-[#111111] ${
               isPostcard ? "p-4 sm:p-6" : isPrint ? "p-6 sm:p-8" : "p-2"
@@ -729,6 +790,7 @@ export function StudioCardsClient({
               </div>
             )}
           </div>
+          )}
         </div>
 
         {/* BACK (Classic Swiss A6 Postcard Back) */}
@@ -801,6 +863,7 @@ export function StudioCardsClient({
             taxonomy={taxonomy}
             mediaBaseUrl={mediaBaseUrl}
             familyKey={activeGrid?.familyKey ?? null}
+            issuedGrids={issuedGrids}
           />
         </div>
       )}
