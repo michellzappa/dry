@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 
-export type StudioTab = "book" | "cards" | "posts" | "reels";
+export type StudioTab = "book" | "cards" | "posts" | "prints" | "reels";
 
 interface StudioNavProps {
   active: StudioTab;
@@ -12,6 +12,7 @@ const TABS: Array<{ id: StudioTab; href: string; label: string }> = [
   { id: "book", href: "/studio/book", label: "Book" },
   { id: "cards", href: "/studio/cards", label: "Postcards" },
   { id: "posts", href: "/studio/posts", label: "IG Posts" },
+  { id: "prints", href: "/studio/prints", label: "Prints" },
   { id: "reels", href: "/studio/reels", label: "Reels" },
 ];
 

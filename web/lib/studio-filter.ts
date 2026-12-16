@@ -135,7 +135,7 @@ export const STUDIO_THEMES: StudioThemePreset[] = [
   },
 ];
 
-function studioSharpnessScore(s: BundleSpecimen): number {
+export function studioSharpnessScore(s: BundleSpecimen): number {
   let score = 0;
   if (!s.framing.belowResolutionFloor) score += 1200;
   score += Math.min(400, Math.round(s.framing.effectiveLongEdgePx / 10));
@@ -147,7 +147,7 @@ function studioSharpnessScore(s: BundleSpecimen): number {
   return score;
 }
 
-function hexHueSort(hex: string | null | undefined): number {
+export function hexHueSort(hex: string | null | undefined): number {
   if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return 999;
   const r = parseInt(hex.slice(1, 3), 16) / 255;
   const g = parseInt(hex.slice(3, 5), 16) / 255;
