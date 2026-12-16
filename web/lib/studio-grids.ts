@@ -11,9 +11,9 @@ import {
  *
  * A family is the set of plates that share every rule: saddle facing, bag
  * (store when labelled, else colour) and bike brand. A plate with no facing
- * or no bag label joins no family. Each family is cut into disjoint grids,
- * strongest plates first, so no plate appears twice in grids of one size.
- * Only full grids count.
+ * or no bag label joins no family. Each family is cut into disjoint grids of
+ * similar subject coverage, so no plate appears twice in grids of one size
+ * and the saddle sits at one scale across a grid. Only full grids count.
  */
 
 export type StudioGridSize = 4 | 9 | 16;
@@ -75,6 +75,16 @@ function familyFor(
   };
 }
 
+function coverageOf(s: BundleSpecimen): number {
+  return s.ml?.subjectFrameCoverage ?? 0.6;
+}
+
+function meanSharpness(plates: BundleSpecimen[]): number {
+  let total = 0;
+  for (const p of plates) total += studioSharpnessScore(p);
+  return total / plates.length;
+}
+
 export function buildStudioGrids(
   specimens: BundleSpecimen[],
   size: StudioGridSize,
@@ -96,31 +106,39 @@ export function buildStudioGrids(
 
   const grids: StudioGrid[] = [];
   for (const f of ordered) {
-    const strongest = [...f.plates].sort(
+    // Group by subject coverage so every cell shows the saddle at about the
+    // same scale. The leftover plates are the coverage extremes on both ends.
+    const byCoverage = [...f.plates].sort(
       (a, b) =>
-        studioSharpnessScore(b) - studioSharpnessScore(a) ||
-        b.capturedAt.localeCompare(a.capturedAt)
+        coverageOf(a) - coverageOf(b) ||
+        studioSharpnessScore(b) - studioSharpnessScore(a)
     );
-    const familyGrids = Math.floor(strongest.length / size);
-    for (let rank = 1; rank <= familyGrids; rank += 1) {
+    const familyGrids = Math.floor(byCoverage.length / size);
+    const skip = Math.floor((byCoverage.length - familyGrids * size) / 2);
+    const chunks: BundleSpecimen[][] = [];
+    for (let i = 0; i < familyGrids; i += 1) {
+      const start = skip + i * size;
+      chunks.push(byCoverage.slice(start, start + size));
+    }
+    // Rank 1 is the sharpest grid on average.
+    chunks.sort((a, b) => meanSharpness(b) - meanSharpness(a));
+    chunks.forEach((chunk, i) => {
       // Hue order inside one grid keeps neighbouring plates calm.
-      const plates = strongest
-        .slice((rank - 1) * size, rank * size)
-        .sort(
-          (a, b) =>
-            hexHueSort(a.ml?.dominantColorHex) - hexHueSort(b.ml?.dominantColorHex)
-        );
+      const plates = [...chunk].sort(
+        (a, b) =>
+          hexHueSort(a.ml?.dominantColorHex) - hexHueSort(b.ml?.dominantColorHex)
+      );
       grids.push({
-        id: `${size}:${f.key}#${rank}`,
+        id: `${size}:${f.key}#${i + 1}`,
         size,
         familyKey: f.key,
         label: f.label,
-        rank,
+        rank: i + 1,
         familyGrids,
         plates,
         filter: f.filter,
       });
-    }
+    });
   }
   return grids;
 }
