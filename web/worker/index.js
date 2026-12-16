@@ -2077,8 +2077,37 @@ async function handlePublishApi(request, env, pathname) {
   return jsonResponse({ error: "Unknown publish endpoint." }, 404);
 }
 
+// Waitlist source (docs/08-editions.md): QR codes, posts and listings carry
+// ?src=<tag>. The first tag a visitor arrives with is kept for 180 days and
+// stored with their waitlist signup.
+const SOURCE_COOKIE = "dry_src";
+const SOURCE_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+function cleanSource(value) {
+  const v = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return SOURCE_RE.test(v) ? v : null;
+}
+
+function withSourceCookie(request, response) {
+  if (request.method !== "GET") return response;
+  const tag = cleanSource(new URL(request.url).searchParams.get("src"));
+  if (!tag || readCookie(request, SOURCE_COOKIE)) return response;
+  const res = new Response(response.body, response);
+  res.headers.append(
+    "Set-Cookie",
+    `${SOURCE_COOKIE}=${tag}; Path=/; Secure; SameSite=Lax; Max-Age=15552000`
+  );
+  return res;
+}
+
 export default {
   async fetch(request, env, ctx) {
+    return withSourceCookie(request, await handleRequest(request, env, ctx));
+  },
+};
+
+async function handleRequest(request, env, ctx) {
+  {
     const url = new URL(request.url);
     const pathname = url.pathname;
     const cleaned = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
@@ -2159,9 +2188,12 @@ export default {
       }
 
       if (!entries.some((entry) => entry && entry.email === rawEmail)) {
+        const slot = typeof payload?.slot === "string" && SOURCE_RE.test(payload.slot) ? payload.slot : null;
         entries.push({
           email: rawEmail,
           createdAt: new Date().toISOString(),
+          src: cleanSource(payload?.src) || cleanSource(readCookie(request, SOURCE_COOKIE)) || "direct",
+          ...(slot ? { slot } : {}),
         });
         await env.MEDIA.put(
           "private/waitlist.json",
@@ -2905,5 +2937,5 @@ export default {
       includeVaryAccept: isTopLevelTwinRoute,
       robotsTag: cleaned === "/book" ? "noindex, nofollow" : null,
     });
-  },
-};
+  }
+}

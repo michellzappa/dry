@@ -88,7 +88,7 @@ export function PrintWaitlistForm({
       const res = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: trimmed, company }),
+        body: JSON.stringify({ email: trimmed, company, slot: slotId }),
       });
 
       if (res.ok) {
