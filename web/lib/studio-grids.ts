@@ -150,7 +150,37 @@ export interface IssuedGrid {
   size: StudioGridSize;
   plateIds: string[];
   issuedAt: string;
+  /** True once the grid was exported as a print (the one-of-one). */
+  print?: boolean;
   url: string;
+}
+
+/**
+ * Photo budget (docs/08-editions.md): a plate appears in at most one print
+ * of each size. Plates already in a print of this size.
+ */
+export function printedPlateIds(issued: IssuedGrid[], size: StudioGridSize): Set<string> {
+  const used = new Set<string>();
+  for (const g of issued) {
+    if (g.print === true && g.size === size) for (const id of g.plateIds) used.add(id);
+  }
+  return used;
+}
+
+/** Grids that can still become a print: cut from plates not yet in a print of this size. */
+export function buildPrintableGrids(
+  specimens: BundleSpecimen[],
+  size: StudioGridSize,
+  taxonomy: TaxonomyCatalog,
+  issued: IssuedGrid[]
+): StudioGrid[] {
+  const used = printedPlateIds(issued, size);
+  const free = used.size === 0 ? specimens : specimens.filter((s) => !used.has(s.id));
+  return buildStudioGrids(free, size, taxonomy);
+}
+
+export function printCount(issued: IssuedGrid[], size: StudioGridSize): number {
+  return issued.filter((g) => g.print === true && g.size === size).length;
 }
 
 export function gridPlateKey(plateIds: string[]): string {
@@ -194,7 +224,8 @@ export async function fetchIssuedGrids(): Promise<IssuedGrid[]> {
 
 export async function issueStudioGrid(
   grid: StudioGrid,
-  shareImage: string
+  shareImage: string,
+  options: { print?: boolean } = {}
 ): Promise<IssuedGrid> {
   const resp = await fetch("/api/grids/issue", {
     method: "POST",
@@ -204,6 +235,7 @@ export async function issueStudioGrid(
       rule: grid.filter,
       plateIds: grid.plates.map((p) => p.id),
       shareImage,
+      ...(options.print ? { print: true } : {}),
     }),
   });
   const json = (await resp.json().catch(() => null)) as {

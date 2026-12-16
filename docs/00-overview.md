@@ -41,7 +41,7 @@ Use these terms consistently across code, documents, and UI.
 | **Family** | All Specimens that share saddle facing, bag (store, else colour) and bike brand. See [08-editions.md](08-editions.md). |
 | **Grid** | 4, 9 or 16 Specimens from one Family, shown 2×2, 3×3 or 4×4. |
 | **Issued grid** | A grid frozen on its first export, with a number, an issue date and a page at `/grid/<id>`. |
-| **Print** | A signed one-of-one print of one issued grid. |
+| **Print** | A signed one-of-one print of one issued grid. Its photos go in no other print of the same size (the photo budget). |
 | **Status** | `Auto` (`inbox`, default), `Refined` (`curated`), or `Excluded` (`archived`). Every Specimen that is not Excluded is live on the site. |
 | **Model guess** | A tag value predicted by the on-device model. Published and marked as `model` in the Bundle. |
 | **Hand-verified** | A tag value that mz set or confirmed. Always wins over a model guess, and is the only training data. |

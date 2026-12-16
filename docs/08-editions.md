@@ -59,9 +59,11 @@ How many prints the archive allows depends on how many photos two prints of the 
 | Share at most 1 photo | ≤ 1,527 | ≤ 247 | ≤ 70 | Yes |
 | **Share no photo (photo budget)** | **94** | **34** | **16** | **Yes: 144 prints** |
 
-**Proposed rule: the photo budget.** A photo appears in at most one print of each size, so in at most 3 prints. The edition is finite now (144 prints), easy to state, and checkable on each grid page. It grows only with new photos: in the last 12 months mz added 156 photos, and about two thirds of photos land in a grid.
+**Rule: the photo budget** (decided 2026-12-16). A photo appears in at most one print of each size, so in at most 3 prints. The edition is finite now (144 prints), easy to state, and checkable on each grid page. It grows only with new photos: in the last 12 months mz added 156 photos, and about two thirds of photos land in a grid.
 
-Not yet decided or built. Today the Worker blocks only a repeat of the exact same set of photos. Instagram posts and postcards stay free under any rule.
+Instagram posts and postcards stay free: any issued grid may reuse any photo. Only a print spends its photos.
+
+Enforced: exporting a print marks its grid as a print in `data/grids.json` (`print: true`, `printedAt`). The Worker refuses a print that shares a photo with another print of the same size. Studio Prints offers only grids cut from photos in no print of that size, and shows how many prints are left at each size. An exported print cannot be undone: export a print only when it is sold or committed.
 
 ## Release
 
@@ -81,7 +83,6 @@ Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR sourc
 
 ## Open decisions
 
-- Adopt the photo budget for prints (and build the Worker check and the "remaining" count in Studio).
 - Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print.
 - Final prices and the release rhythm.
 - Sales: a "sold" state on grid pages, a certificate of authenticity, and how buyers pay.
