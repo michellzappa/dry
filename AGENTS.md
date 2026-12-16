@@ -27,6 +27,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 ## Where things live
 
 - [docs/](docs/00-overview.md) holds the product and technical specification, plus [docs/MILESTONES.md](docs/MILESTONES.md). Start with [docs/03-architecture.md](docs/03-architecture.md) for the file map. [docs/learnings.md](docs/learnings.md) is blog source material, not a spec.
+- [docs/08-editions.md](docs/08-editions.md) holds the print strategy: grids, one-of-one prints, sizes and the uniqueness rule. Financial projections are private and live outside the repo.
 - [adr/](adr/template.md) holds one numbered file per architecture decision. Never rewrite an accepted ADR. Copy [adr/template.md](adr/template.md) to the next number and supersede it.
 - [spec/taxonomy.json](spec/taxonomy.json) and [spec/bundle.schema.json](spec/bundle.schema.json) are the single source of truth shared by `macos/` and `web/`.
 - `macos/` holds the SwiftUI app generated from `macos/project.yml`.
