@@ -13,11 +13,18 @@ import {
 export function StudioReleases({
   grids,
   openId,
+  status,
+  busy,
+  onFile,
   onListing,
   onChange,
 }: {
   grids: IssuedGrid[];
   openId: string | null;
+  /** Progress of a print file download. */
+  status: string | null;
+  busy: boolean;
+  onFile: (grid: IssuedGrid) => void;
   onListing: (id: string) => void;
   onChange: (grid: IssuedGrid) => void;
 }) {
@@ -49,6 +56,7 @@ export function StudioReleases({
     <section className="no-print space-y-2">
       <h2 className="section-title">Released</h2>
       {error && <p role="alert" className="mono-meta text-xs">{error}</p>}
+      {status && <p role="status" className="mono-meta text-xs">{status}</p>}
       <ul className="divide-y divide-[var(--line-hairline)] border-y border-[var(--line-hairline)]">
         {released.map((grid) => (
           <li key={grid.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-xs">
@@ -71,6 +79,9 @@ export function StudioReleases({
                 Listing
               </button>
             )}
+            <button type="button" className="text-action" disabled={busy} onClick={() => onFile(grid)}>
+              Print file
+            </button>
             <button type="button" className="text-action" onClick={() => void toggle(grid)}>
               {grid.sold ? "Mark available" : "Mark sold"}
             </button>
