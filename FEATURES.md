@@ -31,6 +31,7 @@ Legend: ✓ ships, ◐ partial, ○ planned, – no. "no" means the surface job 
 | EXIF-stripped Cloudflare R2 live publish | ✓ | ✓ | Uploads changed 4:5 JPEG plates and 10-metre coarsened specimen metadata to the Worker and R2 bucket. |
 | Public web archive and PDOK street map | – | ✓ | Serves the progressive paginated specimen grid, time-of-day and taxonomy filters with counts, central Amsterdam PDOK map, and 1200x630 share cards. |
 | Numbered grid pages | – | ✓ | Studio freezes a strict 2x2, 3x3 or 4x4 grid on its first export, gives it the next number in one series and an issue date, and serves it at /grid/:id with a share card. Postcards, prints and IG captions carry the number, date, link and QR code. |
+| Prints for sale | – | ✓ | Studio releases a numbered grid as a one-of-one print at a fixed price and marks it sold. /prints lists the released prints and how many the archive allows today, and each print page takes an email from an interested buyer. |
 
 ## Export
 

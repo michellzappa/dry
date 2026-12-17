@@ -41,6 +41,8 @@ import {
   shortGridUrl,
   taggedUrl,
 } from "@/lib/studio-grids";
+import { StudioReleases } from "@/components/StudioReleases";
+import printPrices from "@/lib/print-prices.json";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
 
 type CardGridLayout = "1x1" | "2x2" | "3x3" | "4x4";
@@ -469,12 +471,39 @@ export function StudioCardsClient({
     }
   };
 
+  const releasePrice =
+    isPrint && activeGrid ? printPrices[String(activeGrid.size) as keyof typeof printPrices] : null;
+
+  /** A release is permanent, so it always asks first. */
+  const confirmRelease = () =>
+    Boolean(activeIssued?.print) ||
+    window.confirm(
+      `Release for €${releasePrice}? The print gets a permanent number, goes on sale, and these photos go in no other print of this size. Check every photo first.`
+    );
+
+  const handleRelease = async () => {
+    if (!activeGrid || isExporting || !confirmRelease()) return;
+    setIsExporting(true);
+    try {
+      const issued = await ensureIssued();
+      if (issued) {
+        setActiveGridId(null);
+        setExportStatus(`Released ${formatGridNumber(issued.number)}.`);
+      }
+    } catch (err) {
+      setExportStatus(err instanceof Error ? err.message : "Could not release.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleDownloadIgPng = async () => {
     if (activePlates.length === 0 || isExporting) return;
     if (isPrint && !activeGrid) {
       setExportStatus("Pick a grid to print. A print is always one issued grid.");
       return;
     }
+    if (isPrint && !confirmRelease()) return;
     setIsExporting(true);
     setExportStatus(`Rendering ${exportSize.w}×${exportSize.h} PNG...`);
     try {
@@ -689,6 +718,16 @@ export function StudioCardsClient({
                   }}
                 >
                   Print A6 Postcard PDF
+                </button>
+              )}
+              {releasePrice !== null && !activeIssued?.print && (
+                <button
+                  type="button"
+                  className="action"
+                  disabled={isExporting}
+                  onClick={() => void handleRelease()}
+                >
+                  Release for €{releasePrice}
                 </button>
               )}
               <button
@@ -941,6 +980,13 @@ export function StudioCardsClient({
             className="w-full resize-none border border-[var(--line-hairline)] bg-[var(--bg-surface)] p-2.5 font-mono text-xs leading-relaxed text-[var(--ink-primary)] focus:outline-none"
           />
         </div>
+      )}
+
+      {isPrint && (
+        <StudioReleases
+          grids={issuedGrids}
+          onChange={(next) => setIssuedGrids((prev) => prev.map((g) => (g.id === next.id ? next : g)))}
+        />
       )}
 
       {/* Print CSS for clean 2-page A6 postcard export */}

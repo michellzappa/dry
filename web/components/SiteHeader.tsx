@@ -70,6 +70,12 @@ export function SiteHeader() {
           className="flex items-center gap-4 text-sm text-[var(--ink-muted)] sm:gap-6"
         >
           <Link
+            href={localizePath("/prints", locale)}
+            className={navLinkClass(barePath === "/prints")}
+          >
+            {ui.nav.prints}
+          </Link>
+          <Link
             href={localizePath("/", locale)}
             className={navLinkClass(barePath === "/")}
           >

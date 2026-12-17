@@ -139,6 +139,17 @@ function buildPageJsonLd(route) {
     };
   }
 
+  if (bareRoute === "/prints") {
+    return {
+      "@context": "https://schema.org",
+      "@type": "CollectionPage",
+      inLanguage: isNl ? "nl" : "en",
+      name: `Prints | ${copy.siteName}`,
+      url,
+      creator,
+    };
+  }
+
   const label =
     bareRoute === "/map"
       ? copy.map.heading
@@ -215,10 +226,12 @@ const topRoutes = [
   "/map",
   "/about",
   "/print",
+  "/prints",
   "/nl",
   "/nl/map",
   "/nl/about",
   "/nl/print",
+  "/nl/prints",
 ];
 const publicRoutes = [
   ...topRoutes,
@@ -235,15 +248,6 @@ for (const route of topRoutes) {
     process.exit(1);
   }
   ensureHeadMetadata(htmlPath, route);
-}
-
-// Also set <html lang="nl"> on /nl/print static export.
-const nlPrintHtmlPath = findExportedHTML("/nl/print");
-if (nlPrintHtmlPath) {
-  const nlPrintHtml = fs
-    .readFileSync(nlPrintHtmlPath, "utf8")
-    .replace(/<html\s+lang="en"/i, '<html lang="nl"');
-  fs.writeFileSync(nlPrintHtmlPath, nlPrintHtml);
 }
 
 const requiredMetaPatterns = [
