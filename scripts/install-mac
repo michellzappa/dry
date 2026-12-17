@@ -4,6 +4,13 @@
 # (vendor/factory/version.mjs). Heavy build: run it on mz-mini.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# A stable signature (factory standards/release.md). macOS sees each ad-hoc
+# build as a new app and asks for the keychain and Photos again.
+TEAM=992N457T8D
+if ! security find-identity -v -p codesigning | grep -q "Developer ID Application: .*($TEAM)"; then
+  echo "install-mac: no Developer ID certificate for team $TEAM on this Mac" >&2
+  exit 1
+fi
 DD=$(mktemp -d)
 trap 'rm -rf "$DD"' EXIT
 cd "$ROOT/macos"
@@ -11,9 +18,14 @@ node "$ROOT/vendor/factory/version.mjs" --xcconfig macos/Version.xcconfig
 xcodegen generate --quiet
 build-lock "Dry Release" xcodebuild -project Dry.xcodeproj -scheme Dry \
   -configuration Release -derivedDataPath "$DD" -destination 'platform=macOS' \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM="$TEAM" \
   -quiet build
 APP="$DD/Build/Products/Release/Dry.app"
-codesign --verify --deep "$APP"
+codesign --verify --deep --strict "$APP"
+if ! codesign -dv "$APP" 2>&1 | grep -qx "TeamIdentifier=$TEAM"; then
+  echo "install-mac: the build is not signed by team $TEAM, not installing" >&2
+  exit 1
+fi
 if pgrep -xq Dry; then osascript -e 'quit app "Dry"' || true; sleep 2; fi
 rm -rf /Applications/Dry.app
 ditto "$APP" /Applications/Dry.app

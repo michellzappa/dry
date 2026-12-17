@@ -20,7 +20,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - Spec sync check: `node scripts/sync-spec.mjs --check`
 - Factory changelog & feature checks: `node vendor/factory/changelog.mjs --check && node vendor/factory/features.mjs --check`
 - macOS core tests and XcodeGen: `cd macos && swift test && node ../vendor/factory/version.mjs --xcconfig macos/Version.xcconfig && xcodegen generate`
-- Install the Mac app (Release, on mz-mini): `./scripts/install-mac`
+- Install the Mac app (Release, on mz-mini, signed with Developer ID): `./scripts/install-mac`
 - Web typecheck and static build: `cd web && pnpm typecheck && pnpm build`
 - Web Worker deploy and live checks: `cd web && pnpm exec wrangler deploy && pnpm check:live && node ../vendor/factory/site-check.mjs https://dry.michellzappa.com --core /,/map,/about`
 
