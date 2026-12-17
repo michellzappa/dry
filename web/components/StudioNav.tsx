@@ -20,6 +20,7 @@ export function StudioNav({ active }: StudioNavProps) {
   return (
     <nav
       aria-label="Studio sections"
+      data-studio
       className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-hairline)] pb-4"
     >
       <div className="flex flex-wrap items-center gap-2">

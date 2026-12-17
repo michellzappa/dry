@@ -45,6 +45,17 @@ h3 {
   }
 }
 
+/* The one page column (docs/07). Studio pages are working tools and stay wider. */
+.page-column {
+  width: 100%;
+  max-width: 56rem;
+  margin-inline: auto;
+}
+
+body:has([data-studio]) .page-column {
+  max-width: 72rem;
+}
+
 .mono-meta {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-variant-numeric: tabular-nums;

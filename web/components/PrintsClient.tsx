@@ -140,7 +140,7 @@ export function PrintsClient({
       )}
 
       {released.length > 0 && (
-        <ul className="grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">{released.map(releasedPrint)}</ul>
+        <ul className="grid gap-x-4 gap-y-8 sm:grid-cols-2">{released.map(releasedPrint)}</ul>
       )}
     </div>
   );

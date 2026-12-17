@@ -64,10 +64,10 @@ export function PrintsPageView({ locale = "en" }: { locale?: Locale }) {
   const copy = getUiCopy(locale).prints;
 
   return (
-    <div className="space-y-6">
+    <div className="max-w-2xl space-y-6">
       <section className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{copy.heading}</h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">{copy.intro}</p>
+        <p className="text-sm leading-relaxed text-[var(--ink-muted)]">{copy.intro}</p>
       </section>
 
       <PrintsClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} locale={locale} />
