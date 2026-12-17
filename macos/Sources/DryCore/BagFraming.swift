@@ -36,8 +36,8 @@ public enum BagFraming {
         bag: NormalizedRect,
         imageWidth: Double,
         imageHeight: Double,
-        tolerance: Double = 0.08,
-        minScale: Double = 0.8,
+        tolerance: Double = 0.12,
+        minScale: Double = 0.85,
         floorPx: Double = 1600
     ) -> NormalizedRect? {
         guard imageWidth > 0, imageHeight > 0, crop.width > 0, crop.height > 0 else { return nil }
@@ -61,7 +61,8 @@ public enum BagFraming {
                 && bag.x + bag.width <= x + w + 1e-9 && bag.y + bag.height <= y + h + 1e-9
             if fits {
                 let after = offset(of: bag, in: rect)
-                if best == nil || after < best!.offset - 0.01 {
+                // Each smaller crop must centre the bag clearly better to cost resolution.
+                if best == nil || after < best!.offset - 0.03 {
                     best = (rect, after)
                 }
                 if after <= tolerance / 2 { break }
@@ -69,7 +70,7 @@ public enum BagFraming {
             scale -= 0.05
         }
 
-        guard let best, before - best.offset >= 0.04 else { return nil }
+        guard let best, before - best.offset >= 0.06 else { return nil }
         return best.rect
     }
 }

@@ -30,14 +30,19 @@ final class BagFramingTests: XCTestCase {
     }
 
     func testEdgeBagShrinksNoMoreThanAllowed() {
-        // Full-width crop: it cannot move sideways, so it has to shrink.
-        let crop = NormalizedRect(x: 0, y: 0.03, width: 1, height: 0.9375)
-        let bag = NormalizedRect(x: 0.15, y: 0.4, width: 0.2, height: 0.12)
+        // Full-width crop: it moves down, then shrinks to bring the bag in from the side.
+        let crop = NormalizedRect(x: 0, y: 0.1, width: 1, height: 0.75)
+        let bag = NormalizedRect(x: 0.32, y: 0.7, width: 0.1, height: 0.1)
         let moved = BagFraming.recentered(crop: crop, bag: bag, imageWidth: w, imageHeight: h)!
-        XCTAssertGreaterThanOrEqual(moved.width, 0.8 - 1e-9)
-        XCTAssertLessThan(moved.width, 1)
+        XCTAssertGreaterThanOrEqual(moved.width, 0.85 - 1e-9)
         XCTAssertLessThan(BagFraming.offset(of: bag, in: moved), BagFraming.offset(of: bag, in: crop))
         XCTAssertEqual(moved.width * w / (moved.height * h), crop.width * w / (crop.height * h), accuracy: 1e-6)
+    }
+
+    func testBagAtThePhotoEdgeIsNotWorthTheResolution() {
+        let crop = NormalizedRect(x: 0, y: 0.03, width: 1, height: 0.9375)
+        let bag = NormalizedRect(x: 0.02, y: 0.4, width: 0.2, height: 0.12)
+        XCTAssertNil(BagFraming.recentered(crop: crop, bag: bag, imageWidth: w, imageHeight: h))
     }
 
     func testNeverShrinksBelowTheResolutionFloor() {
