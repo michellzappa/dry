@@ -107,11 +107,31 @@ export function translateTaxonomyLabel(
 export interface UiCopy {
   nav: {
     primaryAria: string;
+    prints: string;
     archive: string;
     map: string;
     about: string;
     platesCount: (n: number) => string;
     languageSwitcherAria: string;
+  };
+  prints: {
+    description: string;
+    heading: string;
+    intro: string;
+    edition: (two: number, three: number, four: number) => string;
+    grows: string;
+    empty: string;
+    available: string;
+    sold: string;
+    emailLabel: string;
+    notifyButton: string;
+    askButton: string;
+    asked: string;
+    askError: string;
+    usedUp: (photos: number, size: string) => string;
+    mapCaption: (photos: number) => string;
+    allPrints: string;
+    partOf: string;
   };
   footer: {
     updated: (day: string) => string;
@@ -304,11 +324,31 @@ const UI_COPY: Record<Locale, UiCopy> = {
   en: {
     nav: {
       primaryAria: "Primary",
+      prints: "Prints",
       archive: "Archive",
       map: "Map",
       about: "About",
       platesCount: (n) => `${n} plates`,
       languageSwitcherAria: "Language",
+    },
+    prints: {
+      description: "One-of-one prints of bagged saddles in Amsterdam. No two prints of one size share a photo.",
+      heading: "Every print exists once.",
+      intro: "Each print is a set of bikes with the same bag, the same bike and the same saddle direction. No two prints of one size share a photo, so a print can't be made twice.",
+      edition: (two, three, four) => `${two} at 2×2 · ${three} at 3×3 · ${four} at 4×4`,
+      grows: "The edition grows as I photograph more.",
+      empty: "The first prints aren't released yet.",
+      available: "Available",
+      sold: "Sold",
+      emailLabel: "Email",
+      notifyButton: "Tell me when they open",
+      askButton: "Ask about this print",
+      asked: "Got it. I'll email you.",
+      askError: "Couldn't send. Try again.",
+      usedUp: (photos, size) => `These ${photos} photos won't be in any other ${size} print.`,
+      mapCaption: (photos) => `All ${photos} photos, oldest first`,
+      allPrints: "All prints",
+      partOf: "Part of",
     },
     footer: {
       updated: (day) => `Updated ${day}`,
@@ -540,11 +580,31 @@ const UI_COPY: Record<Locale, UiCopy> = {
   nl: {
     nav: {
       primaryAria: "Hoofdnavigatie",
+      prints: "Prints",
       archive: "Archief",
       map: "Kaart",
       about: "Over",
       platesCount: (n) => `${n} platen`,
       languageSwitcherAria: "Taal",
+    },
+    prints: {
+      description: "Unieke prints van ingepakte zadels in Amsterdam. Twee prints van hetzelfde formaat delen nooit een foto.",
+      heading: "Elke print bestaat maar een keer.",
+      intro: "Elke print is een reeks fietsen met dezelfde tas, dezelfde fiets en dezelfde zadelrichting. Twee prints van hetzelfde formaat delen nooit een foto, dus een print kan niet twee keer gemaakt worden.",
+      edition: (two, three, four) => `${two} in 2×2 · ${three} in 3×3 · ${four} in 4×4`,
+      grows: "De oplage groeit als ik meer fotografeer.",
+      empty: "De eerste prints zijn nog niet uitgebracht.",
+      available: "Beschikbaar",
+      sold: "Verkocht",
+      emailLabel: "E-mail",
+      notifyButton: "Laat het me weten",
+      askButton: "Vraag naar deze print",
+      asked: "Ontvangen. Ik mail je.",
+      askError: "Versturen lukte niet. Probeer opnieuw.",
+      usedUp: (photos, size) => `Deze ${photos} foto's komen in geen andere ${size}-print.`,
+      mapCaption: (photos) => `Alle ${photos} foto's, oudste eerst`,
+      allPrints: "Alle prints",
+      partOf: "Onderdeel van",
     },
     footer: {
       updated: (day) => `Bijgewerkt ${day}`,

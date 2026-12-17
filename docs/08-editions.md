@@ -46,7 +46,15 @@ Every print carries its metadata on the paper, under the grid: grid number, size
 
 Enforced: Studio Prints exports only an issued strict grid. A free pick, or a grid that fails to issue, exports nothing.
 
-Draft prices: €150 (2×2), €300 (3×3), €600 (4×4), unframed, shipping paid by the buyer. Prices rise as numbers sell. Earlier numbers keep their price.
+Prices: €150 (2×2), €340 (3×3), €600 (4×4), unframed, shipping paid by the buyer. They live in `web/lib/print-prices.json`. Prices rise as numbers sell. Earlier numbers keep their price.
+
+Each size earns about the same per photo (€37.50 to €37.78), so one photo is worth at most about €113 across its three prints.
+
+## Release and sale
+
+A grid goes on sale when mz releases it in Studio Prints ([adr/0010](../adr/0010-released-prints.md)). Release fixes the number, the price and the photos. Released prints show on `dry.amsterdam/prints` and on their own page, with a form to ask about them. mz takes payment by hand and marks the print sold in Studio.
+
+The first release is 12 prints, 4 of each size. When 12 are released, Prints becomes the front page.
 
 ## Uniqueness: making prints finite
 
@@ -57,17 +65,17 @@ How many prints the archive allows depends on how many photos two prints of the 
 | Exact set of photos differs | ~4.6 million | ~1.2 trillion | ~3×10¹⁷ | No |
 | Share at most half the photos | ≤ 56,406 | ≤ 615,199 | ≤ 100 million | No |
 | Share at most 1 photo | ≤ 1,527 | ≤ 247 | ≤ 70 | Yes |
-| **Share no photo (photo budget)** | **94** | **34** | **16** | **Yes: 144 prints** |
+| **Share no photo (photo budget)** | **94** | **34** | **16** | **Yes: 144 prints** (the count on 2026-12-16; `/prints` shows today's) |
 
 **Rule: the photo budget** (decided 2026-12-16). A photo appears in at most one print of each size, so in at most 3 prints. The edition is finite now (144 prints), easy to state, and checkable on each grid page. It grows only with new photos: in the last 12 months mz added 156 photos, and about two thirds of photos land in a grid.
 
 Instagram posts and postcards stay free: any issued grid may reuse any photo. Only a print spends its photos.
 
-Enforced: exporting a print marks its grid as a print in `data/grids.json` (`print: true`, `printedAt`). The Worker refuses a print that shares a photo with another print of the same size. Studio Prints offers only grids cut from photos in no print of that size, and shows how many prints are left at each size. An exported print cannot be undone: export a print only when it is sold or committed.
+Enforced: releasing or exporting a print marks its grid as a print in `data/grids.json` (`print: true`, `printedAt`, `priceEur`). The Worker refuses a print that shares a photo with another print of the same size. Studio Prints offers only grids cut from photos in no print of that size, and shows how many prints are left at each size. A release cannot be undone.
 
 ## Release
 
-Supply is not the limit. Demand and pacing are. Release a fixed number of grids at a steady rhythm rather than the whole edition at once. Make more grids only when the released ones sell.
+Supply is not the limit. Demand and pacing are. Release a few grids at a steady rhythm rather than the whole edition at once. Release more only when the released ones sell.
 
 ## Growing the edition
 
@@ -84,6 +92,6 @@ Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR sourc
 ## Open decisions
 
 - Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print.
-- Final prices and the release rhythm.
-- Sales: a "sold" state on grid pages, a certificate of authenticity, and how buyers pay.
+- The release rhythm after the first 12.
+- A certificate of authenticity, and online payment.
 - The book: print run size and the number of preorders that triggers it.

@@ -4,6 +4,7 @@ import { AmsterdamMapClient } from "@/components/AmsterdamMapClient";
 import { ArchiveGridClient } from "@/components/ArchiveGridClient";
 import { BookPreviewClient } from "@/components/BookPreviewClient";
 import { PrintWaitlistForm } from "@/components/PrintWaitlistForm";
+import { PrintsClient } from "@/components/PrintsClient";
 import { loadTaxonomy } from "@/lib/archive";
 import { FEED_PATH } from "@/lib/feed";
 import {
@@ -53,6 +54,23 @@ export function ArchivePageView({ locale = "en" }: { locale?: Locale }) {
         mediaBaseUrl={mediaBaseUrl}
         locale={locale}
       />
+    </div>
+  );
+}
+
+export function PrintsPageView({ locale = "en" }: { locale?: Locale }) {
+  const taxonomy = loadTaxonomy();
+  const mediaBaseUrl = process.env.NEXT_PUBLIC_MEDIA_BASE_URL || "/media";
+  const copy = getUiCopy(locale).prints;
+
+  return (
+    <div className="space-y-6">
+      <section className="space-y-2">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{copy.heading}</h1>
+        <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">{copy.intro}</p>
+      </section>
+
+      <PrintsClient taxonomy={taxonomy} mediaBaseUrl={mediaBaseUrl} locale={locale} />
     </div>
   );
 }

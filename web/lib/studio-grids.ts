@@ -75,6 +75,15 @@ function familyFor(
   };
 }
 
+/** The same label for a frozen grid, read from its stored rule. */
+export function ruleLabel(rule: IssuedGrid["rule"], taxonomy: TaxonomyCatalog): string {
+  const bag = rule.bagOrigin
+    ? labelFor(rule.bagOrigin, taxonomy.bagOrigin)
+    : `${labelFor(rule.bagColor ?? "", taxonomy.bagColor)} bag`;
+  const bike = rule.bikeBrand ? labelFor(rule.bikeBrand, taxonomy.bikeBrand) : "Unlabelled bike";
+  return `${bag} · ${bike} · ${rule.saddleFacing === "left" ? "←" : "→"}`;
+}
+
 function coverageOf(s: BundleSpecimen): number {
   return s.ml?.subjectFrameCoverage ?? 0.6;
 }
@@ -150,8 +159,12 @@ export interface IssuedGrid {
   size: StudioGridSize;
   plateIds: string[];
   issuedAt: string;
-  /** True once the grid was exported as a print (the one-of-one). */
+  rule: Partial<StudioFilterState>;
+  /** True once the grid is released as a print (the one-of-one). */
   print?: boolean;
+  printedAt?: string;
+  priceEur?: number;
+  sold?: boolean;
   url: string;
 }
 
@@ -220,6 +233,30 @@ export async function fetchIssuedGrids(): Promise<IssuedGrid[]> {
   if (!resp.ok) return [];
   const json = (await resp.json().catch(() => null)) as { grids?: IssuedGrid[] } | null;
   return Array.isArray(json?.grids) ? json.grids : [];
+}
+
+export async function setPrintSold(id: string, sold: boolean): Promise<IssuedGrid> {
+  const resp = await fetch("/api/grids/sold", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, sold }),
+  });
+  const json = (await resp.json().catch(() => null)) as { grid?: IssuedGrid; error?: string } | null;
+  if (!resp.ok || !json?.grid) throw new Error(json?.error || `Sold returned HTTP ${resp.status}`);
+  return json.grid;
+}
+
+export interface PrintAsk {
+  grid: number;
+  email: string;
+  createdAt: string;
+}
+
+export async function fetchPrintAsks(): Promise<PrintAsk[]> {
+  const resp = await fetch("/api/grids/asks", { cache: "no-store" });
+  if (!resp.ok) throw new Error(`Asks returned HTTP ${resp.status}`);
+  const json = (await resp.json()) as { asks?: PrintAsk[] };
+  return json.asks ?? [];
 }
 
 export async function issueStudioGrid(
@@ -299,7 +336,10 @@ export interface PrintMeta {
   qrUrl: string | null;
 }
 
-export function printMetaFor(grid: StudioGrid, issued: IssuedGrid | null): PrintMeta {
+export function printMetaFor(
+  grid: Pick<StudioGrid, "size" | "label" | "plates">,
+  issued: IssuedGrid | null
+): PrintMeta {
   const side = Math.round(Math.sqrt(grid.size));
   const p = PRINT_SIZES[grid.size];
   const rule = grid.label.replace("←", "facing left").replace("→", "facing right");

@@ -1,3 +1,4 @@
+import printPrices from "../lib/print-prices.json" with { type: "json" };
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
 import { contactHref } from "../lib/contact.ts";
 import { buildFacetPath, facetValuesFromQuery, parseFacetPath } from "../lib/facet-path.ts";
@@ -1032,6 +1033,24 @@ function formatTagWithSource(value, list, source, confidence = null, locale = "e
   return `${base} (${modelWord})`;
 }
 
+function buildPrintsMarkdown(grids, origin, locale = "en") {
+  const ui = getUiCopy(locale);
+  const released = grids.filter((grid) => grid.print === true);
+  return [
+    `# ${ui.prints.heading}`,
+    "",
+    ui.prints.intro,
+    "",
+    ...(released.length === 0
+      ? [ui.prints.empty]
+      : released.map(
+          (grid) =>
+            `- [${ui.grid.title(grid.number)}](${origin}${localizePath(`/grid/${grid.id}`, locale)}): €${priceOf(grid)}, ${grid.sold ? ui.prints.sold : ui.prints.available}`
+        )),
+    "",
+  ].join("\n");
+}
+
 function buildAboutMarkdown(bundle, locale = "en") {
   const copy = getSiteCopy(locale);
   const specimens = bundle.specimens || [];
@@ -1125,10 +1144,12 @@ function buildSitemapXml(bundle, origin) {
     "/map",
     "/about",
     "/print",
+    "/prints",
     "/nl",
     "/nl/map",
     "/nl/about",
     "/nl/print",
+    "/nl/prints",
     ...specimens.flatMap((s) => {
       const key = publicSpecimenKey(s);
       return [`/specimen/${key}`, `/nl/specimen/${key}`];
@@ -1196,6 +1217,7 @@ function buildLlmsTxt(bundle, origin) {
     "",
     `- [Archive grid](${origin}/index.md): ${specimens.length} plates`,
     `- [Amsterdam map](${origin}/map.md): ${siteCopy.map.description}`,
+    `- [Prints](${origin}/prints.md): ${getUiCopy("en").prints.description}`,
     `- [About](${origin}/about.md): ${siteCopy.about.description}`,
     `- [RSS feed](${origin}/feed.xml): the newest sightings`,
     "",
@@ -1251,6 +1273,7 @@ function renderSiteHeader({ locale, enPath, nlPath, plateCount }) {
           <span class="mono-meta text-xs text-[var(--ink-muted)]">${escapeHtml(ui.nav.platesCount(plateCount))}</span>
         </div>
         <nav aria-label="${escapeHtml(ui.nav.primaryAria)}" class="flex items-center gap-4 text-sm text-[var(--ink-muted)] sm:gap-6">
+          <a href="${escapeHtml(localizePath("/prints", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.prints)}</a>
           <a href="${escapeHtml(localizePath("/", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
           <a href="${escapeHtml(localizePath("/map", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.map)}</a>
           <a href="${escapeHtml(localizePath("/about", locale))}" class="transition-colors hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.about)}</a>
@@ -1296,6 +1319,7 @@ function renderSpecimenHtml({
   shareImage,
   locale = "en",
   weatherDays = null,
+  grids = [],
 }) {
   const copy = getSiteCopy(locale);
   const ui = getUiCopy(locale);
@@ -1405,7 +1429,13 @@ function renderSpecimenHtml({
   const weatherEntry = weatherDays && capturedDay ? weatherDays[capturedDay] : null;
   const weatherLabel = weatherEntry ? formatWeatherLabel(weatherEntry, locale) : null;
 
+  const gridLinks = grids
+    .filter((grid) => (grid.plateIds || []).includes(specimen.id))
+    .map((grid) => `<a href="${escapeHtml(localizePath(`/grid/${grid.id}`, locale))}" class="underline underline-offset-2">${escapeHtml(ui.grid.title(grid.number))}</a>`)
+    .join(", ");
+
   const rows = [
+    ...(gridLinks ? [[ui.prints.partOf, gridLinks]] : []),
     [sUi.rows.captured, escapeHtml(capturedDay)],
     ...(timeHtml ? [[sUi.rows.timeOfDay, timeHtml]] : []),
     ...(weatherLabel ? [[locale === "nl" ? "Weer" : "Weather", escapeHtml(weatherLabel)]] : []),
@@ -1690,8 +1720,16 @@ function publicGrid(grid, origin) {
     plateIds: grid.plateIds,
     issuedAt: grid.issuedAt,
     print: grid.print === true,
+    ...(grid.print === true
+      ? { printedAt: grid.printedAt, priceEur: priceOf(grid), sold: grid.sold === true }
+      : {}),
     url: `${origin}/grid/${grid.id}`,
   };
+}
+
+// A released print keeps the price it was released at.
+function priceOf(grid) {
+  return grid.priceEur ?? printPrices[grid.size];
 }
 
 // Photo budget (docs/08-editions.md): a plate appears in at most one print of
@@ -1778,7 +1816,7 @@ async function handleGridIssue(request, env, origin) {
       // A grid issued by a postcard or post becomes a print.
       const conflict = printConflict(grids, size, existing.plateIds || [], existing.id);
       if (conflict) return printConflictResponse(conflict);
-      const printed = { ...existing, print: true, printedAt: amsterdamDay() };
+      const printed = { ...existing, print: true, printedAt: amsterdamDay(), priceEur: printPrices[size] };
       const next = grids.map((g) => (g.id === existing.id ? printed : g));
       if (await writeGrids(env, next, etag)) {
         return jsonResponse({ ok: true, created: false, grid: publicGrid(printed, origin) });
@@ -1806,7 +1844,7 @@ async function handleGridIssue(request, env, origin) {
       plateIds,
       issuedAt: amsterdamDay(),
       shareImage: shareKey,
-      ...(asPrint ? { print: true, printedAt: amsterdamDay() } : {}),
+      ...(asPrint ? { print: true, printedAt: amsterdamDay(), priceEur: printPrices[size] } : {}),
     };
 
     await env.MEDIA.put(shareKey, shareBytes, {
@@ -1820,6 +1858,89 @@ async function handleGridIssue(request, env, origin) {
   return jsonResponse({ error: "Grid store changed during issue. Try again." }, 409);
 }
 
+// Studio marks a released print sold, or available again.
+async function handleGridSold(request, env, origin) {
+  if (request.method !== "POST") return jsonResponse({ error: "Method not allowed." }, 405);
+  if (!(await hasValidBookSession(request, env))) return jsonResponse({ error: "Unauthorized." }, 401);
+  if (!env.MEDIA) return jsonResponse({ error: "MEDIA R2 bucket binding is missing." }, 503);
+  const payload = await request.json().catch(() => null);
+  if (!payload || typeof payload.id !== "string" || typeof payload.sold !== "boolean") {
+    return jsonResponse({ error: "Invalid id or sold flag." }, 422);
+  }
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { grids, etag } = await readGrids(env);
+    const grid = grids.find((g) => g.id === payload.id && g.print === true);
+    if (!grid) return jsonResponse({ error: "No released print has this id." }, 404);
+    const updated = { ...grid, sold: payload.sold };
+    if (await writeGrids(env, grids.map((g) => (g.id === grid.id ? updated : g)), etag)) {
+      return jsonResponse({ ok: true, grid: publicGrid(updated, origin) });
+    }
+  }
+  return jsonResponse({ error: "Grid store changed. Try again." }, 409);
+}
+
+// Emails left on a print page. Private: Studio only.
+async function handleGridAsks(request, env) {
+  if (request.method !== "GET") return jsonResponse({ error: "Method not allowed." }, 405);
+  if (!(await hasValidBookSession(request, env))) return jsonResponse({ error: "Unauthorized." }, 401);
+  const asks = (await readWaitlist(env))
+    .filter((entry) => Number.isInteger(entry?.grid))
+    .map(({ grid, email, createdAt }) => ({ grid, email, createdAt }));
+  return jsonResponse({ asks });
+}
+
+async function readWaitlist(env) {
+  const stored = await env.MEDIA?.get("private/waitlist.json");
+  if (!stored) return [];
+  try {
+    const parsed = JSON.parse(await stored.text());
+    return Array.isArray(parsed?.entries) ? parsed.entries : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The email form on print pages. A plain HTML post, so it works without script. */
+function renderAskForm({ locale, gridNumber = null, asked = null }) {
+  const p = getUiCopy(locale).prints;
+  if (asked === "1") {
+    return `<p role="status" class="mono-meta text-xs text-[var(--ink-primary)]">${escapeHtml(p.asked)}</p>`;
+  }
+  const error = asked === "0" ? `<p role="alert" class="mono-meta text-xs text-[var(--ink-muted)]">${escapeHtml(p.askError)}</p>` : "";
+  return `<form method="post" action="/api/waitlist" class="space-y-3">
+              <input type="hidden" name="slot" value="print-page">
+              <input type="hidden" name="locale" value="${locale}">
+              <input type="hidden" name="grid" value="${gridNumber}">
+              <input type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden">
+              <div class="index-field">
+                <label for="ask-email" class="index-label">${escapeHtml(p.emailLabel)}</label>
+                <input id="ask-email" name="email" type="email" autocomplete="email" required class="index-input">
+              </div>
+              <button type="submit" class="action">${escapeHtml(p.askButton)}</button>
+              ${error}
+            </form>`;
+}
+
+/** Sale state of a released print: price, the photos it uses up, the ask form. */
+function renderPrintSale({ bundle, grid, locale, asked }) {
+  const p = getUiCopy(locale).prints;
+  const side = Math.round(Math.sqrt(grid.size));
+  const used = new Set(grid.plateIds || []);
+  const cells = [...(bundle.specimens || [])]
+    .sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)))
+    .map((s) => `<i class="block h-2.5 w-1.5 ${used.has(s.id) ? "bg-[var(--ink-primary)]" : "bg-[var(--line-hairline)]"}"></i>`)
+    .join("");
+  const status = grid.sold ? p.sold : p.available;
+  return `<div class="space-y-4">
+              <p class="mono-meta text-sm text-[var(--ink-primary)]">${escapeHtml(`€${priceOf(grid)} · 1/1 · ${status}`)}</p>
+              <p class="text-sm leading-relaxed text-[var(--ink-muted)]">${escapeHtml(p.usedUp(grid.size, `${side}×${side}`))}</p>
+              <div aria-hidden="true" class="flex flex-wrap gap-0.5">${cells}</div>
+              <p class="meta-label">${escapeHtml(p.mapCaption((bundle.specimens || []).length))}</p>
+              ${grid.sold ? "" : renderAskForm({ locale, gridNumber: grid.number, asked })}
+              <a href="${escapeHtml(localizePath("/prints", locale))}" class="text-action inline-block">${escapeHtml(p.allPrints)}</a>
+            </div>`;
+}
+
 function formatGridRule(rule, taxonomy, locale) {
   const g = getUiCopy(locale).grid;
   const parts = [];
@@ -1830,7 +1951,7 @@ function formatGridRule(rule, taxonomy, locale) {
   return parts.join(" · ");
 }
 
-function renderGridHtml({ bundle, grid, plates, taxonomy, stylesheets, origin, locale }) {
+function renderGridHtml({ bundle, grid, plates, taxonomy, stylesheets, origin, locale, asked }) {
   const copy = getSiteCopy(locale);
   const ui = getUiCopy(locale);
   const g = ui.grid;
@@ -1947,6 +2068,7 @@ ${renderSiteHeader({ locale, enPath, nlPath, plateCount: (bundle.specimens || []
             <dl class="divide-y divide-[var(--line-hairline)] border-y border-[var(--line-hairline)] text-xs">
               ${rows}
             </dl>
+            ${grid.print === true ? renderPrintSale({ bundle, grid, locale, asked }) : ""}
           </aside>
         </div>
       </div>
@@ -2192,21 +2314,39 @@ async function handleRequest(request, env, ctx) {
       if (!env.MEDIA) {
         return jsonResponse({ error: "Storage unavailable." }, 503);
       }
+      const isForm = (request.headers.get("Content-Type") || "")
+        .toLowerCase()
+        .startsWith("application/x-www-form-urlencoded");
       let payload;
       try {
         const raw = await request.text();
         if (raw.length > 2048) {
           return jsonResponse({ error: "Payload too large." }, 413);
         }
-        payload = JSON.parse(raw);
+        payload = isForm ? Object.fromEntries(new URLSearchParams(raw)) : JSON.parse(raw);
       } catch {
         return jsonResponse({ error: "Invalid JSON." }, 400);
       }
 
+      // A print page posts a form and gets sent back to itself.
+      const gridNumber = Number(payload?.grid);
+      const askedGrid = Number.isInteger(gridNumber) && gridNumber > 0
+        ? (await readGrids(env)).grids.find((g) => g.number === gridNumber && g.print === true)
+        : null;
+      const done = (ok, status = 200, error = null) => {
+        if (!isForm) return jsonResponse(ok ? { ok: true } : { error }, status);
+        const path = askedGrid ? `/grid/${askedGrid.id}` : "/prints";
+        const target = localizePath(path, payload?.locale === "nl" ? "nl" : "en");
+        return withSecurityHeaders(
+          new Response(null, { status: 303, headers: { Location: `${target}?asked=${ok ? 1 : 0}` } }),
+          { cacheControl: "no-store" }
+        );
+      };
+
       // Honeypot: silently accept bot submissions without recording.
       const honeypot = typeof payload?.company === "string" ? payload.company.trim() : "";
       if (honeypot.length > 0) {
-        return jsonResponse({ ok: true });
+        return done(true);
       }
 
       const rawEmail = typeof payload?.email === "string" ? payload.email.trim().toLowerCase() : "";
@@ -2215,29 +2355,22 @@ async function handleRequest(request, env, ctx) {
         rawEmail.length > 254 ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)
       ) {
-        return jsonResponse({ error: "Invalid email" }, 400);
+        return done(false, 400, "Invalid email");
       }
 
-      let entries = [];
-      try {
-        const existing = await env.MEDIA.get("private/waitlist.json");
-        if (existing) {
-          const parsed = JSON.parse(await existing.text());
-          if (Array.isArray(parsed?.entries)) {
-            entries = parsed.entries;
-          }
-        }
-      } catch {
-        entries = [];
-      }
-
-      if (!entries.some((entry) => entry && entry.email === rawEmail)) {
+      const entries = await readWaitlist(env);
+      const asked = askedGrid?.number;
+      const known = entries.some(
+        (entry) => entry && entry.email === rawEmail && (asked === undefined || entry.grid === asked)
+      );
+      if (!known) {
         const slot = typeof payload?.slot === "string" && SOURCE_RE.test(payload.slot) ? payload.slot : null;
         entries.push({
           email: rawEmail,
           createdAt: new Date().toISOString(),
           src: cleanSource(payload?.src) || cleanSource(readCookie(request, SOURCE_COOKIE)) || "direct",
           ...(slot ? { slot } : {}),
+          ...(asked !== undefined ? { grid: asked } : {}),
         });
         await env.MEDIA.put(
           "private/waitlist.json",
@@ -2248,7 +2381,7 @@ async function handleRequest(request, env, ctx) {
         );
       }
 
-      return jsonResponse({ ok: true });
+      return done(true);
     }
 
     // Book editor authentication & private R2 cloud sync.
@@ -2484,6 +2617,14 @@ async function handleRequest(request, env, ctx) {
       return handleGridIssue(request, env, url.origin);
     }
 
+    if (cleaned === "/api/grids/sold") {
+      return handleGridSold(request, env, url.origin);
+    }
+
+    if (cleaned === "/api/grids/asks") {
+      return handleGridAsks(request, env);
+    }
+
     if (cleaned === "/api/grids.json") {
       if (!isReadMethod) {
         return jsonResponse({ error: "Method not allowed." }, 405);
@@ -2691,6 +2832,7 @@ async function handleRequest(request, env, ctx) {
         bareCleaned === "/map.md" ||
         bareCleaned === "/about.md" ||
         bareCleaned === "/print.md" ||
+        bareCleaned === "/prints.md" ||
         cleaned === "/sitemap.xml" ||
         cleaned === "/feed.xml" ||
         cleaned === "/robots.txt" ||
@@ -2760,6 +2902,13 @@ async function handleRequest(request, env, ctx) {
           cacheControl: "public, max-age=0, must-revalidate",
         });
       }
+      if (bareCleaned === "/prints.md") {
+        const { grids } = await readGrids(env);
+        return textResponse(headBody(buildPrintsMarkdown(grids, url.origin, routeLocale)), "text/markdown; charset=utf-8", 200, {
+          includeVaryAccept: true,
+          cacheControl: "public, max-age=0, must-revalidate",
+        });
+      }
       if (bareCleaned === "/print.md") {
         return textResponse(headBody(buildPrintMarkdown(bundle, routeLocale)), "text/markdown; charset=utf-8", 200, {
           includeVaryAccept: true,
@@ -2822,6 +2971,7 @@ async function handleRequest(request, env, ctx) {
         stylesheets: shellAssets.stylesheets || [],
         origin: url.origin,
         locale: routeLocale,
+        asked: url.searchParams.get("asked"),
       });
       return textResponse(request.method === "HEAD" ? null : html, "text/html; charset=utf-8", 200, {
         includeVaryAccept: true,
@@ -2840,11 +2990,12 @@ async function handleRequest(request, env, ctx) {
         });
       }
 
-      const [{ bundle }, taxonomy, shellAssets, weatherData] = await Promise.all([
+      const [{ bundle }, taxonomy, shellAssets, weatherData, { grids }] = await Promise.all([
         readLiveBundle(env),
         loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
         loadInternalAssetJson(env, "/_shell-assets.json", url.origin, { stylesheets: [] }),
         loadInternalAssetJson(env, "/_weather.json", url.origin, { days: {} }),
+        readGrids(env),
       ]);
       const weatherDays = weatherData?.days || null;
 
@@ -2881,6 +3032,7 @@ async function handleRequest(request, env, ctx) {
         shareImage: await pickShareImage(env, specimen),
         locale: routeLocale,
         weatherDays,
+        grids,
       });
 
       return textResponse(
@@ -2896,14 +3048,17 @@ async function handleRequest(request, env, ctx) {
       bareCleaned === "/" ||
       bareCleaned === "/map" ||
       bareCleaned === "/about" ||
-      bareCleaned === "/print";
+      bareCleaned === "/print" ||
+      bareCleaned === "/prints";
     if (isReadMethod && isTopLevelTwinRoute && wantsMarkdown(request)) {
       const [{ bundle }, taxonomy] = await Promise.all([
         readLiveBundle(env),
         loadInternalAssetJson(env, "/_taxonomy.json", url.origin, FALLBACK_TAXONOMY),
       ]);
       const md =
-        bareCleaned === "/"
+        bareCleaned === "/prints"
+          ? buildPrintsMarkdown((await readGrids(env)).grids, url.origin, routeLocale)
+          : bareCleaned === "/"
           ? buildIndexMarkdown(bundle, taxonomy, url.origin, routeLocale)
           : bareCleaned === "/map"
             ? buildMapMarkdown(bundle, routeLocale)
