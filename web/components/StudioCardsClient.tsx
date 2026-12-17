@@ -642,7 +642,7 @@ export function StudioCardsClient({
         }}
       />
 
-      {/* Strict grids: same facing, bag and bike in every cell */}
+      {/* Strict grids: same facing, bag type and bike brand in every cell */}
       {layoutMeta.count > 1 && (
         <div className="no-print flex flex-wrap items-end gap-3">
           <div className="min-w-[18rem] flex-1 sm:max-w-md">

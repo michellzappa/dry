@@ -118,12 +118,10 @@ export interface UiCopy {
     description: string;
     heading: string;
     intro: string;
-    edition: (two: number, three: number, four: number) => string;
     total: (prints: number) => string;
     grows: string;
     empty: string;
-    canChange: string;
-    notReleased: string;
+    legend: string;
     available: string;
     sold: string;
     emailLabel: string;
@@ -337,13 +335,11 @@ const UI_COPY: Record<Locale, UiCopy> = {
     prints: {
       description: "One-of-one prints of bagged saddles in Amsterdam. No two prints of one size share a photo.",
       heading: "Every print exists once.",
-      intro: "Each print is a set of bikes with the same bag, the same bike and the same saddle direction. No two prints of one size share a photo, so a print can't be made twice.",
-      edition: (two, three, four) => `${two} at 2×2 · ${three} at 3×3 · ${four} at 4×4`,
+      intro: "Each print is generated from similarity: its bikes match on the type of bag, the make of bike where I can tell it, and which way the saddle points. The type of bag is the shop it came from, or its colour when there's no shop to name. No two prints of one size share a photo, so a print can't be made twice.",
       total: (prints) => `${prints} prints`,
       grows: "The edition grows as I photograph more.",
       empty: "The first prints aren't released yet.",
-      canChange: "Until then, these sets can still change.",
-      notReleased: "Not released",
+      legend: "A filled dot is a released print.",
       available: "Available",
       sold: "Sold",
       emailLabel: "Email",
@@ -596,13 +592,11 @@ const UI_COPY: Record<Locale, UiCopy> = {
     prints: {
       description: "Unieke prints van ingepakte zadels in Amsterdam. Twee prints van hetzelfde formaat delen nooit een foto.",
       heading: "Elke print bestaat maar een keer.",
-      intro: "Elke print is een reeks fietsen met dezelfde tas, dezelfde fiets en dezelfde zadelrichting. Twee prints van hetzelfde formaat delen nooit een foto, dus een print kan niet twee keer gemaakt worden.",
-      edition: (two, three, four) => `${two} in 2×2 · ${three} in 3×3 · ${four} in 4×4`,
+      intro: "Elke print wordt gegenereerd op basis van gelijkenis: de fietsen komen overeen in het type tas, het fietsmerk als ik dat kan zien, en de kant die het zadel op wijst. Het type tas is de winkel waar hij vandaan komt, of de kleur als er geen winkel op staat. Twee prints van hetzelfde formaat delen nooit een foto, dus een print kan niet twee keer gemaakt worden.",
       total: (prints) => `${prints} prints`,
       grows: "De oplage groeit als ik meer fotografeer.",
       empty: "De eerste prints zijn nog niet uitgebracht.",
-      canChange: "Tot die tijd kunnen deze reeksen nog veranderen.",
-      notReleased: "Niet uitgebracht",
+      legend: "Een gevulde stip is een uitgebrachte print.",
       available: "Beschikbaar",
       sold: "Verkocht",
       emailLabel: "E-mail",

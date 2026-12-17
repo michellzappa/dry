@@ -22,7 +22,7 @@ export default function StudioPrintsPage() {
           Prints
         </h1>
         <p className="max-w-2xl text-sm leading-relaxed text-[var(--ink-muted)]">
-          Pick a strict grid: every plate shares the same facing, bag and bike. The grid size sets the print size: 2×2 is 40×50 cm, 3×3 is 60×75 cm, 4×4 is 80×100 cm.
+          Pick a strict grid: every plate matches on facing, type of bag and bike brand. The grid size sets the print size: 2×2 is 40×50 cm, 3×3 is 60×75 cm, 4×4 is 80×100 cm.
         </p>
       </section>
       <StudioCardsClient

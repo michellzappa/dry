@@ -1,6 +1,6 @@
 # 0011. The Prints page shows every print
 
-- **Status:** Accepted
+- **Status:** Superseded by 0012
 - **Date:** 2026-12-17
 
 ## Context
