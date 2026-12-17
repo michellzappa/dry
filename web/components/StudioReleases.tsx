@@ -12,9 +12,13 @@ import {
 /** Released prints, who asked about each, and the sold mark. */
 export function StudioReleases({
   grids,
+  openId,
+  onListing,
   onChange,
 }: {
   grids: IssuedGrid[];
+  openId: string | null;
+  onListing: (id: string) => void;
   onChange: (grid: IssuedGrid) => void;
 }) {
   const [asks, setAsks] = useState<PrintAsk[]>([]);
@@ -32,7 +36,10 @@ export function StudioReleases({
   const toggle = async (grid: IssuedGrid) => {
     setError(null);
     try {
-      onChange(await setPrintSold(grid.id, !grid.sold));
+      const next = await setPrintSold(grid.id, !grid.sold);
+      onChange(next);
+      // One print, several marketplaces: a sale leaves ads to take down.
+      if (next.sold) setError("Sold. Take down its listings.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save.");
     }
@@ -54,6 +61,16 @@ export function StudioReleases({
                 .map((ask) => `${ask.email} (${ask.createdAt.slice(0, 10)})`)
                 .join(", ")}
             </span>
+            {!grid.sold && (
+              <button
+                type="button"
+                className="text-action"
+                aria-expanded={openId === grid.id}
+                onClick={() => onListing(grid.id)}
+              >
+                Listing
+              </button>
+            )}
             <button type="button" className="text-action" onClick={() => void toggle(grid)}>
               {grid.sold ? "Mark available" : "Mark sold"}
             </button>

@@ -34,7 +34,6 @@ import {
   formatGridNumber,
   gridPlateKey,
   issueStudioGrid,
-  PRINT_FOOTER,
   PRINT_SIZES,
   printLayout,
   printMetaFor,
@@ -44,7 +43,9 @@ import {
   shortGridUrl,
   taggedUrl,
 } from "@/lib/studio-grids";
+import { StudioListing } from "@/components/StudioListing";
 import { StudioReleases } from "@/components/StudioReleases";
+import { drawPrintFooter } from "@/lib/print-sheet";
 import printPrices from "@/lib/print-prices.json";
 import { type WeatherDataset, loadWeatherData } from "@/lib/weather";
 
@@ -109,6 +110,8 @@ export function StudioCardsClient({
   const [igCaptionVariant, setIgCaptionVariant] = useState(0);
   const [igCaptionText, setIgCaptionText] = useState("");
   const [copiedCaption, setCopiedCaption] = useState(false);
+  // Released print whose marketplace ad is open.
+  const [listingId, setListingId] = useState<string | null>(null);
 
   const applyTheme = (theme: StudioThemePreset) => {
     setActiveThemeId(theme.id);
@@ -385,21 +388,8 @@ export function StudioCardsClient({
     }
 
     if (printGrid) {
-      const g = printLayout(cols);
       const meta = test ? testPrintMeta(SITE_URL) : printMetaFor(issued);
-      const top = g.footerTop * W;
-      const fh = PRINT_FOOTER.height * W;
-      const right = startX + gridDrawW;
-      if (meta.qrUrl) drawQr(ctx, qrModules(meta.qrUrl), right - fh, top, fh);
-      ctx.fillStyle = "#5a5a5a";
-      ctx.font = `500 ${Math.round(PRINT_FOOTER.code * W)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-      ctx.textBaseline = "bottom";
-      ctx.textAlign = "left";
-      ctx.fillText(meta.name, startX, top + fh);
-      if (meta.label) {
-        ctx.textAlign = "right";
-        ctx.fillText(meta.label, right - fh - Math.round((14 / 1080) * W), top + fh);
-      }
+      drawPrintFooter(ctx, meta, W, cols, startX, gridDrawW);
     } else if (footer) {
       ctx.fillStyle = "#5a5a5a";
       ctx.font = `500 ${Math.round(22 * k)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
@@ -642,6 +632,11 @@ export function StudioCardsClient({
       setIsSendingToMurmur(false);
     }
   };
+
+  const listed = issuedGrids.find((g) => g.id === listingId && g.print && !g.sold) ?? null;
+  const listedPlates = listed
+    ? listed.plateIds.flatMap((id) => specimens.find((s) => s.id === id) ?? [])
+    : [];
 
   if (isLoading && specimens.length === 0) {
     return (
@@ -1091,10 +1086,36 @@ export function StudioCardsClient({
         </div>
       )}
 
+      {isPrint && activeGrid && (
+        <StudioListing
+          key={activeGrid.id}
+          size={activeGrid.size}
+          rule={activeGrid.filter}
+          plates={activeGrid.plates}
+          issued={activeIssued?.print ? activeIssued : null}
+          taxonomy={taxonomy}
+          mediaBaseUrl={mediaBaseUrl}
+        />
+      )}
+
       {isPrint && (
         <StudioReleases
           grids={issuedGrids}
+          openId={listingId}
+          onListing={(id) => setListingId((prev) => (prev === id ? null : id))}
           onChange={(next) => setIssuedGrids((prev) => prev.map((g) => (g.id === next.id ? next : g)))}
+        />
+      )}
+
+      {isPrint && listed && (
+        <StudioListing
+          key={listed.id}
+          size={listed.size}
+          rule={listed.rule}
+          plates={listedPlates}
+          issued={listed}
+          taxonomy={taxonomy}
+          mediaBaseUrl={mediaBaseUrl}
         />
       )}
 

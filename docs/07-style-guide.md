@@ -82,6 +82,7 @@ Use the shared class or component. Never restyle a control inline with Tailwind 
 - **Bars:** filter and control bars sit between `border-y` hairlines on the paper, not in a panel.
 - **Print:** a released print shows as the sheet itself (`PrintPoster`): paper, grid, printed footer. Number and price sit under it in `.mono-meta`.
 - **Print matrix:** one round dot per possible print, grouped by size. Filled and linked when released, outlined otherwise.
+- **Listing:** the marketplace ad in Studio Prints. A panel with a square picture (the print sheet on the plate ground), then title, price and text. Actions sit under the panel.
 - **Photo map:** one small cell per photo in the archive, oldest first. Cells in this print are ink, the rest hairline. It carries no interaction.
 
 ## Copy
