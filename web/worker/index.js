@@ -1859,6 +1859,159 @@ async function handleGridIssue(request, env, origin) {
   return jsonResponse({ error: "Grid store changed during issue. Try again." }, 409);
 }
 
+// Lab files: full-size print files in R2, shared with the lab by a capability
+// URL (dry.amsterdam/f/<token>/<file>). Studio uploads them in parts because a
+// 4×4 print file is larger than one Worker request may carry.
+const LAB_FILES_KEY = "private/print-files.json";
+const LAB_TOKEN_RE = /^[a-f0-9]{32}$/;
+const LAB_FILENAME_RE = /^[a-z0-9][a-z0-9-]{0,80}\.(png|jpg)$/;
+const LAB_PART_MAX_BYTES = 50 * 1024 * 1024;
+const LAB_FILE_MAX_BYTES = 300 * 1024 * 1024;
+
+function labKey(token, filename) {
+  return `private/print-files/${token}/${filename}`;
+}
+
+async function readLabFiles(env) {
+  const obj = await env.MEDIA.get(LAB_FILES_KEY);
+  if (!obj) return { files: [], etag: null };
+  try {
+    const parsed = JSON.parse(await obj.text());
+    return { files: Array.isArray(parsed?.files) ? parsed.files : [], etag: obj.etag };
+  } catch {
+    return { files: [], etag: obj.etag };
+  }
+}
+
+function labFileUrl(origin, file) {
+  return `${origin}/f/${file.token}/${file.filename}`;
+}
+
+async function handleLabFiles(request, env, origin, cleaned) {
+  if (!(await hasValidBookSession(request, env))) {
+    return jsonResponse({ error: "Unauthorized." }, 401);
+  }
+  if (!env.MEDIA) {
+    return jsonResponse({ error: "MEDIA R2 bucket binding is missing." }, 503);
+  }
+  const url = new URL(request.url);
+
+  if (cleaned === "/api/print-files" && request.method === "GET") {
+    const { files } = await readLabFiles(env);
+    return jsonResponse({
+      files: files.map((f) => ({ ...f, url: labFileUrl(origin, f) })),
+    });
+  }
+
+  if (cleaned === "/api/print-files/start" && request.method === "POST") {
+    const payload = await request.json().catch(() => null);
+    const filename = typeof payload?.filename === "string" ? payload.filename.toLowerCase() : "";
+    if (!LAB_FILENAME_RE.test(filename)) {
+      return jsonResponse({ error: "Invalid filename." }, 422);
+    }
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const token = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const contentType = filename.endsWith(".jpg") ? "image/jpeg" : "image/png";
+    const upload = await env.MEDIA.createMultipartUpload(labKey(token, filename), {
+      httpMetadata: { contentType },
+    });
+    return jsonResponse({ token, filename, uploadId: upload.uploadId });
+  }
+
+  if (cleaned === "/api/print-files/part" && request.method === "PUT") {
+    const token = url.searchParams.get("token") || "";
+    const filename = url.searchParams.get("filename") || "";
+    const uploadId = url.searchParams.get("uploadId") || "";
+    const partNumber = Number(url.searchParams.get("part"));
+    if (
+      !LAB_TOKEN_RE.test(token) ||
+      !LAB_FILENAME_RE.test(filename) ||
+      !uploadId ||
+      !Number.isInteger(partNumber) ||
+      partNumber < 1 ||
+      partNumber > 100
+    ) {
+      return jsonResponse({ error: "Invalid part." }, 422);
+    }
+    const length = Number(request.headers.get("Content-Length") || "0");
+    if (!length || length > LAB_PART_MAX_BYTES) {
+      return jsonResponse({ error: "Part size out of range." }, 413);
+    }
+    const upload = env.MEDIA.resumeMultipartUpload(labKey(token, filename), uploadId);
+    const part = await upload.uploadPart(partNumber, request.body);
+    return jsonResponse({ partNumber: part.partNumber, etag: part.etag });
+  }
+
+  if (cleaned === "/api/print-files/complete" && request.method === "POST") {
+    const payload = await request.json().catch(() => null);
+    const token = typeof payload?.token === "string" ? payload.token : "";
+    const filename = typeof payload?.filename === "string" ? payload.filename : "";
+    const uploadId = typeof payload?.uploadId === "string" ? payload.uploadId : "";
+    const parts = Array.isArray(payload?.parts) ? payload.parts : null;
+    const kind = payload?.kind === "print" ? "print" : "test";
+    const gridId = typeof payload?.gridId === "string" && GRID_ID_RE.test(payload.gridId) ? payload.gridId : null;
+    if (
+      !LAB_TOKEN_RE.test(token) ||
+      !LAB_FILENAME_RE.test(filename) ||
+      !uploadId ||
+      !parts ||
+      parts.length === 0 ||
+      !parts.every((p) => Number.isInteger(p?.partNumber) && typeof p?.etag === "string")
+    ) {
+      return jsonResponse({ error: "Invalid upload." }, 422);
+    }
+    const upload = env.MEDIA.resumeMultipartUpload(labKey(token, filename), uploadId);
+    const object = await upload.complete(
+      parts.map((p) => ({ partNumber: p.partNumber, etag: p.etag }))
+    );
+    if (object.size > LAB_FILE_MAX_BYTES) {
+      await env.MEDIA.delete(labKey(token, filename));
+      return jsonResponse({ error: "File too large." }, 413);
+    }
+    const file = {
+      token,
+      filename,
+      kind,
+      gridId,
+      bytes: object.size,
+      createdAt: new Date().toISOString(),
+    };
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { files, etag } = await readLabFiles(env);
+      const stored = await env.MEDIA.put(
+        LAB_FILES_KEY,
+        JSON.stringify({ version: 1, files: [...files, file] }, null, 2),
+        {
+          httpMetadata: { contentType: "application/json; charset=utf-8" },
+          ...(etag ? { onlyIf: { etagMatches: etag } } : {}),
+        }
+      );
+      if (stored) return jsonResponse({ ok: true, file: { ...file, url: labFileUrl(origin, file) } });
+    }
+    return jsonResponse({ error: "File list changed during upload. Try again." }, 409);
+  }
+
+  return jsonResponse({ error: "Not found." }, 404);
+}
+
+// Public capability URL for one lab file. Anyone with the link can download it.
+async function handleLabFileDownload(request, env, token, filename) {
+  if (!env.MEDIA || !LAB_TOKEN_RE.test(token) || !LAB_FILENAME_RE.test(filename)) {
+    return jsonResponse({ error: "Not found." }, 404);
+  }
+  const object = await env.MEDIA.get(labKey(token, filename));
+  if (!object) return jsonResponse({ error: "Not found." }, 404);
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("Content-Length", String(object.size));
+  headers.set("Content-Disposition", `attachment; filename="${filename}"`);
+  headers.set("X-Robots-Tag", "noindex, nofollow");
+  return withSecurityHeaders(
+    new Response(request.method === "HEAD" ? null : object.body, { status: 200, headers }),
+    { cacheControl: "private, no-store" }
+  );
+}
+
 // Studio marks a released print sold, or available again.
 async function handleGridSold(request, env, origin) {
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed." }, 405);
@@ -2618,6 +2771,14 @@ async function handleRequest(request, env, ctx) {
 
     if (cleaned === "/api/grids/issue") {
       return handleGridIssue(request, env, url.origin);
+    }
+
+    if (cleaned === "/api/print-files" || cleaned.startsWith("/api/print-files/")) {
+      return handleLabFiles(request, env, url.origin, cleaned);
+    }
+    const labFileMatch = pathname.match(/^\/f\/([a-f0-9]{32})\/([a-z0-9][a-z0-9-]{0,80}\.(?:png|jpg))$/);
+    if (labFileMatch && isReadMethod) {
+      return handleLabFileDownload(request, env, labFileMatch[1], labFileMatch[2]);
     }
 
     if (cleaned === "/api/grids/sold") {

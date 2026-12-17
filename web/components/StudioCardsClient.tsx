@@ -20,6 +20,8 @@ import {
   loadCanvasImage,
 } from "@/lib/studio-filter";
 import { drawQr, qrModules, qrSvgPath } from "@/lib/qr";
+import { type LabFile, fetchLabFiles, formatMegabytes, uploadLabFile } from "@/lib/lab-files";
+import { tagPng } from "@/lib/png-meta";
 import {
   type IssuedGrid,
   type StudioGrid,
@@ -98,6 +100,8 @@ export function StudioCardsClient({
   const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
   const [activeGridId, setActiveGridId] = useState<string | null>(null);
   const [issuedGrids, setIssuedGrids] = useState<IssuedGrid[]>([]);
+  const [labFiles, setLabFiles] = useState<LabFile[]>([]);
+  const [copiedLabUrl, setCopiedLabUrl] = useState<string | null>(null);
   const [slotOffsets, setSlotOffsets] = useState<Record<number, number>>({});
   const [caption, setCaption] = useState("Vol. I (2024-2026)");
   // Waitlist source on the postcard QR, e.g. card-athenaeum for one stack.
@@ -138,10 +142,19 @@ export function StudioCardsClient({
       .catch(() => {
         // Studio still works without issued numbers.
       });
+    if (isPrint) {
+      fetchLabFiles()
+        .then((files) => {
+          if (active) setLabFiles(files);
+        })
+        .catch(() => {
+          // Lab links stay empty without a Studio session.
+        });
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [isPrint]);
 
   const pool = useMemo(
     () => filterAndSortStudioSpecimens(specimens, filter, weatherDataset),
@@ -422,10 +435,15 @@ export function StudioCardsClient({
       }
     }
 
-    const blob = await new Promise<Blob | null>((resolve) =>
+    const encoded = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, mime, quality)
     );
-    if (!blob) throw new Error("Failed to encode image");
+    if (!encoded) throw new Error("Failed to encode image");
+    // Print files carry their print resolution (300, 240 or 200 dpi) so the
+    // lab reads the right physical size. Every PNG is tagged sRGB.
+    const printDpi =
+      printGrid && W === exportSize.w ? PRINT_SIZES[printGrid.size].dpi : undefined;
+    const blob = mime === "image/png" ? await tagPng(encoded, printDpi) : encoded;
     const slug = test
       ? "test"
       : issued
@@ -503,6 +521,36 @@ export function StudioCardsClient({
     }
   };
 
+  /** Uploads a print file to R2 and returns its lab link. A failed upload keeps the download. */
+  const shareWithLab = async (
+    file: { blob: Blob; filename: string },
+    meta: { kind: "test" | "print"; gridId?: string | null }
+  ): Promise<LabFile | null> => {
+    const total = formatMegabytes(file.blob.size);
+    try {
+      const uploaded = await uploadLabFile(file.blob, file.filename, meta, (sent, size) =>
+        setExportStatus(`Uploading for the lab: ${formatMegabytes(sent)} of ${formatMegabytes(size)}...`)
+      );
+      setLabFiles((prev) => [...prev, uploaded]);
+      return uploaded;
+    } catch (err) {
+      setExportStatus(
+        `Downloaded, but the lab upload failed (${total}): ${err instanceof Error ? err.message : "unknown error"}.`
+      );
+      return null;
+    }
+  };
+
+  const copyLabUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLabUrl(url);
+      window.setTimeout(() => setCopiedLabUrl(null), 1800);
+    } catch {
+      // The link stays visible to copy by hand.
+    }
+  };
+
   const saveFile = ({ blob, filename }: { blob: Blob; filename: string }) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -518,8 +566,10 @@ export function StudioCardsClient({
     setIsExporting(true);
     setExportStatus(`Rendering ${exportSize.w}×${exportSize.h} test file...`);
     try {
-      saveFile(await renderCardBlob({ footer: true, issued: null, test: true }));
-      setExportStatus("Downloaded a test file. Nothing was released.");
+      const file = await renderCardBlob({ footer: true, issued: null, test: true });
+      saveFile(file);
+      const uploaded = await shareWithLab(file, { kind: "test" });
+      if (uploaded) setExportStatus("Test file downloaded and ready for the lab below. Nothing was released.");
     } catch (err) {
       setExportStatus(err instanceof Error ? err.message : "Could not render PNG.");
     } finally {
@@ -539,13 +589,17 @@ export function StudioCardsClient({
     try {
       const issued = await ensureIssued();
       if (isPrint && !issued) return;
-      saveFile(await renderCardBlob({ issued }));
+      const file = await renderCardBlob({ issued });
+      saveFile(file);
       if (isPrint && issued) {
+        const uploaded = await shareWithLab(file, { kind: "print", gridId: issued.id });
         // Its plates are spent at this size, so the picker moves on.
         setActiveGridId(null);
-        setExportStatus(
-          `Printed ${formatGridNumber(issued.number)}. Its plates go in no other ${layoutLabelFor(issued.size)} print.`
-        );
+        if (uploaded) {
+          setExportStatus(
+            `Printed ${formatGridNumber(issued.number)}. The lab link is below. Its plates go in no other ${layoutLabelFor(issued.size)} print.`
+          );
+        }
       } else {
         setExportStatus(`Downloaded ${exportSize.w}×${exportSize.h} PNG.`);
       }
@@ -836,6 +890,38 @@ export function StudioCardsClient({
           {exportStatus}
         </p>
       ) : null}
+
+      {/* Lab links: anyone with a link can download that full-size file. */}
+      {isPrint && labFiles.length > 0 && (
+        <div className="no-print space-y-1.5 border-b border-[var(--line-hairline)] pb-3">
+          <p className="meta-label">Lab links</p>
+          <ul className="space-y-1">
+            {[...labFiles]
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              .slice(0, 8)
+              .map((f) => {
+                const grid = f.gridId ? issuedGrids.find((g) => g.id === f.gridId) : null;
+                return (
+                  <li
+                    key={f.token}
+                    className="mono-meta flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--ink-muted)]"
+                  >
+                    <span>
+                      {grid ? formatGridNumber(grid.number) : f.kind === "test" ? "Test file" : "Print"} ·{" "}
+                      {formatMegabytes(f.bytes)} · {f.createdAt.slice(0, 10)}
+                    </span>
+                    <a href={f.url} className="text-action break-all">
+                      {f.url.replace(/^https?:\/\//, "")}
+                    </a>
+                    <button type="button" className="text-action" onClick={() => void copyLabUrl(f.url)}>
+                      {copiedLabUrl === f.url ? "Copied" : "Copy link"}
+                    </button>
+                  </li>
+                );
+              })}
+          </ul>
+        </div>
+      )}
 
       {/* Live front (+ A6 postcard back in postcard mode) */}
       <div className={isPostcard ? "grid gap-6 lg:grid-cols-2" : "mx-auto max-w-xl"}>
