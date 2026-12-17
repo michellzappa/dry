@@ -17,6 +17,8 @@ A grid is 4, 9 or 16 photos (2×2, 3×3, 4×4) that follow one strict rule. All 
 
 The photos that share these three values form a **family**. Inside a family, Studio cuts grids from photos with similar subject coverage, so the saddle has the same scale in every cell. Inside a grid, photos are in hue order.
 
+A photo in `web/lib/print-exclude.json` joins no grid: it shows no bag on the saddle, a person riding, or a bag that is cut off or blurred. It stays in the archive.
+
 Enforced: Studio builds grids with this rule (`web/lib/studio-grids.ts`). The Worker refuses to issue a grid that breaks it (`plateMatchesGridRule` in `web/worker/index.js`).
 
 ## Grid identity

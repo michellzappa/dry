@@ -1,4 +1,5 @@
 import { labelFor } from "@/lib/format";
+import printExclude from "@/lib/print-exclude.json";
 import printSizes from "@/lib/print-sizes.json";
 import siteCopy from "@/lib/site-copy.json";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
@@ -34,6 +35,12 @@ export interface StudioGrid {
 }
 
 const NON_STORE_ORIGINS = new Set(["other", "unbranded"]);
+
+/**
+ * Photos that look wrong in a grid: no bag on the saddle, a person riding, the
+ * bag cut off or blurred. They stay in the archive and join no grid.
+ */
+const GRID_EXCLUDE = new Set<string>(printExclude);
 
 interface Family {
   key: string;
@@ -103,7 +110,7 @@ export function buildStudioGrids(
 ): StudioGrid[] {
   const families = new Map<string, Family>();
   for (const s of specimens) {
-    if (s.framing.belowResolutionFloor) continue;
+    if (s.framing.belowResolutionFloor || GRID_EXCLUDE.has(s.id)) continue;
     const f = familyFor(s, taxonomy);
     if (!f) continue;
     const existing = families.get(f.key);

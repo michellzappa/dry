@@ -1,3 +1,4 @@
+import printExclude from "../lib/print-exclude.json" with { type: "json" };
 import printPrices from "../lib/print-prices.json" with { type: "json" };
 import printSizes from "../lib/print-sizes.json" with { type: "json" };
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
@@ -1682,7 +1683,10 @@ function parseGridRule(raw) {
 }
 
 // Same family rule as web/lib/studio-grids.ts.
+const GRID_EXCLUDE = new Set(printExclude);
+
 function plateMatchesGridRule(specimen, rule) {
+  if (GRID_EXCLUDE.has(specimen?.id)) return false;
   const t = specimen?.taxonomy || {};
   if (t.saddleFacing !== rule.saddleFacing) return false;
   if (rule.bagOrigin) {
