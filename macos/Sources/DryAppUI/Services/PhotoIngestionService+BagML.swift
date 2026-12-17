@@ -364,7 +364,8 @@ extension PhotoIngestionService {
             autoAcceptedBagOriginIDs: autoAcceptedBagOriginIDs,
             evaluation: bagMLEvaluation,
             trainingRecords: trainingRecords,
-            scannedCount: cached.count
+            scannedCount: cached.count,
+            reviewedTags: reviewedTags
         )
     }
 

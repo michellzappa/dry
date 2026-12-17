@@ -104,7 +104,8 @@ extension PhotoIngestionService {
             saddleFacingPrediction: bagMLSaddleFacingPredictions[specimen.id],
             saddleFacingConfidence: bagMLSaddleFacingDetails[specimen.id]?.confidence,
             ocrTokens: bagMLOCRTokens[specimen.id] ?? [],
-            isAutoAcceptedOrigin: autoAcceptedBagOriginIDs.contains(specimen.id)
+            isAutoAcceptedOrigin: autoAcceptedBagOriginIDs.contains(specimen.id),
+            reviewed: reviewedTags[specimen.id]
         )
     }
 

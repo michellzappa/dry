@@ -107,6 +107,11 @@ public final class PhotoIngestionService {
             .appendingPathComponent("app-status.json")
     }
 
+    public static func defaultReviewedTagsURL() -> URL {
+        DryModelContainer.appSupportDirectory()
+            .appendingPathComponent("reviewed-tags.json")
+    }
+
     static var isRunningUnderXCTest: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || NSClassFromString("XCTestCase") != nil
@@ -127,6 +132,8 @@ public final class PhotoIngestionService {
     let backupDebounceDuration: Duration
     let publishTokenProvider: () -> String?
     let statusSnapshotURL: URL?
+    /// One-off reviewed tags (adr/0014), read once at launch.
+    public private(set) var reviewedTags: [UUID: ReviewedTags] = [:]
 
     public var albumTitle: String {
         didSet { defaults.set(albumTitle, forKey: DefaultsKey.albumTitle) }
@@ -216,7 +223,8 @@ public final class PhotoIngestionService {
         publishTokenProvider: @escaping () -> String? = { KeychainStore.loadPublishToken() },
         statusSnapshotURL: URL? = nil,
         recomputeDebounceDuration: Duration? = nil,
-        backupDebounceDuration: Duration? = nil
+        backupDebounceDuration: Duration? = nil,
+        reviewedTagsURL: URL? = nil
     ) {
         self.modelContext = modelContext
         self.backupService = backupService
@@ -258,6 +266,16 @@ public final class PhotoIngestionService {
             aspectRatios: []
         )
         self.authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+
+        let reviewURL = reviewedTagsURL
+            ?? ((defaults === UserDefaults.standard && !Self.isRunningUnderXCTest) ? Self.defaultReviewedTagsURL() : nil)
+        if let reviewURL, let data = try? Data(contentsOf: reviewURL) {
+            do {
+                self.reviewedTags = try ReviewedTags.decode(data, taxonomy: taxonomy)
+            } catch {
+                Self.logger.error("Reviewed tags unreadable: \(error.localizedDescription, privacy: .public)")
+            }
+        }
 
         if observeLibraryChanges {
             let bridge = PhotoLibraryChangeBridge { [weak self] in
