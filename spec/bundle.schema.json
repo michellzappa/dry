@@ -242,6 +242,7 @@
             "embeddingX": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
             "embeddingY": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
             "subjectFrameCoverage": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+            "gridReady": { "type": "boolean" },
             "ocrTokens": {
               "type": "array",
               "items": { "type": "string" }

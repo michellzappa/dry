@@ -11,7 +11,7 @@ dry/
 ├── spec/                  # Canonical JSON contracts shared by macos and web
 │   ├── taxonomy.json
 │   └── bundle.schema.json
-├── scripts/               # verify, sync-spec.mjs, fetch-amsterdam-geo.mjs
+├── scripts/               # verify, sync-spec.mjs, fetch-amsterdam-geo.mjs, review-plates.mjs
 ├── changelog/, features.json, FEATURES.md   # Factory changelog and surface parity
 ├── vendor/factory/        # Vendored factory tools (never edit here)
 ├── macos/                 # SwiftUI curator (Dry.app)
@@ -54,6 +54,7 @@ dry/
 | `ClusterEngine.swift` | The one clustering rule: a Capture joins the newest unlocked Specimen whose anchor is within 90 s and 15 m, or within 20 s and the two fixes' combined GPS accuracy (at most 100 m), or 15 s without GPS. Duplicate review treats shots within 20 s and 100 m as one bike. `PhotoIngestionService` calls it during sync |
 | `AmsterdamGeoResolver.swift` | Offline point-in-polygon lookup for Buurt, Wijk and Stadsdeel |
 | `FramingMath.swift`, `CropRenderer.swift` | `AspectRatio`, `NormalizedRect`, `FramingState`, crop and rotation math, sRGB and Display P3 rendering, metadata stripping, optical-equivalent resolution |
+| `BagFraming.swift` | Bag scale in a crop, and the once-only crop move that centres the bag ([adr/0017](../adr/0017-bag-box-from-review.md)) |
 | `BagMLClassifier.swift` | On-device model: k-NN and prototype similarity, OCR lexicon fusion, color and bike brand prediction, leave-one-out evaluation, auto-accept planning, duplicate detection (a pair must be close in time and place; look alone never qualifies), 2D PCA map for `/about` |
 | `LiveSyncEngine.swift` | Plate fingerprints and the incremental publish plan |
 | `BundleSchema.swift`, `SlugAndGPS.swift` | Bundle manifest types, slug allocation, public GPS policies |

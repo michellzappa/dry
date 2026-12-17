@@ -560,6 +560,7 @@ public enum WebPlateBuilder {
         }
 
         let record = mlContext.records[specimen.id]
+        let reviewed = mlContext.reviewedTags[specimen.id]
         let effective = resolveEffectiveTags(
             specimen: specimen,
             prediction: mlContext.predictions[specimen.id],
@@ -568,8 +569,10 @@ public enum WebPlateBuilder {
             saddleFacingPrediction: mlContext.saddleFacingPredictions[specimen.id],
             ocrTokens: record?.ocrTokens ?? [],
             isAutoAcceptedOrigin: mlContext.autoAcceptedBagOriginIDs.contains(specimen.id),
-            reviewed: mlContext.reviewedTags[specimen.id]
+            reviewed: reviewed
         )
+        let scale = bagScale(specimen: specimen, reviewed: reviewed)
+        let gridReady = isGridReady(specimen: specimen, reviewed: reviewed)
 
         let hasAnyML = record != nil
             || effective.bagOriginSource != nil
@@ -585,11 +588,42 @@ public enum WebPlateBuilder {
             dominantColorHex: effective.dominantColorHex,
             embeddingX: mlContext.embeddings2D[specimen.id]?.x,
             embeddingY: mlContext.embeddings2D[specimen.id]?.y,
-            subjectFrameCoverage: record?.subjectFrameCoverage,
-            ocrTokens: effective.ocrTokens
+            subjectFrameCoverage: scale,
+            ocrTokens: effective.ocrTokens,
+            gridReady: gridReady
         ) : nil
 
         return (effective.bagOrigin, effective.bagColor, effective.bikeBrand, effective.saddleFacing, mlPayload, effective.handLabeledBagOrigin)
+    }
+
+    /// The share of the plate the bag fills, from the reviewed bag box (adr/0017).
+    /// Without a box the plate publishes no scale: the old saliency box measured the scene, not the bag.
+    @MainActor
+    static func bagScale(specimen: Specimen, reviewed: ReviewedTags?) -> Double? {
+        guard let hero = specimen.heroCapture,
+              let bag = reviewed?.bagBox(forHero: hero.localIdentifier) else { return nil }
+        return BagFraming.coverage(
+            of: bag,
+            in: specimen.framing.crop,
+            imageWidth: Double(max(hero.orientedPixelWidth, 1)),
+            imageHeight: Double(max(hero.orientedPixelHeight, 1))
+        )
+    }
+
+    /// A plate joins grids only when the tags that pick its grid come from mz or the review,
+    /// and the bag sits on the saddle. An on-device guess alone waits for the next review.
+    @MainActor
+    static func isGridReady(specimen: Specimen, reviewed: ReviewedTags?) -> Bool {
+        if reviewed?.bagOnSaddle == false { return false }
+        func trusted(_ hand: String?, _ review: String?, _ field: String) -> Bool {
+            let handSet = nonEmpty(hand) != nil && reviewed?.replacesHand(field) != true
+            return handSet || review != nil
+        }
+        let facing = trusted(specimen.saddleFacingRaw, reviewed?.saddleFacing, "saddleFacing")
+        let brand = trusted(specimen.bikeBrand, reviewed?.bikeBrand, "bikeBrand")
+        let bag = trusted(specimen.bagOrigin, reviewed?.bagOrigin, "bagOrigin")
+            || trusted(specimen.bagColor, reviewed?.bagColor, "bagColor")
+        return facing && brand && bag
     }
 
     private static func nonEmpty(_ raw: String?) -> String? {

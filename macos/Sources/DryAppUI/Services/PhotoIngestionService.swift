@@ -276,6 +276,9 @@ public final class PhotoIngestionService {
                 Self.logger.error("Reviewed tags unreadable: \(error.localizedDescription, privacy: .public)")
             }
         }
+        if let reviewURL, !reviewedTags.isEmpty {
+            centerBags(logURL: reviewURL.deletingLastPathComponent().appendingPathComponent("bag-centering.json"))
+        }
 
         if observeLibraryChanges {
             let bridge = PhotoLibraryChangeBridge { [weak self] in

@@ -15,9 +15,9 @@ A grid is 4, 9 or 16 photos (2×2, 3×3, 4×4) that follow one strict rule. All 
 2. **Bag**: the store when the bag has a store label, else the bag colour.
 3. **Bike brand**, or all unlabelled.
 
-The photos that share these three values form a **family**. Inside a family, Studio cuts grids from photos with similar subject coverage, so the saddle has the same scale in every cell. Inside a grid, photos are in hue order.
+The photos that share these three values form a **family**. Inside a family, Studio cuts grids from photos that look alike: the bag at about the same scale, in a similar scene ([adr/0017](../adr/0017-bag-box-from-review.md)). Bags in one grid stay within 2.5 times of each other in scale. Inside a grid, photos are in hue order.
 
-A photo in `web/lib/print-exclude.json` joins no grid: it shows no bag on the saddle, a person riding, or a bag that is cut off or blurred. It stays in the archive.
+A photo in `web/lib/print-exclude.json` joins no grid: it shows no bag on the saddle, a person riding, or a bag that is cut off or blurred. It stays in the archive. The same holds for a photo the Mac marks not grid-ready: the review found no bag on the saddle, or its tags are on-device guesses that no review has checked yet.
 
 Enforced: Studio builds grids with this rule (`web/lib/studio-grids.ts`). The Worker refuses to issue a grid that breaks it (`plateMatchesGridRule` in `web/worker/index.js`).
 
