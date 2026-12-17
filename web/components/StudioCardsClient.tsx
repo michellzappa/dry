@@ -327,10 +327,10 @@ export function StudioCardsClient({
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable");
 
-    ctx.fillStyle = "#f4f3ef";
-    ctx.fillRect(0, 0, W, H);
-
     const printGrid = isPrint && footer && activeGrid ? activeGrid : null;
+    // Prints are photos on bare paper: no ink outside the photos and the code.
+    ctx.fillStyle = printGrid ? "#ffffff" : "#f4f3ef";
+    ctx.fillRect(0, 0, W, H);
     const pad = Math.round((isPostcard ? 44 : isPrint ? 72 : 16) * k);
     const footerH = footer ? Math.round((issued ? 72 : 52) * k) : 0;
     const availW = W - pad * 2;
@@ -377,39 +377,26 @@ export function StudioCardsClient({
       const x = startX + c * (cellDrawW + cellGap);
       const y = startY + r * (cellDrawH + cellGap);
       drawCoverImage(ctx, imgs[i], x, y, cellDrawW, cellDrawH);
-      ctx.strokeStyle = "rgba(17, 17, 17, 0.12)";
-      ctx.lineWidth = Math.max(1, Math.round(k));
-      ctx.strokeRect(x + 0.5, y + 0.5, cellDrawW - 1, cellDrawH - 1);
+      if (!printGrid) {
+        ctx.strokeStyle = "rgba(17, 17, 17, 0.12)";
+        ctx.lineWidth = Math.max(1, Math.round(k));
+        ctx.strokeRect(x + 0.5, y + 0.5, cellDrawW - 1, cellDrawH - 1);
+      }
     }
 
     if (printGrid) {
       const g = printLayout(cols);
-      const meta = test ? testPrintMeta(printGrid, SITE_URL) : printMetaFor(printGrid, issued);
+      const meta = test ? testPrintMeta(SITE_URL) : printMetaFor(issued);
       const top = g.footerTop * W;
       const fh = PRINT_FOOTER.height * W;
       const right = startX + gridDrawW;
-      const mono = "ui-monospace, SFMono-Regular, Menlo, monospace";
-      const titlePx = Math.round(PRINT_FOOTER.title * W);
-      const linePx = Math.round(PRINT_FOOTER.line * W);
-      ctx.textBaseline = "top";
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#111111";
-      ctx.font = `600 ${titlePx}px ${mono}`;
-      const blockH = titlePx * 1.35 + meta.lines.length * linePx * 1.35;
-      let y = top + (fh - blockH) / 2;
-      ctx.fillText(meta.title, startX, y);
-      y += titlePx * 1.35;
-      ctx.fillStyle = "#5a5a5a";
-      ctx.font = `500 ${linePx}px ${mono}`;
-      for (const line of meta.lines) {
-        ctx.fillText(line, startX, y);
-        y += linePx * 1.35;
-      }
-      if (meta.qrUrl && meta.url) {
-        drawQr(ctx, qrModules(meta.qrUrl), right - fh, top, fh);
+      if (meta.qrUrl) drawQr(ctx, qrModules(meta.qrUrl), right - fh, top, fh);
+      if (meta.code) {
+        ctx.fillStyle = "#5a5a5a";
+        ctx.font = `500 ${Math.round(PRINT_FOOTER.code * W)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         ctx.textAlign = "right";
-        ctx.textBaseline = "middle";
-        ctx.fillText(meta.url, right - fh - Math.round((14 / 1080) * W), top + fh / 2);
+        ctx.textBaseline = "bottom";
+        ctx.fillText(meta.code, right - fh - Math.round((14 / 1080) * W), top + fh);
       }
     } else if (footer) {
       ctx.fillStyle = "#5a5a5a";
@@ -941,7 +928,7 @@ export function StudioCardsClient({
             <PrintPoster
               plates={activeGrid.plates}
               cols={layoutMeta.cols}
-              meta={printMetaFor(activeGrid, activeIssued)}
+              meta={printMetaFor(activeIssued)}
               mediaBaseUrl={mediaBaseUrl}
             />
           ) : (

@@ -67,7 +67,7 @@ export function StudioWallPreview({
                   <PrintPoster
                     plates={grid.plates}
                     cols={Math.sqrt(size)}
-                    meta={printMetaFor(grid, issuedFor(grid))}
+                    meta={printMetaFor(issuedFor(grid))}
                     mediaBaseUrl={mediaBaseUrl}
                   />
                 ) : (

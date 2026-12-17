@@ -15,7 +15,6 @@ import {
   fetchIssuedGrids,
   formatGridNumber,
   printMetaFor,
-  ruleLabel,
 } from "@/lib/studio-grids";
 
 const SIZES: StudioGridSize[] = [4, 9, 16];
@@ -69,7 +68,7 @@ export function PrintsClient({
 
   const releasedPrint = (grid: IssuedGrid) => {
     const plates = grid.plateIds.flatMap((id) => byId.get(id) ?? []);
-    const meta = printMetaFor({ size: grid.size, label: ruleLabel(grid.rule, taxonomy), plates }, grid);
+    const meta = printMetaFor(grid);
     return (
       <li key={grid.id}>
         <Link prefetch={false} href={localizePath(`/grid/${grid.id}`, locale)} className="block space-y-2">
