@@ -2054,6 +2054,43 @@ async function readWaitlist(env) {
   }
 }
 
+const ASK_MAIL_FROM = "asks@notify.dry.amsterdam";
+// The ask form is open to anyone, so the mail it causes has a ceiling. Studio still lists every ask.
+const ASK_MAILS_PER_DAY = 20;
+
+/** Mails a new ask to the owner. The recipient is a secret. A failed mail never loses the ask. */
+async function mailAsk(env, { grid, email, entries }) {
+  const to = typeof env.DRY_NOTIFY_TO === "string" ? env.DRY_NOTIFY_TO.trim() : "";
+  if (!env.EMAIL || !to) {
+    console.error("ask mail skipped: EMAIL binding or DRY_NOTIFY_TO is missing");
+    return;
+  }
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+  const today = entries.filter((e) => Number.isInteger(e?.grid) && Date.parse(e.createdAt) > dayAgo);
+  if (today.length > ASK_MAILS_PER_DAY) return;
+
+  const size = printSizes[String(grid.size)];
+  const number = `#${String(grid.number).padStart(3, "0")}`;
+  const sold = grid.sold === true ? ", already sold" : "";
+  const what = `${number}, ${size.wCm}×${size.hCm} cm, €${priceOf(grid)}${sold}`;
+  const origin = "https://dry.amsterdam";
+  try {
+    await env.EMAIL.send({
+      to,
+      from: { email: ASK_MAIL_FROM, name: siteCopy.siteName },
+      replyTo: email,
+      subject: `Ask about print ${what}`,
+      text: [
+        `${email} asked about print ${what}.`,
+        "Reply to this email to answer them.",
+        `Print: ${origin}/grid/${grid.id}\nStudio: ${origin}/studio/prints`,
+      ].join("\n\n"),
+    });
+  } catch (error) {
+    console.error("ask mail failed", error?.code || error?.message);
+  }
+}
+
 /** The email form on print pages. A plain HTML post, so it works without script. */
 function renderAskForm({ locale, gridNumber = null, asked = null }) {
   const p = getUiCopy(locale).prints;
@@ -2535,6 +2572,7 @@ async function handleRequest(request, env, ctx) {
             httpMetadata: { contentType: "application/json; charset=utf-8" },
           }
         );
+        if (askedGrid) ctx.waitUntil(mailAsk(env, { grid: askedGrid, email: rawEmail, entries }));
       }
 
       return done(true);
