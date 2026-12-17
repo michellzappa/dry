@@ -1728,7 +1728,7 @@ function publicGrid(grid, origin) {
   };
 }
 
-// Short print code (adr/0014): 4 characters from an alphabet without 0, 1, i,
+// Short print code (adr/0015): 4 characters from an alphabet without 0, 1, i,
 // l and o, given at release and printed as dry.amsterdam/p/<code>.
 const PRINT_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const PRINT_CODE_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{4}$/;

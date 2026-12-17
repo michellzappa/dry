@@ -42,7 +42,7 @@ The grid size sets the print size, so a single photo has about the same physical
 | 3×3 | 60×75 cm | 240 dpi |
 | 4×4 | 80×100 cm | 200 dpi |
 
-A print is the photos on white paper. Under the grid it carries only mz's name, bottom left, and its short address, `dry.amsterdam/p/<code>`, with a QR code to it, bottom right ([adr/0013](../adr/0013-minimal-print-face.md), [adr/0014](../adr/0014-short-print-address.md), [adr/0015](../adr/0015-artist-name-on-print.md)). The 4-character code is given at release. The print carries no number. Its page holds the rest: number, size, issue date, rule and capture span.
+A print is the photos on white paper. Under the grid it carries only mz's name, bottom left, and its short address, `dry.amsterdam/p/<code>`, with a QR code to it, bottom right ([adr/0013](../adr/0013-minimal-print-face.md), [adr/0015](../adr/0015-short-print-address.md), [adr/0016](../adr/0016-artist-name-on-print.md)). The 4-character code is given at release. The print carries no number. Its page holds the rest: number, size, issue date, rule and capture span.
 
 Enforced: Studio Prints exports only an issued strict grid. A free pick, or a grid that fails to issue, exports nothing.
 

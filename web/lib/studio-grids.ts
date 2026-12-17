@@ -167,7 +167,7 @@ export interface IssuedGrid {
   printedAt?: string;
   priceEur?: number;
   sold?: boolean;
-  /** Short print code, given at release: dry.amsterdam/p/<code> (adr/0014). */
+  /** Short print code, given at release: dry.amsterdam/p/<code> (adr/0015). */
   code?: string | null;
   url: string;
 }
@@ -330,10 +330,10 @@ export function captureSpan(plates: BundleSpecimen[]): string | null {
 /**
  * What a print carries on paper, under the grid: the artist's name bottom
  * left, its short address and a QR code to it bottom right (adr/0013 to
- * adr/0015). Nothing else.
+ * adr/0016). Nothing else.
  */
 export interface PrintMeta {
-  /** The artist's name, bottom left (adr/0015). */
+  /** The artist's name, bottom left (adr/0016). */
   name: string;
   /** dry.amsterdam/p/<code>, or null before release. */
   label: string | null;
