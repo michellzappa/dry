@@ -91,7 +91,7 @@ Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR sourc
 
 ## Open decisions
 
-- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print.
+- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print. Studio Prints has "Download test file": the full-size file with no number, which releases nothing.
 - The release rhythm after the first 12.
 - A certificate of authenticity, and online payment.
 - The book: print run size and the number of preorders that triggers it.

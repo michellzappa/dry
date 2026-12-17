@@ -358,6 +358,26 @@ export function printMetaFor(
 }
 
 /**
+ * The footer of a lab test: same geometry as a print, no number, and a QR code
+ * to the Prints page so the code can be scanned on paper. A test file issues
+ * and spends nothing (adr/0010).
+ */
+export function testPrintMeta(
+  grid: Pick<StudioGrid, "size" | "label" | "plates">,
+  siteUrl: string
+): PrintMeta {
+  const side = Math.round(Math.sqrt(grid.size));
+  const p = PRINT_SIZES[grid.size];
+  const url = `${siteUrl}/prints`;
+  return {
+    title: "Test print",
+    lines: [`${side}×${side} · ${p.wCm}×${p.hCm} cm · not for sale`, printMetaFor(grid, null).lines[1]],
+    url: shortGridUrl(url),
+    qrUrl: taggedUrl(url, "test"),
+  };
+}
+
+/**
  * Footer proportions as a share of print width, shared by the canvas export
  * and the on-screen previews.
  */

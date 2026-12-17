@@ -38,6 +38,7 @@ import {
   printMetaFor,
   printCount,
   printPixels,
+  testPrintMeta,
   shortGridUrl,
   taggedUrl,
 } from "@/lib/studio-grids";
@@ -293,6 +294,7 @@ export function StudioCardsClient({
     mime = "image/png",
     quality,
     issued = activeIssued,
+    test = false,
   }: {
     w?: number;
     h?: number;
@@ -300,6 +302,8 @@ export function StudioCardsClient({
     mime?: "image/png" | "image/jpeg";
     quality?: number;
     issued?: IssuedGrid | null;
+    /** Print only: a lab test that carries no number. */
+    test?: boolean;
   } = {}): Promise<{ blob: Blob; filename: string }> => {
     const W = w;
     const H = h;
@@ -367,7 +371,7 @@ export function StudioCardsClient({
 
     if (printGrid) {
       const g = printLayout(cols);
-      const meta = printMetaFor(printGrid, issued);
+      const meta = test ? testPrintMeta(printGrid, SITE_URL) : printMetaFor(printGrid, issued);
       const top = g.footerTop * W;
       const fh = PRINT_FOOTER.height * W;
       const right = startX + gridDrawW;
@@ -422,7 +426,9 @@ export function StudioCardsClient({
       canvas.toBlob(resolve, mime, quality)
     );
     if (!blob) throw new Error("Failed to encode image");
-    const slug = issued
+    const slug = test
+      ? "test"
+      : issued
       ? `grid-${String(issued.number).padStart(3, "0")}`
       : activeGrid
         ? `${activeGrid.familyKey.replace(/[^a-z0-9]+/gi, "-")}-${activeGrid.rank}`
@@ -497,6 +503,30 @@ export function StudioCardsClient({
     }
   };
 
+  const saveFile = ({ blob, filename }: { blob: Blob; filename: string }) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  /** A full-size file for the lab. It issues, releases and spends nothing. */
+  const handleTestFile = async () => {
+    if (!activeGrid || isExporting) return;
+    setIsExporting(true);
+    setExportStatus(`Rendering ${exportSize.w}×${exportSize.h} test file...`);
+    try {
+      saveFile(await renderCardBlob({ footer: true, issued: null, test: true }));
+      setExportStatus("Downloaded a test file. Nothing was released.");
+    } catch (err) {
+      setExportStatus(err instanceof Error ? err.message : "Could not render PNG.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleDownloadIgPng = async () => {
     if (activePlates.length === 0 || isExporting) return;
     if (isPrint && !activeGrid) {
@@ -509,13 +539,7 @@ export function StudioCardsClient({
     try {
       const issued = await ensureIssued();
       if (isPrint && !issued) return;
-      const { blob, filename } = await renderCardBlob({ issued });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveFile(await renderCardBlob({ issued }));
       if (isPrint && issued) {
         // Its plates are spent at this size, so the picker moves on.
         setActiveGridId(null);
@@ -718,6 +742,16 @@ export function StudioCardsClient({
                   }}
                 >
                   Print A6 Postcard PDF
+                </button>
+              )}
+              {isPrint && activeGrid && (
+                <button
+                  type="button"
+                  className="choice"
+                  disabled={isExporting}
+                  onClick={() => void handleTestFile()}
+                >
+                  Download test file
                 </button>
               )}
               {releasePrice !== null && !activeIssued?.print && (
