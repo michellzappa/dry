@@ -1,4 +1,5 @@
 import printPrices from "../lib/print-prices.json" with { type: "json" };
+import printSizes from "../lib/print-sizes.json" with { type: "json" };
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
 import { contactHref } from "../lib/contact.ts";
 import { buildFacetPath, facetValuesFromQuery, parseFacetPath } from "../lib/facet-path.ts";
@@ -1931,8 +1932,10 @@ function renderPrintSale({ bundle, grid, locale, asked }) {
     .map((s) => `<i class="block h-2.5 w-1.5 ${used.has(s.id) ? "bg-[var(--ink-primary)]" : "bg-[var(--line-hairline)]"}"></i>`)
     .join("");
   const status = grid.sold ? p.sold : p.available;
+  const { wCm, hCm } = printSizes[grid.size];
   return `<div class="space-y-4">
-              <p class="mono-meta text-sm text-[var(--ink-primary)]">${escapeHtml(`€${priceOf(grid)} · 1/1 · ${status}`)}</p>
+              <p class="mono-meta text-sm text-[var(--ink-primary)]">${escapeHtml(`${wCm}×${hCm} cm · €${priceOf(grid)} · 1/1 · ${status}`)}</p>
+              <p class="text-sm text-[var(--ink-muted)]">${escapeHtml(p.terms)}</p>
               <p class="text-sm leading-relaxed text-[var(--ink-muted)]">${escapeHtml(p.usedUp(grid.size, `${side}×${side}`))}</p>
               <div aria-hidden="true" class="flex flex-wrap gap-0.5">${cells}</div>
               <p class="meta-label">${escapeHtml(p.mapCaption((bundle.specimens || []).length))}</p>

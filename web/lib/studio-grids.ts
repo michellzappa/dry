@@ -1,4 +1,5 @@
 import { labelFor } from "@/lib/format";
+import printSizes from "@/lib/print-sizes.json";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 import {
   type StudioFilterState,
@@ -301,11 +302,7 @@ export function captionWithGrid(caption: string, issued: IssuedGrid): string {
  * the same physical size. dpi drops with size so a cell stays close to the
  * 2100 px master width.
  */
-export const PRINT_SIZES: Record<StudioGridSize, { wCm: number; hCm: number; dpi: number }> = {
-  4: { wCm: 40, hCm: 50, dpi: 300 },
-  9: { wCm: 60, hCm: 75, dpi: 240 },
-  16: { wCm: 80, hCm: 100, dpi: 200 },
-};
+export const PRINT_SIZES: Record<StudioGridSize, { wCm: number; hCm: number; dpi: number }> = printSizes;
 
 export function printPixels(size: StudioGridSize): { w: number; h: number } {
   const p = PRINT_SIZES[size];

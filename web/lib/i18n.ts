@@ -122,6 +122,7 @@ export interface UiCopy {
     grows: string;
     empty: string;
     legend: string;
+    terms: string;
     available: string;
     sold: string;
     emailLabel: string;
@@ -340,6 +341,7 @@ const UI_COPY: Record<Locale, UiCopy> = {
       grows: "The edition grows as I photograph more.",
       empty: "The first prints aren't released yet.",
       legend: "A filled dot is a released print.",
+      terms: "Unframed. Shipping is extra.",
       available: "Available",
       sold: "Sold",
       emailLabel: "Email",
@@ -597,6 +599,7 @@ const UI_COPY: Record<Locale, UiCopy> = {
       grows: "De oplage groeit als ik meer fotografeer.",
       empty: "De eerste prints zijn nog niet uitgebracht.",
       legend: "Een gevulde stip is een uitgebrachte print.",
+      terms: "Zonder lijst. Verzendkosten komen erbij.",
       available: "Beschikbaar",
       sold: "Verkocht",
       emailLabel: "E-mail",

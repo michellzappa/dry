@@ -9,6 +9,7 @@ import type { TaxonomyCatalog } from "@/lib/schema";
 import printPrices from "@/lib/print-prices.json";
 import {
   type IssuedGrid,
+  PRINT_SIZES,
   type StudioGridSize,
   buildPrintableGrids,
   fetchIssuedGrids,
@@ -89,11 +90,13 @@ export function PrintsClient({
       <p className="mono-meta min-h-4 text-xs text-[var(--ink-muted)]">
         {sizes && `${copy.total(total)}. ${copy.grows} ${copy.legend}`}
       </p>
+      <p className="text-sm text-[var(--ink-muted)]">{copy.terms}</p>
 
       {sizes?.map(({ size, released: out, open }) => (
         <section key={size} className="space-y-2">
           <h2 className="meta-label">
-            {Math.sqrt(size)}×{Math.sqrt(size)} · €{priceAt(size)} · {copy.total(out.length + open.length)}
+            {PRINT_SIZES[size].wCm}×{PRINT_SIZES[size].hCm} cm · {Math.sqrt(size)}×{Math.sqrt(size)} · €{priceAt(size)} ·{" "}
+            {copy.total(out.length + open.length)}
           </h2>
           <div className="flex flex-wrap gap-1.5">
             {out.map((grid) => {
