@@ -83,6 +83,10 @@ Supply is not the limit. Demand and pacing are. Release a few grids at a steady 
 - Label store on bags that have none. Unlabelled bags fall back to colour families, which look less uniform.
 - Keep photographing.
 
+## Print files and the lab
+
+Studio Prints renders the print file at the print size and tags it for the lab: the PNG carries its print resolution (300 dpi for 2×2, 240 for 3×3, 200 for 4×4) and sRGB. "Download test file" and "Download print PNG" also upload the file to R2 (`private/print-files/`) and list a **lab link** under the controls: `dry.amsterdam/f/<token>/<file>`. Anyone with the link can download that one file, so send it only to the lab. Links are not indexed and never appear on public pages. The list lives in R2 `private/print-files.json`; only a Studio session can read it.
+
 ## Measuring channels
 
 Every channel links with a source tag: `dry.amsterdam/?src=<tag>`, lowercase letters, digits and dashes. The Worker keeps the first tag a visitor arrives with for 180 days and stores it with their waitlist signup (`src`, plus `slot` for the form placement). A signup with no tag is `direct`.
@@ -91,7 +95,7 @@ Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR sourc
 
 ## Open decisions
 
-- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print. Studio Prints has "Download test file": the full-size file with no number, which releases nothing.
+- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print. Studio Prints has "Download test file": the full-size file with no number, which releases nothing, plus a lab link to send instead of an attachment.
 - The release rhythm after the first 12.
 - A certificate of authenticity, and online payment.
 - The book: print run size and the number of preorders that triggers it.
