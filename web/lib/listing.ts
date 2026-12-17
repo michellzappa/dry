@@ -74,6 +74,7 @@ export function listingText(
   const lines = [
     `${t.intro} ${fill(facts.bike ? t.photosBike : t.photos, values)}`,
     fill(t.edition, values),
+    t.early,
     channel === "facebook" ? t.muse : t.fixed,
     fill(t.more, values),
   ];
@@ -86,6 +87,8 @@ export function museRules(facts: ListingFacts): string {
     "Rules for this listing:",
     `- The price is €${facts.priceEur}, shipping extra. Do not accept, suggest or counter offers.`,
     "- There is one print. Do not promise a second one or a reservation.",
+    "- The print is made after the sale and takes about two weeks. Do not promise it sooner.",
+    "- Buyers can return it within 14 days. Say so if asked.",
     "- Do not share my address, my phone number or when I am home.",
     "- Do not publish or change the listing without my approval.",
     `- Send buyers to ${listingUrl(facts.url, "facebook")} to buy. Do not take payment.`,
@@ -94,3 +97,35 @@ export function museRules(facts: ListingFacts): string {
     "- Ask me before you agree to hand it over in person.",
   ].join("\n");
 }
+
+/**
+ * The standing Muse skill: how to post and follow up. What a listing may and
+ * may not say comes with each listing (museRules), so no rule lives twice.
+ */
+export const MUSE_SKILL = `---
+name: dry-amsterdam-listings
+description: Post and follow up Facebook Marketplace listings for Dry Amsterdam's one-of-one prints. Use when I give you a listing with its rules.
+---
+
+# Dry Amsterdam listings
+
+I photograph bags on bike saddles in Amsterdam and sell each print once. You post the listing and answer buyers.
+
+## Posting
+
+1. I give you the listing text, a picture and the rules for that print. If the rules are missing, ask me for them and do not post.
+2. Make a draft with exactly that title, price, text and picture. Do not rewrite or translate them.
+3. Show me the draft. Publish only after I say yes.
+
+## Buyers
+
+1. Follow the rules of that listing.
+2. When someone wants to buy, send them to the print's page and tell me who it is.
+3. I send the payment request from my business account. You never ask for money, take it or share bank details.
+
+## After a sale
+
+1. When I say a print is sold, mark the listing sold or remove it.
+2. Tell anyone else who asked that it is gone.
+3. Remind me to mark it sold in Studio.
+`;

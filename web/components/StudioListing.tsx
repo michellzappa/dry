@@ -7,6 +7,7 @@ import {
   type ListingChannel,
   type ListingFacts,
   type ListingLocale,
+  MUSE_SKILL,
   listingText,
   museRules,
 } from "@/lib/listing";
@@ -139,6 +140,14 @@ export function StudioListing({
         </div>
       </article>
 
+      {channel === "facebook" && (
+        <p className="text-xs">
+          <button type="button" className="text-action" onClick={() => void copy(MUSE_SKILL, "Muse skill copied.")}>
+            Copy Muse skill
+          </button>
+        </p>
+      )}
+
       {issued ? (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="action" onClick={() => void copy(`${ad.title}\n\n${ad.body}`, "Listing copied.")}>
@@ -152,11 +161,11 @@ export function StudioListing({
           <button type="button" className="choice" onClick={() => void downloadImage()}>
             Download image
           </button>
-          {status && <span className="mono-meta text-xs text-[var(--ink-muted)]">{status}</span>}
         </div>
       ) : (
         <p className="text-xs text-[var(--ink-muted)]">Release the print to copy this listing.</p>
       )}
+      {status && <p className="mono-meta text-xs text-[var(--ink-muted)]">{status}</p>}
     </section>
   );
 }
