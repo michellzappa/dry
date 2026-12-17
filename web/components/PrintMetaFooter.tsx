@@ -43,7 +43,7 @@ export function PrintMetaFooter({ meta }: { meta: PrintMeta }) {
           >
             <path fill="#111111" d={qrSvgPath(qr)} />
           </svg>
-        ) : meta.noQr ? null : (
+        ) : (
           <div className="aspect-square h-full border border-dashed border-black/30" />
         )}
       </div>

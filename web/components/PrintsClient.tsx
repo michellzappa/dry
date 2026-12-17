@@ -10,7 +10,6 @@ import printPrices from "@/lib/print-prices.json";
 import {
   type IssuedGrid,
   type StudioGridSize,
-  type StudioGrid,
   buildPrintableGrids,
   fetchIssuedGrids,
   formatGridNumber,
@@ -20,7 +19,7 @@ import {
 
 const SIZES: StudioGridSize[] = [4, 9, 16];
 
-/** Every print the archive allows today: released ones first, then the rest (adr/0011). */
+/** One dot per print the archive allows today, then the released prints (adr/0012). */
 export function PrintsClient({
   taxonomy,
   mediaBaseUrl,
@@ -61,9 +60,11 @@ export function PrintsClient({
     }));
   }, [grids, specimens, taxonomy]);
 
-  const counts = sizes?.map((s) => s.released.length + s.open.length) ?? [];
-  const total = counts.reduce((sum, n) => sum + n, 0);
+  const total = sizes?.reduce((sum, s) => sum + s.released.length + s.open.length, 0) ?? 0;
   const noneReleased = sizes?.every((s) => s.released.length === 0) ?? false;
+
+  const released = sizes?.flatMap((s) => s.released).sort((a, b) => a.number - b.number) ?? [];
+  const priceAt = (size: StudioGridSize) => printPrices[String(size) as keyof typeof printPrices];
 
   const releasedPrint = (grid: IssuedGrid) => {
     const plates = grid.plateIds.flatMap((id) => byId.get(id) ?? []);
@@ -83,33 +84,41 @@ export function PrintsClient({
     );
   };
 
-  const openPrint = (grid: StudioGrid) => {
-    const meta = {
-      ...printMetaFor(grid, null),
-      title: copy.notReleased,
-      noQr: true,
-    };
-    meta.lines = [meta.lines[0].replace(/ · issued on first export$/, ""), meta.lines[1]];
-    return (
-      <li key={grid.id} className="space-y-2">
-        <PrintPoster plates={grid.plates} cols={Math.sqrt(grid.size)} meta={meta} mediaBaseUrl={mediaBaseUrl} />
-        <span className="mono-meta flex justify-between gap-3 text-xs text-[var(--ink-muted)]">
-          <span>{copy.notReleased}</span>
-          <span>€{printPrices[String(grid.size) as keyof typeof printPrices]}</span>
-        </span>
-      </li>
-    );
-  };
-
   return (
     <div className="space-y-6">
       <p className="mono-meta min-h-4 text-xs text-[var(--ink-muted)]">
-        {sizes && `${copy.total(total)}: ${copy.edition(counts[0], counts[1], counts[2])}. ${copy.grows}`}
+        {sizes && `${copy.total(total)}. ${copy.grows} ${copy.legend}`}
       </p>
+
+      {sizes?.map(({ size, released: out, open }) => (
+        <section key={size} className="space-y-2">
+          <h2 className="meta-label">
+            {Math.sqrt(size)}×{Math.sqrt(size)} · €{priceAt(size)} · {copy.total(out.length + open.length)}
+          </h2>
+          <div className="flex flex-wrap gap-1.5">
+            {out.map((grid) => {
+              const label = `${formatGridNumber(grid.number)} · ${grid.sold ? copy.sold : copy.available}`;
+              return (
+                <Link
+                  key={grid.id}
+                  prefetch={false}
+                  href={localizePath(`/grid/${grid.id}`, locale)}
+                  aria-label={label}
+                  title={label}
+                  className="size-3 rounded-full bg-[var(--ink-primary)]"
+                />
+              );
+            })}
+            {open.map((grid) => (
+              <span key={grid.id} aria-hidden="true" className="size-3 rounded-full border border-[var(--ink-muted)]" />
+            ))}
+          </div>
+        </section>
+      ))}
 
       {ready && noneReleased && (
         <div className="max-w-sm space-y-3">
-          <p className="text-sm text-[var(--ink-primary)]">{copy.empty} {copy.canChange}</p>
+          <p className="text-sm text-[var(--ink-primary)]">{copy.empty}</p>
           {asked ? (
             <p role="status" className="mono-meta text-xs">{copy.asked}</p>
           ) : (
@@ -127,17 +136,9 @@ export function PrintsClient({
         </div>
       )}
 
-      {sizes?.map(({ size, released, open }) => (
-        <section key={size} className="space-y-3">
-          <h2 className="section-title">
-            {Math.sqrt(size)}×{Math.sqrt(size)} · {copy.total(released.length + open.length)}
-          </h2>
-          <ul className="grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-            {released.map(releasedPrint)}
-            {open.map(openPrint)}
-          </ul>
-        </section>
-      ))}
+      {released.length > 0 && (
+        <ul className="grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">{released.map(releasedPrint)}</ul>
+      )}
     </div>
   );
 }

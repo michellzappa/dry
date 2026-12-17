@@ -6,4 +6,4 @@ platforms: [web]
 refs: []
 ---
 
-**The Prints page now says what a print really matches on: the type of bag, the make of bike and which way the saddle points.** It used to say every print had the same bag, which isn't true of the sets sorted by colour.
+**The Prints page now says that prints are generated from similar sightings: the same type of bag, make of bike and saddle direction.** It used to say every print had the same bag, which isn't true of the sets sorted by colour.

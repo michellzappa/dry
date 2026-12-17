@@ -73,6 +73,7 @@ Use the shared class or component. Never restyle a control inline with Tailwind 
 - **Panel:** hairline border on surface ground, `rounded-md` at most, for the map frame, sidebars and stat blocks.
 - **Bars:** filter and control bars sit between `border-y` hairlines on the paper, not in a panel.
 - **Print:** a released print shows as the sheet itself (`PrintPoster`): paper, grid, printed footer. Number and price sit under it in `.mono-meta`.
+- **Print matrix:** one round dot per possible print, grouped by size. Filled and linked when released, outlined otherwise.
 - **Photo map:** one small cell per photo in the archive, oldest first. Cells in this print are ink, the rest hairline. It carries no interaction.
 
 ## Copy
