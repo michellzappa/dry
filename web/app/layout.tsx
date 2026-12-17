@@ -72,7 +72,7 @@ export default function RootLayout({
       <body className="flex min-h-screen flex-col antialiased">
         <LiveArchiveProvider initialBundle={bundle}>
           <SiteHeader />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+          <main className="page-column flex-1 px-5 py-8">
             {children}
           </main>
           <SiteFooter />

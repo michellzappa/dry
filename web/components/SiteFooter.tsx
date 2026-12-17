@@ -22,7 +22,7 @@ export function SiteFooter() {
 
   return (
     <footer className="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
+      <div className="page-column flex flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
         <p>{siteCopy.footerLine}</p>
         <div className="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className={ready ? undefined : "invisible"}>{ui.footer.updated(exportedDay)}</span>

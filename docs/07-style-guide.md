@@ -28,6 +28,14 @@ Never add a color next to these. A new need is a new token in both modes. No war
 
 Fonts come through `--font-body`, `--font-display` and `--font-mono`. When unset they fall back to the system sans and system mono.
 
+## Width
+
+Nothing on a public page runs superwide.
+
+- **Page:** header, content and footer share `.page-column` (56rem). Never set another page width. Studio pages carry `data-studio` and get 72rem.
+- **Text:** `max-w-2xl`.
+- **Text-led pages** such as Prints hold everything, the matrix and posters included, to `max-w-2xl`, so every block ends on one edge.
+
 ## Type
 
 | Role | Class | Spec |

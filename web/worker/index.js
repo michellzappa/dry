@@ -1268,7 +1268,7 @@ function renderSiteHeader({ locale, enPath, nlPath, plateCount }) {
       ? "font-medium text-[var(--ink-primary)]"
       : "transition-colors hover:text-[var(--ink-primary)]";
   return `    <header class="border-b border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
+      <div class="page-column flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-4">
         <div class="flex min-w-0 items-baseline gap-3 sm:gap-4">
           <a href="${escapeHtml(localizePath("/", locale))}" class="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">${escapeHtml(copy.siteName)}</a>
           <span class="mono-meta text-xs text-[var(--ink-muted)]">${escapeHtml(ui.nav.platesCount(plateCount))}</span>
@@ -1292,7 +1292,7 @@ function renderSiteFooter({ locale, exportedDay }) {
   const copy = getSiteCopy(locale);
   const ui = getUiCopy(locale);
   return `    <footer class="border-t border-[var(--line-hairline)] bg-[var(--bg-paper)]">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
+      <div class="page-column flex flex-wrap items-center justify-between gap-4 px-5 py-6 text-xs text-[var(--ink-muted)]">
         <p>${escapeHtml(copy.footerLine)}</p>
         <div class="mono-meta flex flex-wrap items-center gap-x-4 gap-y-2">
           <span>${escapeHtml(ui.footer.updated(exportedDay))}</span>
@@ -1584,7 +1584,7 @@ function renderSpecimenHtml({
   </head>
   <body class="flex min-h-screen flex-col antialiased">
 ${renderSiteHeader({ locale, enPath, nlPath, plateCount: specimens.length })}
-    <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+    <main class="page-column flex-1 px-5 py-8">
       <div class="space-y-8">
         <nav aria-label="${escapeHtml(sUi.breadcrumbAria)}" class="text-xs text-[var(--ink-muted)]">
           <a href="${escapeHtml(localizePath("/", locale))}" class="hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
@@ -2050,7 +2050,7 @@ function renderGridHtml({ bundle, grid, plates, taxonomy, stylesheets, origin, l
   </head>
   <body class="flex min-h-screen flex-col antialiased">
 ${renderSiteHeader({ locale, enPath, nlPath, plateCount: (bundle.specimens || []).length })}
-    <main class="mx-auto w-full max-w-6xl flex-1 px-5 py-8">
+    <main class="page-column flex-1 px-5 py-8">
       <div class="space-y-8">
         <nav aria-label="${escapeHtml(ui.specimen.breadcrumbAria)}" class="text-xs text-[var(--ink-muted)]">
           <a href="${escapeHtml(localizePath("/", locale))}" class="hover:text-[var(--ink-primary)]">${escapeHtml(ui.nav.archive)}</a>
