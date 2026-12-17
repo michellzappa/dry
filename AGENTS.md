@@ -59,6 +59,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - **Never exact coordinates in public.** The public GPS policy is the constant `coarsen10m`. Do not add a setting for it. The Worker refuses `gpsPolicy: "exact"`.
 - **Publish by default.** Every non-excluded Specimen is live. Do not add a manual approval gate before publishing.
 - **Public IDs.** The site never shows `dry-0001` slugs or numbering. Public routes use the opaque 8-character ID; old slug URLs redirect with `301`.
+- **The web build reads the live site.** The home share card is made at build time from the plates in `web/lib/share-wall.json`. The build fails if `dry.amsterdam` is unreachable or fewer than 14 of those plates are published. Ids after the first 14 are spares.
 - **Faceted counts.** Filter option counts on Mac and web apply every other active filter. Keep both surfaces on the same rule when filters change.
 - **Issued grids are frozen.** A grid's number, ID and plates never change after issue ([adr/0009](adr/0009-issued-grids.md)). The grid family rule lives twice: `web/lib/studio-grids.ts` builds grids and `plateMatchesGridRule` in `web/worker/index.js` checks them. Change both together.
 - **Effective tags are shared.** The Mac grid, the web filters and `specimens.json` all read `WebPlateBuilder.resolveEffectiveTags`. Change the publish thresholds there, nowhere else.

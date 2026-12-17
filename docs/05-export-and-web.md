@@ -62,6 +62,6 @@ The public site runs on `https://dry.michellzappa.com`:
 
 ### Static build and live checks
 
-- Shell routes (`/`, `/map`, `/about`) render full HTML inside `<main>` without requiring client JavaScript for initial layout and methodology text, while `postbuild.mjs` verifies `<main>` and zero em/en dashes, renders share cards through `og-cards.mjs` (satori and resvg), and exports `_shell-assets.json` + `_taxonomy.json` for Worker SSR.
+- Shell routes (`/`, `/map`, `/about`) render full HTML inside `<main>` without requiring client JavaScript for initial layout and methodology text, while `postbuild.mjs` verifies `<main>` and zero em/en dashes, renders share cards through `og-cards.mjs` (satori and resvg; the home card is a wall of the plates listed in `web/lib/share-wall.json`, fetched from the live site at build time), and exports `_shell-assets.json` + `_taxonomy.json` for Worker SSR.
 - `pnpm exec wrangler deploy` deploys the Worker and custom domain route; `pnpm check:live` verifies live HTTP responses, headers, twins, and unauthenticated `401` on `/api/publish/*`.
 - Run all human-facing prose in `web/` through `~/.claude/skills/humanizer` and ensure zero em dashes appear in rendered text.
