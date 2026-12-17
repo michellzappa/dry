@@ -1,5 +1,5 @@
 import { labelFor } from "@/lib/format";
-import printExclude from "@/lib/print-exclude.json";
+import { familyRule, joinsGrids } from "@/lib/print-rules";
 import printSizes from "@/lib/print-sizes.json";
 import siteCopy from "@/lib/site-copy.json";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
@@ -12,10 +12,8 @@ import {
 /**
  * Strict grids for IG posts, postcards and prints.
  *
- * A family is the set of plates that share every rule: saddle facing, bag
- * (store when labelled, else colour) and bike brand. A plate with no facing
- * or no bag label joins no family, and so does a plate the Mac marks not
- * grid-ready. Each family is cut into disjoint grids of plates that look
+ * A family is the set of plates that share every rule in print-rules.ts. Each
+ * family is cut into disjoint grids of plates that look
  * alike: the bag at about the same scale, in a similar scene (adr/0017). No
  * plate appears twice in grids of one size. Only full grids count, and a grid
  * whose bags differ too much in scale is not made.
@@ -36,14 +34,6 @@ export interface StudioGrid {
   filter: Partial<StudioFilterState>;
 }
 
-const NON_STORE_ORIGINS = new Set(["other", "unbranded"]);
-
-/**
- * Photos that look wrong in a grid: no bag on the saddle, a person riding, the
- * bag cut off or blurred. They stay in the archive and join no grid.
- */
-const GRID_EXCLUDE = new Set<string>(printExclude);
-
 interface Family {
   key: string;
   label: string;
@@ -55,34 +45,13 @@ function familyFor(
   s: BundleSpecimen,
   taxonomy: TaxonomyCatalog
 ): Omit<Family, "plates"> | null {
-  const facing = s.taxonomy.saddleFacing;
-  if (facing !== "left" && facing !== "right") return null;
-
-  const origin = s.taxonomy.bagOrigin;
-  const color = s.taxonomy.bagColor;
-  let bagKey: string;
-  let bagLabel: string;
-  const filter: Partial<StudioFilterState> = { saddleFacing: facing };
-  if (origin && !NON_STORE_ORIGINS.has(origin)) {
-    bagKey = `origin:${origin}`;
-    bagLabel = labelFor(origin, taxonomy.bagOrigin);
-    filter.bagOrigin = origin;
-  } else if (color) {
-    bagKey = `colour:${color}`;
-    bagLabel = `${labelFor(color, taxonomy.bagColor)} bag`;
-    filter.bagColor = color;
-  } else {
-    return null;
-  }
-
-  const brand = s.taxonomy.bikeBrand;
-  const bikeLabel = brand ? labelFor(brand, taxonomy.bikeBrand) : "Unlabelled bike";
-  if (brand) filter.bikeBrand = brand;
-
+  const rule = familyRule(s);
+  if (!rule) return null;
+  const bag = rule.bagOrigin ? `origin:${rule.bagOrigin}` : `colour:${rule.bagColor}`;
   return {
-    key: `${facing}|${bagKey}|${brand ?? "none"}`,
-    label: `${bagLabel} · ${bikeLabel} · ${facing === "left" ? "←" : "→"}`,
-    filter,
+    key: `${rule.saddleFacing}|${bag}|${rule.bikeBrand ?? "none"}`,
+    label: ruleLabel(rule, taxonomy),
+    filter: rule,
   };
 }
 
@@ -174,8 +143,7 @@ export function buildStudioGrids(
 ): StudioGrid[] {
   const families = new Map<string, Family>();
   for (const s of specimens) {
-    if (s.framing.belowResolutionFloor || GRID_EXCLUDE.has(s.id)) continue;
-    if (s.ml?.gridReady === false) continue;
+    if (!joinsGrids(s)) continue;
     const f = familyFor(s, taxonomy);
     if (!f) continue;
     const existing = families.get(f.key);

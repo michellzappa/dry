@@ -311,6 +311,7 @@ export function StudioCardsClient({
     quality,
     issued = activeIssued,
     test = false,
+    released,
   }: {
     w?: number;
     h?: number;
@@ -320,6 +321,8 @@ export function StudioCardsClient({
     issued?: IssuedGrid | null;
     /** Print only: a lab test that carries no number. */
     test?: boolean;
+    /** A released print: its frozen photos, whatever the controls show. */
+    released?: { size: StudioGridSize; plates: BundleSpecimen[] };
   } = {}): Promise<{ blob: Blob; filename: string }> => {
     const W = w;
     const H = h;
@@ -330,7 +333,10 @@ export function StudioCardsClient({
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable");
 
-    const printGrid = isPrint && footer && activeGrid ? activeGrid : null;
+    const printGrid =
+      released ??
+      (isPrint && footer && activeGrid ? { size: activeGrid.size, plates: activePlates } : null);
+    const plates = printGrid?.plates ?? activePlates;
     // Prints are photos on bare paper: no ink outside the photos and the code.
     ctx.fillStyle = printGrid ? "#ffffff" : "#f4f3ef";
     ctx.fillRect(0, 0, W, H);
@@ -338,7 +344,7 @@ export function StudioCardsClient({
     const footerH = footer ? Math.round((issued ? 72 : 52) * k) : 0;
     const availW = W - pad * 2;
     const availH = H - pad * 2 - footerH;
-    const cols = layoutMeta.cols;
+    const cols = printGrid ? Math.sqrt(printGrid.size) : layoutMeta.cols;
     const gap = Math.round((cols === 1 ? 0 : cols === 2 ? 16 : cols === 3 ? 12 : 10) * k);
 
     const cellW = Math.floor((availW - gap * (cols - 1)) / cols);
@@ -366,7 +372,7 @@ export function StudioCardsClient({
       gridDrawW = cellDrawW * cols + cellGap * (cols - 1);
     }
 
-    const urls = activePlates.map((s) => {
+    const urls = plates.map((s) => {
       const cellPx = cellDrawW;
       const src =
         cellPx > 1600 ? s.images.master : cellPx > 800 ? s.images.w1600 : s.images.w800;
@@ -421,7 +427,7 @@ export function StudioCardsClient({
     // Print files carry their print resolution (300, 240 or 200 dpi) so the
     // lab reads the right physical size. Every PNG is tagged sRGB.
     const printDpi =
-      printGrid && W === exportSize.w ? PRINT_SIZES[printGrid.size].dpi : undefined;
+      printGrid && W === printPixels(printGrid.size).w ? PRINT_SIZES[printGrid.size].dpi : undefined;
     const blob = mime === "image/png" ? await tagPng(encoded, printDpi) : encoded;
     const slug = test
       ? "test"
@@ -431,7 +437,7 @@ export function StudioCardsClient({
         ? `${activeGrid.familyKey.replace(/[^a-z0-9]+/gi, "-")}-${activeGrid.rank}`
         : filter.bagOrigin || filter.bagColor || "amsterdam";
     const ext = mime === "image/jpeg" ? "jpg" : "png";
-    return { blob, filename: `dry-${slug}-${layout}-${W}x${H}.${ext}` };
+    return { blob, filename: `dry-${slug}-${cols}x${cols}-${W}x${H}.${ext}` };
   };
 
   const blobToDataUrl = (blob: Blob) =>
@@ -549,6 +555,30 @@ export function StudioCardsClient({
       saveFile(file);
       const uploaded = await shareWithLab(file, { kind: "test" });
       if (uploaded) setExportStatus("Test file downloaded and ready for the lab below. Nothing was released.");
+    } catch (err) {
+      setExportStatus(err instanceof Error ? err.message : "Could not render PNG.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** The full-size file of a released print, from its frozen photos. */
+  const handleReleasedFile = async (issued: IssuedGrid) => {
+    if (isExporting) return;
+    const plates = issued.plateIds.flatMap((id) => specimens.find((s) => s.id === id) ?? []);
+    const label = formatGridNumber(issued.number);
+    if (plates.length !== issued.size) {
+      setExportStatus(`${label}: a photo is no longer live, so there is no file.`);
+      return;
+    }
+    setIsExporting(true);
+    const { w, h } = printPixels(issued.size);
+    setExportStatus(`${label}: rendering ${w}×${h}...`);
+    try {
+      const file = await renderCardBlob({ w, h, footer: true, issued, released: { size: issued.size, plates } });
+      saveFile(file);
+      const uploaded = await shareWithLab(file, { kind: "print", gridId: issued.id });
+      if (uploaded) setExportStatus(`${label}: downloaded and ready for the lab.`);
     } catch (err) {
       setExportStatus(err instanceof Error ? err.message : "Could not render PNG.");
     } finally {
@@ -1101,6 +1131,9 @@ export function StudioCardsClient({
       {isPrint && (
         <StudioReleases
           grids={issuedGrids}
+          status={exportStatus}
+          busy={isExporting}
+          onFile={(grid) => void handleReleasedFile(grid)}
           openId={listingId}
           onListing={(id) => setListingId((prev) => (prev === id ? null : id))}
           onChange={(next) => setIssuedGrids((prev) => prev.map((g) => (g.id === next.id ? next : g)))}

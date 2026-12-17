@@ -1,8 +1,8 @@
-import printExclude from "../lib/print-exclude.json" with { type: "json" };
 import printPrices from "../lib/print-prices.json" with { type: "json" };
 import printSizes from "../lib/print-sizes.json" with { type: "json" };
 import siteCopy from "../lib/site-copy.json" with { type: "json" };
 import { contactHref } from "../lib/contact.ts";
+import { matchesRule } from "../lib/print-rules.ts";
 import { buildFacetPath, facetValuesFromQuery, parseFacetPath } from "../lib/facet-path.ts";
 import {
   getSiteCopy,
@@ -1635,7 +1635,6 @@ const GRIDS_KEY = "data/grids.json";
 const GRID_SIZES = new Set([4, 9, 16]);
 const GRID_ID_RE = /^[a-f0-9]{8}$/;
 const TAXONOMY_ID_RE = /^[a-z0-9-]{1,32}$/;
-const NON_STORE_ORIGINS = new Set(["other", "unbranded"]);
 
 async function readGrids(env) {
   if (!env.MEDIA) return { grids: [], etag: null };
@@ -1683,24 +1682,6 @@ function parseGridRule(raw) {
   }
   if (Boolean(rule.bagOrigin) === Boolean(rule.bagColor)) return null;
   return rule;
-}
-
-// Same family rule as web/lib/studio-grids.ts.
-const GRID_EXCLUDE = new Set(printExclude);
-
-function plateMatchesGridRule(specimen, rule) {
-  if (GRID_EXCLUDE.has(specimen?.id)) return false;
-  // The Mac marks a plate not grid-ready when its bag is off the saddle or its tags are unreviewed guesses (adr/0017).
-  if (specimen?.ml?.gridReady === false) return false;
-  const t = specimen?.taxonomy || {};
-  if (t.saddleFacing !== rule.saddleFacing) return false;
-  if (rule.bagOrigin) {
-    if (t.bagOrigin !== rule.bagOrigin) return false;
-  } else {
-    if (t.bagOrigin && !NON_STORE_ORIGINS.has(t.bagOrigin)) return false;
-    if (t.bagColor !== rule.bagColor) return false;
-  }
-  return (t.bikeBrand || null) === (rule.bikeBrand || null);
 }
 
 function decodeJpegDataUrl(value) {
@@ -1819,17 +1800,21 @@ async function handleGridIssue(request, env, origin) {
     return jsonResponse({ error: "Plate list does not fill the grid." }, 422);
   }
 
-  const { bundle } = await readLiveBundle(env);
-  const byId = new Map((bundle.specimens || []).map((s) => [s.id, s]));
-  for (const id of plateIds) {
-    const specimen = byId.get(id);
-    if (!specimen) return jsonResponse({ error: `Plate ${id} is not live.` }, 422);
-    if (!plateMatchesGridRule(specimen, rule)) {
-      return jsonResponse({ error: `Plate ${id} does not match the grid rule.` }, 422);
+  const key = gridPlateKey(plateIds);
+  const issued = (await readGrids(env)).grids.find((g) => gridPlateKey(g.plateIds || []) === key);
+  // An issued grid is frozen: rules apply to it again only when it first becomes a print.
+  if (!issued || (asPrint && issued.print !== true)) {
+    const { bundle } = await readLiveBundle(env);
+    const byId = new Map((bundle.specimens || []).map((s) => [s.id, s]));
+    for (const id of plateIds) {
+      const specimen = byId.get(id);
+      if (!specimen) return jsonResponse({ error: `Plate ${id} is not live.` }, 422);
+      if (!matchesRule(specimen, rule)) {
+        return jsonResponse({ error: `Plate ${id} does not match the grid rule.` }, 422);
+      }
     }
   }
 
-  const key = gridPlateKey(plateIds);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const { grids, etag } = await readGrids(env);
     const existing = grids.find((g) => gridPlateKey(g.plateIds || []) === key);

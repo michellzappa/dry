@@ -9,17 +9,30 @@ Status: working strategy, 2026-12-16. Counts come from the live archive on that 
 
 ## The unit: a grid
 
-A grid is 4, 9 or 16 photos (2×2, 3×3, 4×4) that follow one strict rule. All photos in a grid share:
+A grid is 4, 9 or 16 photos (2×2, 3×3, 4×4). Its rules come in four steps, and each step only narrows the one before.
 
-1. **Saddle facing**: left or right.
-2. **Bag**: the store when the bag has a store label, else the bag colour.
-3. **Bike brand**, or all unlabelled.
+**1. Which photos join grids.** All of these hold:
 
-The photos that share these three values form a **family**. Inside a family, Studio cuts grids from photos that look alike: the bag at about the same scale, in a similar scene ([adr/0017](../adr/0017-bag-box-from-review.md)). Bags in one grid stay within 2.5 times of each other in scale. Inside a grid, photos are in hue order.
+- The bag is on the saddle and whole, sharp enough to read, and nobody is riding. Photos that fail this by eye are listed in `web/lib/print-exclude.json`.
+- The photo is large enough to print (the resolution floor).
+- Its saddle facing, bag and bike brand come from mz or the review, not from an unchecked on-device guess ([adr/0017](../adr/0017-bag-box-from-review.md)).
+- It was taken by daylight. A night shot is one taken with the sun more than 4° below the horizon over Amsterdam ([adr/0018](../adr/0018-no-night-photos-in-grids.md)).
 
-A photo in `web/lib/print-exclude.json` joins no grid: it shows no bag on the saddle, a person riding, or a bag that is cut off or blurred. It stays in the archive. The same holds for a photo the Mac marks not grid-ready: the review found no bag on the saddle, or its tags are on-device guesses that no review has checked yet.
+A photo that joins no grid stays in the archive and on the map.
 
-Enforced: Studio builds grids with this rule (`web/lib/studio-grids.ts`). The Worker refuses to issue a grid that breaks it (`plateMatchesGridRule` in `web/worker/index.js`).
+**2. What one grid shares:**
+
+- **Saddle facing**: left or right.
+- **Bag**: the store when the bag has a store label, else the bag colour.
+- **Bike brand**, or all unlabelled.
+
+**3. How photos are picked.** The photos that share the three values form a **family**. Inside a family, Studio cuts grids from photos that look alike: the bag at about the same scale, in a similar scene. Bags in one grid stay within 2.5 times of each other in scale. Inside a grid, photos are in hue order.
+
+**4. What is frozen.** Once a grid has a number, its photos never change and later rules do not apply to it.
+
+The prints are not launched yet. Until launch, released grids are test data: mz can have them cleared, and numbering starts again at 001. From launch on, a release is permanent.
+
+Enforced: steps 1 and 2 live in `web/lib/print-rules.ts`. Studio builds grids with them and the Worker refuses a new grid that breaks them. Step 3 is Studio only.
 
 ## Grid identity
 
@@ -46,7 +59,7 @@ The grid size sets the print size, so a single photo has about the same physical
 
 A print is the photos on white paper. Under the grid it carries only mz's name, bottom left, and its short address, `dry.amsterdam/p/<code>`, with a QR code to it, bottom right ([adr/0013](../adr/0013-minimal-print-face.md), [adr/0015](../adr/0015-short-print-address.md), [adr/0016](../adr/0016-artist-name-on-print.md)). The 4-character code is given at release. The print carries no number. Its page holds the rest: number, size, issue date, rule and capture span.
 
-Enforced: Studio Prints exports only an issued strict grid. A free pick, or a grid that fails to issue, exports nothing.
+Enforced: Studio Prints exports only an issued strict grid. A free pick, or a grid that fails to issue, exports nothing. "Print file" on a released print draws it again from its frozen photos. The photos are frozen, their crop is not: a later re-crop in Dry changes the file.
 
 Prices: €150 (2×2), €340 (3×3), €600 (4×4), unframed, shipping paid by the buyer. They live in `web/lib/print-prices.json`. Prices rise as numbers sell. Earlier numbers keep their price.
 
@@ -109,7 +122,7 @@ Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR sourc
 
 ## Open decisions
 
-- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print. Studio Prints has "Download test file": the full-size file with no number, which releases nothing, plus a lab link to send instead of an attachment.
+- Lab and paper: pick the lab for a 40×50 cm print (WhiteWall or Belvedere) before the first sale. There is no test print first. Studio Prints has "Print file" on every released print.
 - The release rhythm after the first 12.
 - A certificate of authenticity, and online payment.
 - The book: print run size and the number of preorders that triggers it.
