@@ -131,7 +131,7 @@ function cardElement({ headline, description, routePath, illustrationDataUri, si
       h(
         "div",
         { style: { fontSize: 16, fontWeight: 600, color: "#6b6b6b" } },
-        `${siteHost}${routePath === "/" ? "" : routePath}`
+        `${siteHost}${routePath}`
       )
     ),
     illustrationDataUri
@@ -141,6 +141,102 @@ function cardElement({ headline, description, routePath, illustrationDataUri, si
           height: 460,
         })
       : null
+  );
+}
+
+const WALL = { columns: 6, rows: 3, gap: 6, textSize: 84 };
+
+/** Fetch the plates listed in lib/share-wall.json from the live site. No photo lives in git. */
+async function loadWallPhotos(webRoot, siteOrigin, count) {
+  const listPath = path.join(webRoot, "lib", "share-wall.json");
+  const { specimenIds } = JSON.parse(fs.readFileSync(listPath, "utf8"));
+
+  const get = async (url) => {
+    const response = await fetch(url, { headers: { "User-Agent": "dry-share-cards" } });
+    if (!response.ok) throw new Error(`og-cards: ${url} returned ${response.status}`);
+    return response;
+  };
+
+  const { specimens } = await (await get(`${siteOrigin}/api/specimens.json`)).json();
+  const published = new Map(specimens.map((specimen) => [specimen.id, specimen]));
+  // Ids past the first `count` are spares for plates that are no longer published.
+  const chosen = specimenIds.filter((id) => published.has(id)).slice(0, count);
+  if (chosen.length < count) {
+    throw new Error(`og-cards: share wall needs ${count} published plates, found ${chosen.length}`);
+  }
+
+  return Promise.all(
+    chosen.map(async (id) => {
+      const response = await get(`${siteOrigin}/media/${published.get(id).images.w800}`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      return `data:image/jpeg;base64,${bytes.toString("base64")}`;
+    })
+  );
+}
+
+/** Home card: a wall of sightings with the address in the middle. */
+async function wallElement({ webRoot, siteOrigin, siteHost }) {
+  const { columns, rows, gap, textSize } = WALL;
+  const cellWidth = (OG_WIDTH - gap * (columns - 1)) / columns;
+  const cellHeight = (OG_HEIGHT - gap * (rows - 1)) / rows;
+  const photoHeight = cellWidth * 1.25;
+  const box = (column, row, span = 1) => ({
+    position: "absolute",
+    left: column * (cellWidth + gap),
+    top: row * (cellHeight + gap),
+    width: span * cellWidth + (span - 1) * gap,
+    height: cellHeight,
+    display: "flex",
+  });
+
+  // The address covers the inner cells of the middle row.
+  const slots = [];
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      if (row !== 1 || column === 0 || column === columns - 1) slots.push({ column, row });
+    }
+  }
+  const photos = await loadWallPhotos(webRoot, siteOrigin, slots.length);
+
+  return h(
+    "div",
+    {
+      style: {
+        width: OG_WIDTH,
+        height: OG_HEIGHT,
+        position: "relative",
+        display: "flex",
+        backgroundColor: "#fafafa",
+        color: "#111111",
+        fontFamily: "Inter",
+      },
+    },
+    ...slots.map(({ column, row }, index) =>
+      h(
+        "div",
+        { style: { ...box(column, row), overflow: "hidden" } },
+        h("img", {
+          src: photos[index],
+          width: cellWidth,
+          height: photoHeight,
+          style: { position: "absolute", left: 0, top: (cellHeight - photoHeight) * 0.4 },
+        })
+      )
+    ),
+    h(
+      "div",
+      {
+        style: {
+          ...box(1, 1, columns - 2),
+          alignItems: "center",
+          justifyContent: "center",
+          fontSize: textSize,
+          fontWeight: 700,
+          letterSpacing: "-0.045em",
+        },
+      },
+      siteHost
+    )
   );
 }
 
@@ -156,8 +252,7 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       route: "/",
       outName: "index.jpg",
       htmlRel: "index.html",
-      headline: siteCopy.home.ogHeadline,
-      description: siteCopy.home.description,
+      wall: true,
     },
     {
       route: "/map",
@@ -182,15 +277,19 @@ export async function generateShareCards({ webRoot, outDir, siteOrigin, siteCopy
       throw new Error(`og-cards: missing exported HTML ${htmlPath}`);
     }
 
+    const element = config.wall
+      ? await wallElement({ webRoot, siteOrigin, siteHost })
+      : cardElement({
+          headline: config.headline,
+          description: config.description,
+          routePath: config.route,
+          illustrationDataUri,
+          siteHost,
+          siteName: siteCopy.siteName,
+        });
+
     const svg = await satori(
-      cardElement({
-        headline: config.headline,
-        description: config.description,
-        routePath: config.route,
-        illustrationDataUri,
-        siteHost,
-        siteName: siteCopy.siteName,
-      }),
+      element,
       {
         width: OG_WIDTH,
         height: OG_HEIGHT,
