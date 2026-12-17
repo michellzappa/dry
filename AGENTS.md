@@ -32,7 +32,7 @@ Current status: Phases 0 to 3, live R2 publishing and the on-device tagging mode
 - [spec/taxonomy.json](spec/taxonomy.json) and [spec/bundle.schema.json](spec/bundle.schema.json) are the single source of truth shared by `macos/` and `web/`.
 - `macos/` holds the SwiftUI app generated from `macos/project.yml`.
 - `web/` holds the Next.js static archive, build-time share cards, and Cloudflare Worker.
-- `scripts/` holds Amsterdam GeoJSON fetch scripts and verification scripts.
+- `scripts/` holds Amsterdam GeoJSON fetch scripts, verification scripts and `review-plates.mjs`, the Claude review of new plates ([adr/0017](adr/0017-bag-box-from-review.md)). Run it after each batch of new photos, then reopen Dry.app.
 - `changelog/` and `features.json` track user-visible updates and surface parity per the factory standards.
 
 ## Invariants

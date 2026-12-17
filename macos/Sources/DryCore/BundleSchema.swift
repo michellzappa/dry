@@ -106,6 +106,8 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
     public let embeddingY: Double?
     public let subjectFrameCoverage: Double?
     public let ocrTokens: [String]
+    /// False keeps the plate out of grids (adr/0017). Absent means allowed.
+    public let gridReady: Bool?
 
     public init(
         bagOriginSource: BundleLabelSource?,
@@ -117,7 +119,8 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         embeddingX: Double?,
         embeddingY: Double?,
         subjectFrameCoverage: Double? = nil,
-        ocrTokens: [String]
+        ocrTokens: [String],
+        gridReady: Bool? = nil
     ) {
         self.bagOriginSource = bagOriginSource
         self.bagOriginConfidence = bagOriginConfidence
@@ -129,6 +132,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         self.embeddingY = embeddingY
         self.subjectFrameCoverage = subjectFrameCoverage
         self.ocrTokens = ocrTokens
+        self.gridReady = gridReady
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -142,6 +146,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         case embeddingY
         case subjectFrameCoverage
         case ocrTokens
+        case gridReady
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -156,6 +161,7 @@ public struct BundleSpecimenML: Codable, Equatable, Sendable {
         try container.encode(embeddingY, forKey: .embeddingY)
         try container.encodeIfPresent(subjectFrameCoverage, forKey: .subjectFrameCoverage)
         try container.encode(ocrTokens, forKey: .ocrTokens)
+        try container.encodeIfPresent(gridReady, forKey: .gridReady)
     }
 }
 

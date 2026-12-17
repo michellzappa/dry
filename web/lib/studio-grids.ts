@@ -14,9 +14,11 @@ import {
  *
  * A family is the set of plates that share every rule: saddle facing, bag
  * (store when labelled, else colour) and bike brand. A plate with no facing
- * or no bag label joins no family. Each family is cut into disjoint grids of
- * similar subject coverage, so no plate appears twice in grids of one size
- * and the saddle sits at one scale across a grid. Only full grids count.
+ * or no bag label joins no family, and so does a plate the Mac marks not
+ * grid-ready. Each family is cut into disjoint grids of plates that look
+ * alike: the bag at about the same scale, in a similar scene (adr/0017). No
+ * plate appears twice in grids of one size. Only full grids count, and a grid
+ * whose bags differ too much in scale is not made.
  */
 
 export type StudioGridSize = 4 | 9 | 16;
@@ -93,8 +95,70 @@ export function ruleLabel(rule: IssuedGrid["rule"], taxonomy: TaxonomyCatalog): 
   return `${bag} · ${bike} · ${rule.saddleFacing === "left" ? "←" : "→"}`;
 }
 
-function coverageOf(s: BundleSpecimen): number {
-  return s.ml?.subjectFrameCoverage ?? 0.6;
+/** Bag scale: the share of the plate the bag fills (adr/0017). */
+function scaleOf(s: BundleSpecimen): number | null {
+  const v = s.ml?.subjectFrameCoverage;
+  return typeof v === "number" && v > 0 ? v : null;
+}
+
+/** Bags in one grid stay within this factor of each other in scale. */
+export const MAX_SCALE_RATIO = 2.5;
+
+/**
+ * How unlike two plates look: the scale step between their bags (log ratio)
+ * plus the distance between their scenes on the archive's similarity map.
+ */
+function lookDistance(a: BundleSpecimen, b: BundleSpecimen, fallback: number): number {
+  const sa = scaleOf(a) ?? fallback;
+  const sb = scaleOf(b) ?? fallback;
+  const scale = Math.abs(Math.log(sa / sb));
+  const ax = a.ml?.embeddingX;
+  const ay = a.ml?.embeddingY;
+  const bx = b.ml?.embeddingX;
+  const by = b.ml?.embeddingY;
+  const scene =
+    ax != null && ay != null && bx != null && by != null ? Math.hypot(ax - bx, ay - by) : 0.25;
+  return scale + 0.5 * scene;
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0.2;
+  const sorted = [...values].sort((x, y) => x - y);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+/**
+ * Cuts a family into grids of look-alike plates. The sharpest free plate
+ * seeds a grid and takes its nearest free neighbours. A seed whose
+ * neighbours differ too much in scale is set aside, and the next one tries.
+ */
+function cutLookAlike(plates: BundleSpecimen[], size: StudioGridSize): BundleSpecimen[][] {
+  const fallback = median(plates.map(scaleOf).filter((v): v is number => v != null));
+  const free = [...plates].sort(
+    (a, b) => studioSharpnessScore(b) - studioSharpnessScore(a) || a.id.localeCompare(b.id)
+  );
+  const chunks: BundleSpecimen[][] = [];
+  const maxStep = Math.log(MAX_SCALE_RATIO);
+  let seedIndex = 0;
+  while (free.length - seedIndex >= size) {
+    const seed = free[seedIndex];
+    const others = free
+      .filter((p) => p !== seed)
+      .map((p) => ({ p, d: lookDistance(seed, p, fallback) }))
+      .sort((x, y) => x.d - y.d || x.p.id.localeCompare(y.p.id))
+      .slice(0, size - 1)
+      .map((x) => x.p);
+    const chunk = [seed, ...others];
+    const scales = chunk.map((p) => scaleOf(p) ?? fallback);
+    if (Math.log(Math.max(...scales) / Math.min(...scales)) > maxStep) {
+      seedIndex += 1;
+      continue;
+    }
+    chunks.push(chunk);
+    for (const p of chunk) free.splice(free.indexOf(p), 1);
+    seedIndex = 0;
+  }
+  return chunks;
 }
 
 function meanSharpness(plates: BundleSpecimen[]): number {
@@ -111,6 +175,7 @@ export function buildStudioGrids(
   const families = new Map<string, Family>();
   for (const s of specimens) {
     if (s.framing.belowResolutionFloor || GRID_EXCLUDE.has(s.id)) continue;
+    if (s.ml?.gridReady === false) continue;
     const f = familyFor(s, taxonomy);
     if (!f) continue;
     const existing = families.get(f.key);
@@ -124,20 +189,9 @@ export function buildStudioGrids(
 
   const grids: StudioGrid[] = [];
   for (const f of ordered) {
-    // Group by subject coverage so every cell shows the saddle at about the
-    // same scale. The leftover plates are the coverage extremes on both ends.
-    const byCoverage = [...f.plates].sort(
-      (a, b) =>
-        coverageOf(a) - coverageOf(b) ||
-        studioSharpnessScore(b) - studioSharpnessScore(a)
-    );
-    const familyGrids = Math.floor(byCoverage.length / size);
-    const skip = Math.floor((byCoverage.length - familyGrids * size) / 2);
-    const chunks: BundleSpecimen[][] = [];
-    for (let i = 0; i < familyGrids; i += 1) {
-      const start = skip + i * size;
-      chunks.push(byCoverage.slice(start, start + size));
-    }
+    const chunks = cutLookAlike(f.plates, size);
+    const familyGrids = chunks.length;
+    if (familyGrids === 0) continue;
     // Rank 1 is the sharpest grid on average.
     chunks.sort((a, b) => meanSharpness(b) - meanSharpness(a));
     chunks.forEach((chunk, i) => {

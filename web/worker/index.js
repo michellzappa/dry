@@ -1687,6 +1687,8 @@ const GRID_EXCLUDE = new Set(printExclude);
 
 function plateMatchesGridRule(specimen, rule) {
   if (GRID_EXCLUDE.has(specimen?.id)) return false;
+  // The Mac marks a plate not grid-ready when its bag is off the saddle or its tags are unreviewed guesses (adr/0017).
+  if (specimen?.ml?.gridReady === false) return false;
   const t = specimen?.taxonomy || {};
   if (t.saddleFacing !== rule.saddleFacing) return false;
   if (rule.bagOrigin) {

@@ -19,4 +19,20 @@ final class ReviewedTagsTests: XCTestCase {
         XCTAssertEqual(tags[id]?.replacesHand("bagColor"), true)
         XCTAssertEqual(tags[id]?.replacesHand("bikeBrand"), false)
     }
+
+    func testReadsBagBoxAndDropsABadOne() throws {
+        let taxonomy = try TaxonomyCatalog.loadBundled()
+        let good = UUID()
+        let bad = UUID()
+        let json = """
+        {"version":1,"tags":{"\(good.uuidString)":{"bagBox":[0.2,0.3,0.4,0.25],"bagOnSaddle":false},
+        "\(bad.uuidString)":{"bagBox":[0.8,0.3,0.4,0.25]}}}
+        """
+        let tags = try ReviewedTags.decode(Data(json.utf8), taxonomy: taxonomy)
+
+        XCTAssertEqual(tags[good]?.bagBox, NormalizedRect(x: 0.2, y: 0.3, width: 0.4, height: 0.25))
+        XCTAssertEqual(tags[good]?.bagOnSaddle, false)
+        XCTAssertNil(tags[bad]?.bagBox)
+        XCTAssertNil(tags[bad]?.bagOnSaddle)
+    }
 }
