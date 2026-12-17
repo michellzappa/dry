@@ -116,7 +116,8 @@ public final class PrintPackExporter {
                     colorPrediction: ctx.colorPredictions[specimen.id],
                     bikeBrandPrediction: ctx.bikeBrandPredictions[specimen.id],
                     ocrTokens: ctx.records[specimen.id]?.ocrTokens ?? [],
-                    isAutoAcceptedOrigin: ctx.autoAcceptedBagOriginIDs.contains(specimen.id)
+                    isAutoAcceptedOrigin: ctx.autoAcceptedBagOriginIDs.contains(specimen.id),
+                    reviewed: ctx.reviewedTags[specimen.id]
                 )
             }
 

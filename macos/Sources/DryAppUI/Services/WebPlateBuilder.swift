@@ -76,6 +76,7 @@ public struct WebPlateMLContext: Sendable {
     public let evaluation: BagMLEvaluationSummary
     public let trainingRecords: [(label: String, record: BagMLFeatureRecord)]
     public let scannedCount: Int
+    public let reviewedTags: [UUID: ReviewedTags]
 
     public init(
         modelName: String = "Apple Vision FeaturePrint + HSV + OCR",
@@ -88,7 +89,8 @@ public struct WebPlateMLContext: Sendable {
         autoAcceptedBagOriginIDs: Set<UUID>,
         evaluation: BagMLEvaluationSummary,
         trainingRecords: [(label: String, record: BagMLFeatureRecord)],
-        scannedCount: Int
+        scannedCount: Int,
+        reviewedTags: [UUID: ReviewedTags] = [:]
     ) {
         self.modelName = modelName
         self.predictions = predictions
@@ -101,6 +103,7 @@ public struct WebPlateMLContext: Sendable {
         self.evaluation = evaluation
         self.trainingRecords = trainingRecords
         self.scannedCount = scannedCount
+        self.reviewedTags = reviewedTags
     }
 }
 
@@ -410,19 +413,30 @@ public enum WebPlateBuilder {
         saddleFacingPrediction: String? = nil,
         saddleFacingConfidence: Double? = nil,
         ocrTokens: [String],
-        isAutoAcceptedOrigin: Bool
+        isAutoAcceptedOrigin: Bool,
+        reviewed: ReviewedTags? = nil
     ) -> EffectiveSpecimenTags {
-        let rawOrigin = nonEmpty(specimen.bagOrigin)
-        let rawColor = nonEmpty(specimen.bagColor)
-        let rawBrand = nonEmpty(specimen.bikeBrand)
-        let rawFacing = nonEmpty(specimen.saddleFacingRaw)
+        func hand(_ value: String?, _ field: String) -> String? {
+            reviewed?.replacesHand(field) == true ? nil : nonEmpty(value)
+        }
+        let rawOrigin = hand(specimen.bagOrigin, "bagOrigin")
+        let rawColor = hand(specimen.bagColor, "bagColor")
+        let rawBrand = hand(specimen.bikeBrand, "bikeBrand")
+        let rawFacing = hand(specimen.saddleFacingRaw, "saddleFacing")
+        /// A reviewed tag as a published value; `none` publishes nothing.
+        func shown(_ value: String) -> String? { value == ReviewedTags.none ? nil : value }
 
         let effectiveOrigin: String?
         let originSource: BundleLabelSource?
         let originConfidence: Double?
         let handLabeledOrigin: Bool
 
-        if let rawOrigin {
+        if let reviewedOrigin = reviewed?.bagOrigin, rawOrigin == nil || isAutoAcceptedOrigin {
+            effectiveOrigin = shown(reviewedOrigin)
+            originSource = effectiveOrigin == nil ? nil : .model
+            originConfidence = nil
+            handLabeledOrigin = false
+        } else if let rawOrigin {
             effectiveOrigin = rawOrigin
             if isAutoAcceptedOrigin {
                 originSource = .model
@@ -458,6 +472,9 @@ public enum WebPlateBuilder {
         if let rawColor {
             effectiveColor = rawColor
             colorSource = .human
+        } else if let reviewedColor = reviewed?.bagColor {
+            effectiveColor = shown(reviewedColor)
+            colorSource = effectiveColor == nil ? nil : .model
         } else if let colorPrediction {
             effectiveColor = colorPrediction.colorID
             colorSource = .model
@@ -471,6 +488,9 @@ public enum WebPlateBuilder {
         if let rawBrand {
             effectiveBrand = rawBrand
             brandSource = .human
+        } else if let reviewedBrand = reviewed?.bikeBrand {
+            effectiveBrand = shown(reviewedBrand)
+            brandSource = effectiveBrand == nil ? nil : .model
         } else if let bikeBrandPrediction = nonEmpty(bikeBrandPrediction) {
             effectiveBrand = bikeBrandPrediction
             brandSource = .model
@@ -484,6 +504,9 @@ public enum WebPlateBuilder {
         if let rawFacing {
             effectiveFacing = rawFacing
             facingSource = .human
+        } else if let reviewedFacing = reviewed?.saddleFacing {
+            effectiveFacing = shown(reviewedFacing)
+            facingSource = effectiveFacing == nil ? nil : .model
         } else if let saddleFacingPrediction = nonEmpty(saddleFacingPrediction) {
             effectiveFacing = saddleFacingPrediction
             facingSource = .model
@@ -499,14 +522,14 @@ public enum WebPlateBuilder {
             handLabeledBagOrigin: handLabeledOrigin,
             bagColor: effectiveColor,
             bagColorSource: colorSource,
-            bagColorConfidence: colorSource == .model ? colorPrediction?.confidence : nil,
+            bagColorConfidence: colorSource == .model && reviewed?.bagColor == nil ? colorPrediction?.confidence : nil,
             dominantColorHex: colorPrediction?.hexColor,
             bikeBrand: effectiveBrand,
             bikeBrandSource: brandSource,
-            bikeBrandConfidence: brandSource == .model ? bikeBrandConfidence : nil,
+            bikeBrandConfidence: brandSource == .model && reviewed?.bikeBrand == nil ? bikeBrandConfidence : nil,
             saddleFacing: effectiveFacing,
             saddleFacingSource: facingSource,
-            saddleFacingConfidence: facingSource == .model ? saddleFacingConfidence : nil,
+            saddleFacingConfidence: facingSource == .model && reviewed?.saddleFacing == nil ? saddleFacingConfidence : nil,
             ocrTokens: ocrTokens
         )
     }
@@ -544,7 +567,8 @@ public enum WebPlateBuilder {
             bikeBrandPrediction: mlContext.bikeBrandPredictions[specimen.id],
             saddleFacingPrediction: mlContext.saddleFacingPredictions[specimen.id],
             ocrTokens: record?.ocrTokens ?? [],
-            isAutoAcceptedOrigin: mlContext.autoAcceptedBagOriginIDs.contains(specimen.id)
+            isAutoAcceptedOrigin: mlContext.autoAcceptedBagOriginIDs.contains(specimen.id),
+            reviewed: mlContext.reviewedTags[specimen.id]
         )
 
         let hasAnyML = record != nil
