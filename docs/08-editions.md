@@ -42,7 +42,7 @@ The grid size sets the print size, so a single photo has about the same physical
 | 3×3 | 60×75 cm | 240 dpi |
 | 4×4 | 80×100 cm | 200 dpi |
 
-Every print carries its metadata on the paper, under the grid: grid number, size, print size, `1/1`, issue date, rule, capture span, short URL and a QR code to the grid page. Prints have no free caption.
+A print is the photos on white paper. Under the grid, bottom right, it carries only its code (the grid ID) and a QR code to its own page ([adr/0013](../adr/0013-minimal-print-face.md)). mz signs it in pencil in the bottom margin with the grid number and `1/1`. The grid page holds the rest: size, issue date, rule and capture span.
 
 Enforced: Studio Prints exports only an issued strict grid. A free pick, or a grid that fails to issue, exports nothing.
 

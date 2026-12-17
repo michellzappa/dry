@@ -324,54 +324,31 @@ export function captureSpan(plates: BundleSpecimen[]): string | null {
   return first === last ? first : `${first} to ${last}`;
 }
 
-/** What a print carries on paper, under the grid. */
+/**
+ * What a print carries on paper, under the grid: only a QR code to the
+ * print's own page and its code (the grid ID), bottom right (adr/0011).
+ * mz signs and numbers each print by hand in pencil.
+ */
 export interface PrintMeta {
-  title: string;
-  lines: string[];
-  /** Short grid URL, or null before the grid is issued. */
-  url: string | null;
+  /** The grid ID, or null before the grid is issued. */
+  code: string | null;
   qrUrl: string | null;
 }
 
-export function printMetaFor(
-  grid: Pick<StudioGrid, "size" | "label" | "plates">,
-  issued: IssuedGrid | null
-): PrintMeta {
-  const side = Math.round(Math.sqrt(grid.size));
-  const p = PRINT_SIZES[grid.size];
-  const rule = grid.label.replace("←", "facing left").replace("→", "facing right");
-  const span = captureSpan(grid.plates);
+export function printMetaFor(issued: IssuedGrid | null): PrintMeta {
   return {
-    title: issued ? formatGridNumber(issued.number) : "Grid No. ___",
-    lines: [
-      `${side}×${side} · ${p.wCm}×${p.hCm} cm · 1/1 · ${
-        issued ? `issued ${issued.issuedAt}` : "issued on first export"
-      }`,
-      span ? `${rule} · captured ${span}` : rule,
-    ],
-    url: issued ? shortGridUrl(issued.url) : null,
+    code: issued ? issued.id : null,
     qrUrl: issued ? taggedUrl(issued.url, "print") : null,
   };
 }
 
 /**
- * The footer of a lab test: same geometry as a print, no number, and a QR code
- * to the Prints page so the code can be scanned on paper. A test file issues
- * and spends nothing (adr/0010).
+ * A lab test: same geometry as a print, the code "test" and a QR code to the
+ * Prints page so the code can be scanned on paper. A test file issues and
+ * spends nothing (adr/0010).
  */
-export function testPrintMeta(
-  grid: Pick<StudioGrid, "size" | "label" | "plates">,
-  siteUrl: string
-): PrintMeta {
-  const side = Math.round(Math.sqrt(grid.size));
-  const p = PRINT_SIZES[grid.size];
-  const url = `${siteUrl}/prints`;
-  return {
-    title: "Test print",
-    lines: [`${side}×${side} · ${p.wCm}×${p.hCm} cm · not for sale`, printMetaFor(grid, null).lines[1]],
-    url: shortGridUrl(url),
-    qrUrl: taggedUrl(url, "test"),
-  };
+export function testPrintMeta(siteUrl: string): PrintMeta {
+  return { code: "test", qrUrl: taggedUrl(`${siteUrl}/prints`, "test") };
 }
 
 /**
@@ -379,10 +356,10 @@ export function testPrintMeta(
  * and the on-screen previews.
  */
 export const PRINT_FOOTER = {
-  height: 96 / 1080,
-  title: 26 / 1080,
-  line: 19 / 1080,
-  gapAboveGrid: 18 / 1080,
+  /** QR code side. */
+  height: 64 / 1080,
+  code: 13 / 1080,
+  gapAboveGrid: 22 / 1080,
 };
 
 /**

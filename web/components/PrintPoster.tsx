@@ -7,7 +7,7 @@ import { type PrintMeta, printLayout } from "@/lib/studio-grids";
 
 const cqw = (share: number) => `${share * 100}cqw`;
 
-/** One print as it comes off the printer: grid plus printed metadata. */
+/** One print as it comes off the printer: photos on white paper, code and QR code. */
 export function PrintPoster({
   plates,
   cols,
@@ -22,7 +22,7 @@ export function PrintPoster({
   const g = printLayout(cols);
   return (
     <div
-      className="relative aspect-[4/5] w-full border border-black/10 bg-[#f4f3ef] shadow-sm"
+      className="relative aspect-[4/5] w-full border border-black/10 bg-white shadow-sm"
       style={{ containerType: "inline-size" }}
     >
       <div
