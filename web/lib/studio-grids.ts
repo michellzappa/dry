@@ -334,6 +334,8 @@ export interface PrintMeta {
   /** Short grid URL, or null before the grid is issued. */
   url: string | null;
   qrUrl: string | null;
+  /** Leave the code's place empty: an unreleased print has nothing to link to. */
+  noQr?: boolean;
 }
 
 export function printMetaFor(

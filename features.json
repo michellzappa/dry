@@ -88,7 +88,7 @@
       "id": "released-prints",
       "name": "Prints for sale",
       "area": "Publish",
-      "summary": "Studio releases a numbered grid as a one-of-one print at a fixed price and marks it sold. /prints lists the released prints and how many the archive allows today, and each print page takes an email from an interested buyer.",
+      "summary": "Studio releases a numbered grid as a one-of-one print at a fixed price and marks it sold. /prints shows every print the archive allows today, released ones first, and each released print page takes an email from an interested buyer.",
       "surfaces": {
         "mac": "no",
         "web": "ships"
