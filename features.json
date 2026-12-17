@@ -78,7 +78,7 @@
       "id": "issued-grids",
       "name": "Numbered grid pages",
       "area": "Publish",
-      "summary": "Studio freezes a strict 2x2, 3x3 or 4x4 grid on its first export, gives it the next number in one series and an issue date, and serves it at /grid/:id with a share card. Postcards, prints and IG captions carry the number, date, link and QR code.",
+      "summary": "Studio freezes a strict 2x2, 3x3 or 4x4 grid of daylight photos on its first export, gives it the next number in one series and an issue date, and serves it at /grid/:id with a share card. Postcards, prints and IG captions carry the number, date, link and QR code.",
       "surfaces": {
         "mac": "no",
         "web": "ships"
@@ -88,7 +88,7 @@
       "id": "released-prints",
       "name": "Prints for sale",
       "area": "Publish",
-      "summary": "Studio releases a numbered grid as a one-of-one print at a fixed price and marks it sold. /prints shows a dot per print the archive allows today and the released prints, and each released print page takes an email from an interested buyer.",
+      "summary": "Studio releases a numbered grid as a one-of-one print at a fixed price, downloads its print file and marks it sold. /prints shows a dot per print the archive allows today and the released prints, and each released print page takes an email from an interested buyer.",
       "surfaces": {
         "mac": "no",
         "web": "ships"
