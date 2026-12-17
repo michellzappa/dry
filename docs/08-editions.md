@@ -63,8 +63,11 @@ The first release is 12 prints, 4 of each size. When 12 are released, Prints bec
 mz lists released prints on Facebook Marketplace and Marktplaats (decided 2026-12-17). A secondhand market is where the bikes and bags already live, so selling a one-off there is part of the work. On Facebook, Muse (Meta's agent) answers buyers, and the ad says so: mz photographs, prints and signs, the machine answers and does not haggle.
 
 - Studio Prints > Listing gives the ad in Dutch or English, the rules to paste to Muse and a square picture. The words live in `web/lib/listing-copy.json`.
+- Prints are made after they sell (decided 2026-12-17, no test print first). The ad says it is early and to allow about two weeks.
+- Payment is a request mz sends from the ING business account. The personal Tikkie app is not for business use.
+- "Copy Muse skill" gives Muse the standing steps; each listing brings its own rules.
 - The price is fixed. Buyers go to the print's page, with `src=fbm` or `src=marktplaats`.
-- The picture is the print file. Replace it with a photo of the printed object once one exists.
+- The picture is the print file. Replace it with a photo of a printed one once one exists.
 - A sale means taking the print's ads down everywhere, then Studio > Mark sold.
 
 ## Uniqueness: making prints finite
