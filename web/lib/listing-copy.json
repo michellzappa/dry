@@ -1,0 +1,62 @@
+{
+  "nl": {
+    "title": "Print 1/1: {count}× {bagShort} op een fietszadel, {w}×{h} cm",
+    "intro": "In Amsterdam gaat er een tas over het zadel. Ik fotografeer die.",
+    "photos": "Op deze print staan {count} foto's: telkens {bag} over een fietszadel, allemaal naar {facing}.",
+    "photosBike": "Op deze print staan {count} foto's: telkens {bag} over het zadel van een {bike}, allemaal naar {facing}.",
+    "edition": "Er is precies één exemplaar, met de hand gesigneerd. {w}×{h} cm, zonder lijst. €{price}, exclusief verzending.",
+    "muse": "Ik fotografeer, print en signeer. Muse, de AI van Meta, beantwoordt je berichten en dingt niet af.",
+    "fixed": "De prijs staat vast.",
+    "more": "Alles over deze print: {url}",
+    "left": "links",
+    "right": "rechts",
+    "bagStore": "een {name}-tas",
+    "bagStoreShort": "{name}-tas",
+    "bagColour": "een {colour} tas",
+    "bagColourShort": "{colour} tas",
+    "origins": { "tote": ["een stoffen tas", "stoffen tas"], "produce": ["een groentezakje", "groentezakje"] },
+    "colours": {
+      "blue": "blauwe",
+      "yellow": "gele",
+      "white": "witte",
+      "black": "zwarte",
+      "clear": "doorzichtige",
+      "red": "rode",
+      "green": "groene",
+      "orange": "oranje",
+      "grey": "grijze",
+      "multicolor": "meerkleurige",
+      "other": "gekleurde"
+    }
+  },
+  "en": {
+    "title": "1/1 print: {count}× {bagShort} on a bike saddle, {w}×{h} cm",
+    "intro": "In Amsterdam, a bag goes over the saddle. I photograph them.",
+    "photos": "This print holds {count} photos: each one {bag} over a bike saddle, all facing {facing}.",
+    "photosBike": "This print holds {count} photos: each one {bag} over the saddle of a {bike}, all facing {facing}.",
+    "edition": "There is exactly one copy, signed by hand. {w}×{h} cm, unframed. €{price}, shipping not included.",
+    "muse": "I photograph, print and sign. Muse, Meta's AI, answers your messages and does not haggle.",
+    "fixed": "The price is fixed.",
+    "more": "Everything about this print: {url}",
+    "left": "left",
+    "right": "right",
+    "bagStore": "one {name} bag",
+    "bagStoreShort": "{name} bag",
+    "bagColour": "one {colour} bag",
+    "bagColourShort": "{colour} bag",
+    "origins": { "tote": ["one tote bag", "tote bag"], "produce": ["one produce bag", "produce bag"] },
+    "colours": {
+      "blue": "blue",
+      "yellow": "yellow",
+      "white": "white",
+      "black": "black",
+      "clear": "clear",
+      "red": "red",
+      "green": "green",
+      "orange": "orange",
+      "grey": "grey",
+      "multicolor": "multicolour",
+      "other": "coloured"
+    }
+  }
+}

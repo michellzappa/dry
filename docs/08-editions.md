@@ -58,6 +58,15 @@ A grid goes on sale when mz releases it in Studio Prints ([adr/0010](../adr/0010
 
 The first release is 12 prints, 4 of each size. When 12 are released, Prints becomes the front page.
 
+## Marketplaces
+
+mz lists released prints on Facebook Marketplace and Marktplaats (decided 2026-12-17). A secondhand market is where the bikes and bags already live, so selling a one-off there is part of the work. On Facebook, Muse (Meta's agent) answers buyers, and the ad says so: mz photographs, prints and signs, the machine answers and does not haggle.
+
+- Studio Prints > Listing gives the ad in Dutch or English, the rules to paste to Muse and a square picture. The words live in `web/lib/listing-copy.json`.
+- The price is fixed. Buyers go to the print's page, with `src=fbm` or `src=marktplaats`.
+- The picture is the print file. Replace it with a photo of the printed object once one exists.
+- A sale means taking the print's ads down everywhere, then Studio > Mark sold.
+
 ## Uniqueness: making prints finite
 
 How many prints the archive allows depends on how many photos two prints of the same size may share. Each rule is a packing problem: with "share at most *s*", no group of *s* + 1 photos may appear in two prints, which gives a hard ceiling.
