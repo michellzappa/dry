@@ -335,7 +335,7 @@ const UI_COPY: Record<Locale, UiCopy> = {
     },
     prints: {
       description: "One-of-one prints of bagged saddles in Amsterdam. No two prints of one size share a photo.",
-      heading: "Every print exists once.",
+      heading: "Every print is unique.",
       intro: "Each print is generated from similarity: its bikes match on the type of bag, the make of bike where I can tell it, and which way the saddle points. The type of bag is the shop it came from, or its colour when there's no shop to name. No two prints of one size share a photo, so a print can't be made twice.",
       total: (prints) => `${prints} prints`,
       grows: "The edition grows as I photograph more.",
@@ -593,7 +593,7 @@ const UI_COPY: Record<Locale, UiCopy> = {
     },
     prints: {
       description: "Unieke prints van ingepakte zadels in Amsterdam. Twee prints van hetzelfde formaat delen nooit een foto.",
-      heading: "Elke print bestaat maar een keer.",
+      heading: "Elke print is uniek.",
       intro: "Elke print wordt gegenereerd op basis van gelijkenis: de fietsen komen overeen in het type tas, het fietsmerk als ik dat kan zien, en de kant die het zadel op wijst. Het type tas is de winkel waar hij vandaan komt, of de kleur als er geen winkel op staat. Twee prints van hetzelfde formaat delen nooit een foto, dus een print kan niet twee keer gemaakt worden.",
       total: (prints) => `${prints} prints`,
       grows: "De oplage groeit als ik meer fotografeer.",
