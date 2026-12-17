@@ -7,8 +7,8 @@ import { PRINT_FOOTER, type PrintMeta } from "@/lib/studio-grids";
 const cqw = (share: number) => `${share * 100}cqw`;
 
 /**
- * What is printed under a grid, bottom right: its short address and a QR
- * code to it. Sized in container units so it scales with the print; the parent
+ * What is printed under a grid: the artist's name bottom left, its short
+ * address and a QR code to it bottom right. Sized in container units so it scales with the print; the parent
  * must set `container-type: inline-size`.
  */
 export function PrintMetaFooter({ meta }: { meta: PrintMeta }) {
@@ -16,13 +16,16 @@ export function PrintMetaFooter({ meta }: { meta: PrintMeta }) {
   const n = qr ? qr.length + 2 : 0;
   return (
     <div
-      className="mono-meta flex items-end justify-end text-[#5a5a5a]"
+      className="mono-meta flex items-end text-[#5a5a5a]"
       style={{
         height: cqw(PRINT_FOOTER.height),
         marginTop: cqw(PRINT_FOOTER.gapAboveGrid),
         gap: cqw(14 / 1080),
       }}
     >
+      <span className="mr-auto leading-none" style={{ fontSize: cqw(PRINT_FOOTER.code) }}>
+        {meta.name}
+      </span>
       {meta.label && (
         <span className="leading-none" style={{ fontSize: cqw(PRINT_FOOTER.code) }}>
           {meta.label}

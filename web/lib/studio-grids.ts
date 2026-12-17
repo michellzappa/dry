@@ -1,5 +1,6 @@
 import { labelFor } from "@/lib/format";
 import printSizes from "@/lib/print-sizes.json";
+import siteCopy from "@/lib/site-copy.json";
 import type { BundleSpecimen, TaxonomyCatalog } from "@/lib/schema";
 import {
   type StudioFilterState,
@@ -166,7 +167,7 @@ export interface IssuedGrid {
   printedAt?: string;
   priceEur?: number;
   sold?: boolean;
-  /** Short print code, given at release: dry.amsterdam/p/<code> (adr/0014). */
+  /** Short print code, given at release: dry.amsterdam/p/<code> (adr/0015). */
   code?: string | null;
   url: string;
 }
@@ -327,10 +328,13 @@ export function captureSpan(plates: BundleSpecimen[]): string | null {
 }
 
 /**
- * What a print carries on paper, under the grid, bottom right: its short
- * address and a QR code to it (adr/0013, adr/0014). Nothing else.
+ * What a print carries on paper, under the grid: the artist's name bottom
+ * left, its short address and a QR code to it bottom right (adr/0013 to
+ * adr/0016). Nothing else.
  */
 export interface PrintMeta {
+  /** The artist's name, bottom left (adr/0016). */
+  name: string;
   /** dry.amsterdam/p/<code>, or null before release. */
   label: string | null;
   qrUrl: string | null;
@@ -345,6 +349,7 @@ export function printCodeUrl(issued: IssuedGrid): string | null {
 export function printMetaFor(issued: IssuedGrid | null): PrintMeta {
   const url = issued ? printCodeUrl(issued) : null;
   return {
+    name: siteCopy.authorName,
     label: url ? shortGridUrl(url) : null,
     qrUrl: url ? taggedUrl(url, "print") : null,
   };
@@ -356,7 +361,7 @@ export function printMetaFor(issued: IssuedGrid | null): PrintMeta {
  */
 export function testPrintMeta(siteUrl: string): PrintMeta {
   const url = `${siteUrl}/prints`;
-  return { label: shortGridUrl(url), qrUrl: taggedUrl(url, "test") };
+  return { name: siteCopy.authorName, label: shortGridUrl(url), qrUrl: taggedUrl(url, "test") };
 }
 
 /**

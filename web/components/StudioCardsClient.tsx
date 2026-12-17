@@ -391,11 +391,13 @@ export function StudioCardsClient({
       const fh = PRINT_FOOTER.height * W;
       const right = startX + gridDrawW;
       if (meta.qrUrl) drawQr(ctx, qrModules(meta.qrUrl), right - fh, top, fh);
+      ctx.fillStyle = "#5a5a5a";
+      ctx.font = `500 ${Math.round(PRINT_FOOTER.code * W)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+      ctx.textBaseline = "bottom";
+      ctx.textAlign = "left";
+      ctx.fillText(meta.name, startX, top + fh);
       if (meta.label) {
-        ctx.fillStyle = "#5a5a5a";
-        ctx.font = `500 ${Math.round(PRINT_FOOTER.code * W)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
         ctx.textAlign = "right";
-        ctx.textBaseline = "bottom";
         ctx.fillText(meta.label, right - fh - Math.round((14 / 1080) * W), top + fh);
       }
     } else if (footer) {
