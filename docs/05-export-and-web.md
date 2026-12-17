@@ -58,7 +58,7 @@ The public site runs on `https://dry.michellzappa.com`:
 | `/` | Typological grid reading live `/api/specimens.json`, with faceted filter counts (bag origin, color, bike brand, neighborhood, time of day, bike state, facing, integrity) and sort |
 | `/map` | Interactive central Amsterdam street-and-canal map with live sighting markers, district filters, and optional neighborhood outlines |
 | `/specimen/[id]` | Plate view with high-res image, taxonomy table with tag provenance, camera specs, and previous/next navigation. The Worker renders it from live R2 data; the static build only prerenders the fallback Bundle |
-| `/prints` | Released one-of-one prints with price and sold state, and how many the archive allows today ([adr/0010](../adr/0010-released-prints.md)) |
+| `/prints` | Every one-of-one print the archive allows today: released ones with price and sold state, then unreleased sets ([adr/0010](../adr/0010-released-prints.md), [adr/0011](../adr/0011-prints-page-shows-every-print.md)) |
 | `/grid/[id]` | A numbered grid. A released print adds its price, the photos it uses up and a form to ask about it. Rendered by the Worker |
 | `/about` | Project colophon, methodology note, and live aggregate counts computed from `/api/specimens.json` |
 

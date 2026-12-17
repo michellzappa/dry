@@ -119,8 +119,11 @@ export interface UiCopy {
     heading: string;
     intro: string;
     edition: (two: number, three: number, four: number) => string;
+    total: (prints: number) => string;
     grows: string;
     empty: string;
+    canChange: string;
+    notReleased: string;
     available: string;
     sold: string;
     emailLabel: string;
@@ -336,8 +339,11 @@ const UI_COPY: Record<Locale, UiCopy> = {
       heading: "Every print exists once.",
       intro: "Each print is a set of bikes with the same bag, the same bike and the same saddle direction. No two prints of one size share a photo, so a print can't be made twice.",
       edition: (two, three, four) => `${two} at 2×2 · ${three} at 3×3 · ${four} at 4×4`,
+      total: (prints) => `${prints} prints`,
       grows: "The edition grows as I photograph more.",
       empty: "The first prints aren't released yet.",
+      canChange: "Until then, these sets can still change.",
+      notReleased: "Not released",
       available: "Available",
       sold: "Sold",
       emailLabel: "Email",
@@ -592,8 +598,11 @@ const UI_COPY: Record<Locale, UiCopy> = {
       heading: "Elke print bestaat maar een keer.",
       intro: "Elke print is een reeks fietsen met dezelfde tas, dezelfde fiets en dezelfde zadelrichting. Twee prints van hetzelfde formaat delen nooit een foto, dus een print kan niet twee keer gemaakt worden.",
       edition: (two, three, four) => `${two} in 2×2 · ${three} in 3×3 · ${four} in 4×4`,
+      total: (prints) => `${prints} prints`,
       grows: "De oplage groeit als ik meer fotografeer.",
       empty: "De eerste prints zijn nog niet uitgebracht.",
+      canChange: "Tot die tijd kunnen deze reeksen nog veranderen.",
+      notReleased: "Niet uitgebracht",
       available: "Beschikbaar",
       sold: "Verkocht",
       emailLabel: "E-mail",

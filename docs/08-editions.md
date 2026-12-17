@@ -52,7 +52,7 @@ Each size earns about the same per photo (€37.50 to €37.78), so one photo is
 
 ## Release and sale
 
-A grid goes on sale when mz releases it in Studio Prints ([adr/0010](../adr/0010-released-prints.md)). Release fixes the number, the price and the photos. Released prints show on `dry.amsterdam/prints` and on their own page, with a form to ask about them. mz takes payment by hand and marks the print sold in Studio.
+A grid goes on sale when mz releases it in Studio Prints ([adr/0010](../adr/0010-released-prints.md)). Release fixes the number, the price and the photos. `dry.amsterdam/prints` shows every print possible today. A released print also has its own page, with a form to ask about it. mz takes payment by hand and marks the print sold in Studio.
 
 The first release is 12 prints, 4 of each size. When 12 are released, Prints becomes the front page.
 
@@ -91,7 +91,7 @@ Enforced: print QR codes carry `src=print`. Postcard QR codes carry the QR sourc
 
 ## Open decisions
 
-- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print.
+- Lab and paper: get one real 40×50 cm quote (WhiteWall or Belvedere) and make a test print. Studio Prints has "Download test file": the full-size file with no number, which releases nothing.
 - The release rhythm after the first 12.
 - A certificate of authenticity, and online payment.
 - The book: print run size and the number of preorders that triggers it.
