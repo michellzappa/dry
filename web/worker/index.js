@@ -492,7 +492,7 @@ function validateManifest(data) {
           "embeddingY",
           "ocrTokens",
         ],
-        ["saddleFacingSource", "subjectFrameCoverage"]
+        ["saddleFacingSource", "subjectFrameCoverage", "gridReady"]
       );
       if (mlErr) return `${p}.ml ${mlErr}.`;
       for (const srcKey of ["bagOriginSource", "bagColorSource", "bikeBrandSource", "saddleFacingSource"]) {
@@ -521,6 +521,9 @@ function validateManifest(data) {
       }
       if (!isNullableUnitNumber(s.ml.embeddingX) || !isNullableUnitNumber(s.ml.embeddingY)) {
         return `${p}.ml embeddings are invalid.`;
+      }
+      if (Object.prototype.hasOwnProperty.call(s.ml, "gridReady") && typeof s.ml.gridReady !== "boolean") {
+        return `${p}.ml.gridReady is invalid.`;
       }
       if (!Array.isArray(s.ml.ocrTokens) || !s.ml.ocrTokens.every((tok) => typeof tok === "string")) {
         return `${p}.ml.ocrTokens is invalid.`;
