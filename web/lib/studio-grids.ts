@@ -166,6 +166,8 @@ export interface IssuedGrid {
   printedAt?: string;
   priceEur?: number;
   sold?: boolean;
+  /** Short print code, given at release: dry.amsterdam/p/<code> (adr/0014). */
+  code?: string | null;
   url: string;
 }
 
@@ -325,30 +327,36 @@ export function captureSpan(plates: BundleSpecimen[]): string | null {
 }
 
 /**
- * What a print carries on paper, under the grid: only a QR code to the
- * print's own page and its code (the grid ID), bottom right (adr/0011).
- * mz signs and numbers each print by hand in pencil.
+ * What a print carries on paper, under the grid, bottom right: its short
+ * address and a QR code to it (adr/0013, adr/0014). Nothing else.
  */
 export interface PrintMeta {
-  /** The grid ID, or null before the grid is issued. */
-  code: string | null;
+  /** dry.amsterdam/p/<code>, or null before release. */
+  label: string | null;
   qrUrl: string | null;
 }
 
+/** dry.amsterdam/p/<code> for a released print. */
+export function printCodeUrl(issued: IssuedGrid): string | null {
+  if (!issued.code) return null;
+  return `${new URL(issued.url).origin}/p/${issued.code}`;
+}
+
 export function printMetaFor(issued: IssuedGrid | null): PrintMeta {
+  const url = issued ? printCodeUrl(issued) : null;
   return {
-    code: issued ? issued.id : null,
-    qrUrl: issued ? taggedUrl(issued.url, "print") : null,
+    label: url ? shortGridUrl(url) : null,
+    qrUrl: url ? taggedUrl(url, "print") : null,
   };
 }
 
 /**
- * A lab test: same geometry as a print, the code "test" and a QR code to the
- * Prints page so the code can be scanned on paper. A test file issues and
- * spends nothing (adr/0010).
+ * A lab test: same geometry as a print, with the Prints page as its address.
+ * A test file issues and spends nothing (adr/0010).
  */
 export function testPrintMeta(siteUrl: string): PrintMeta {
-  return { code: "test", qrUrl: taggedUrl(`${siteUrl}/prints`, "test") };
+  const url = `${siteUrl}/prints`;
+  return { label: shortGridUrl(url), qrUrl: taggedUrl(url, "test") };
 }
 
 /**

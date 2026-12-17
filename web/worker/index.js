@@ -1722,10 +1722,24 @@ function publicGrid(grid, origin) {
     issuedAt: grid.issuedAt,
     print: grid.print === true,
     ...(grid.print === true
-      ? { printedAt: grid.printedAt, priceEur: priceOf(grid), sold: grid.sold === true }
+      ? { printedAt: grid.printedAt, priceEur: priceOf(grid), sold: grid.sold === true, code: grid.code ?? null }
       : {}),
     url: `${origin}/grid/${grid.id}`,
   };
+}
+
+// Short print code (adr/0014): 4 characters from an alphabet without 0, 1, i,
+// l and o, given at release and printed as dry.amsterdam/p/<code>.
+const PRINT_CODE_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
+const PRINT_CODE_RE = /^[23456789abcdefghjkmnpqrstuvwxyz]{4}$/;
+
+function randomPrintCode(grids) {
+  const taken = new Set(grids.map((g) => g.code).filter(Boolean));
+  for (;;) {
+    const bytes = crypto.getRandomValues(new Uint8Array(4));
+    const code = [...bytes].map((b) => PRINT_CODE_ALPHABET[b % PRINT_CODE_ALPHABET.length]).join("");
+    if (!taken.has(code)) return code;
+  }
 }
 
 // A released print keeps the price it was released at.
@@ -1817,7 +1831,7 @@ async function handleGridIssue(request, env, origin) {
       // A grid issued by a postcard or post becomes a print.
       const conflict = printConflict(grids, size, existing.plateIds || [], existing.id);
       if (conflict) return printConflictResponse(conflict);
-      const printed = { ...existing, print: true, printedAt: amsterdamDay(), priceEur: printPrices[size] };
+      const printed = { ...existing, print: true, printedAt: amsterdamDay(), priceEur: printPrices[size], code: randomPrintCode(grids) };
       const next = grids.map((g) => (g.id === existing.id ? printed : g));
       if (await writeGrids(env, next, etag)) {
         return jsonResponse({ ok: true, created: false, grid: publicGrid(printed, origin) });
@@ -1845,7 +1859,9 @@ async function handleGridIssue(request, env, origin) {
       plateIds,
       issuedAt: amsterdamDay(),
       shareImage: shareKey,
-      ...(asPrint ? { print: true, printedAt: amsterdamDay(), priceEur: printPrices[size] } : {}),
+      ...(asPrint
+        ? { print: true, printedAt: amsterdamDay(), priceEur: printPrices[size], code: randomPrintCode(grids) }
+        : {}),
     };
 
     await env.MEDIA.put(shareKey, shareBytes, {
@@ -2814,6 +2830,19 @@ async function handleRequest(request, env, ctx) {
     if (cleaned === "/api/print-files" || cleaned.startsWith("/api/print-files/")) {
       return handleLabFiles(request, env, url.origin, cleaned);
     }
+    // dry.amsterdam/p/<code>: the address printed on a print. Redirects to its page.
+    const printCodeMatch = cleaned.match(/^\/p\/([a-z0-9]{4})$/);
+    if (printCodeMatch && isReadMethod) {
+      const code = printCodeMatch[1];
+      const { grids } = PRINT_CODE_RE.test(code) ? await readGrids(env) : { grids: [] };
+      const grid = grids.find((g) => g.print === true && g.code === code);
+      if (!grid) return handleNotFound(request, env, url.origin, { cacheControl: "no-store" });
+      return withSecurityHeaders(
+        new Response(null, { status: 301, headers: { Location: `/grid/${grid.id}${url.search}` } }),
+        { cacheControl: "public, max-age=3600" }
+      );
+    }
+
     const labFileMatch = pathname.match(/^\/f\/([a-f0-9]{32})\/([a-z0-9][a-z0-9-]{0,80}\.(?:png|jpg))$/);
     if (labFileMatch && isReadMethod) {
       return handleLabFileDownload(request, env, labFileMatch[1], labFileMatch[2]);
