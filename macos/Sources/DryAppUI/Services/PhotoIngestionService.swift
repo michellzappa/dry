@@ -615,6 +615,7 @@ public final class PhotoIngestionService {
         syncGeneration += 1
         Self.logger.info("Album sync completed: \(self.lastSyncSummary ?? "", privacy: .public)")
         writeStatusSnapshot()
+        await auditFoldsOnce()
         if enableBagML && !isScanningBagML && (!unseenAssets.isEmpty || hasUnscannedBagMLSpecimens()) {
             scanAllForBagML(publishOnCompletion: true)
         }
@@ -722,6 +723,36 @@ public final class PhotoIngestionService {
             Self.logger.info("Look gate kept \(capture.localIdentifier, privacy: .public) apart, nearest distance \(distances.min() ?? -1, privacy: .public)")
         }
         return nil
+    }
+
+    /// One-off, read-only: scores each existing multi-photo Specimen with the look
+    /// check and writes fold-audit.json once. Changes nothing in the library.
+    func auditFoldsOnce() async {
+        guard !Self.isRunningUnderXCTest else { return }
+        let url = DryModelContainer.appSupportDirectory().appendingPathComponent("fold-audit.json")
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        var cache: [String: VNFeaturePrintObservation?] = [:]
+        var rows: [[String: Any]] = []
+        for specimen in fetchAllSpecimens() where specimen.captures.count > 1 {
+            let members = specimen.captures.sorted { $0.creationDate < $1.creationDate }
+            var scores: [Any] = []
+            for i in 1..<members.count {
+                guard let p = await lookPrint(for: members[i].localIdentifier, cache: &cache) else {
+                    scores.append(NSNull()); continue
+                }
+                var nearest: Float?
+                for j in 0..<i {
+                    guard let q = await lookPrint(for: members[j].localIdentifier, cache: &cache) else { continue }
+                    var d: Float = 0
+                    if (try? p.computeDistance(&d, to: q)) != nil { nearest = min(nearest ?? d, d) }
+                }
+                scores.append(nearest.map { Double($0) } ?? NSNull())
+            }
+            rows.append(["slug": specimen.slug ?? "", "locked": specimen.clusterLocked, "scores": scores])
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted]) {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     /// Whole-frame Vision feature print of a small local thumbnail, or nil when
