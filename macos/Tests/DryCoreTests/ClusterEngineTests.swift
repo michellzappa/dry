@@ -72,22 +72,6 @@ final class ClusterEngineTests: XCTestCase {
         return groups
     }
 
-    func testLookCheckKeepsDifferentBikesApart() {
-        XCTAssertTrue(ClusterEngine.looksAlike(distances: []))
-        XCTAssertTrue(ClusterEngine.looksAlike(distances: [1.2, 0.5]))
-        XCTAssertFalse(ClusterEngine.looksAlike(distances: [0.95, 1.1]))
-    }
-
-    func testAllMatchingAnchorsNewestFirst() {
-        let anchors: [ClusterPoint?] = [
-            point(0, lat: 52.3571, lon: 4.8958),
-            nil,
-            point(7, lat: 52.3571, lon: 4.8958)
-        ]
-        let next = point(9, lat: 52.3571, lon: 4.8958)
-        XCTAssertEqual(ClusterEngine.matchingAnchorIndices(for: next, anchors: anchors), [2, 0])
-    }
-
     private func point(_ offsetSeconds: TimeInterval, lat: Double?, lon: Double?) -> ClusterPoint {
         ClusterPoint(date: baseDate.addingTimeInterval(offsetSeconds), latitude: lat, longitude: lon)
     }

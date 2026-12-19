@@ -5,7 +5,6 @@ import Observation
 import os
 import Photos
 import SwiftData
-import Vision
 
 /// Non-actor observer bridge forwarding PhotoKit library notifications safely.
 final class PhotoLibraryChangeBridge: NSObject, PHPhotoLibraryChangeObserver, Sendable {
@@ -492,7 +491,6 @@ public final class PhotoIngestionService {
             var allSpecimens = fetchAllSpecimens()
             var expandedSpecimenIDs = Set<UUID>()
             var newlyCreatedSpecimens: [Specimen] = []
-            var lookPrints: [String: VNFeaturePrintObservation?] = [:]
 
             for (index, snapshot) in snapshots.enumerated() {
                 let outcome = outcomes[index]
@@ -524,10 +522,9 @@ public final class PhotoIngestionService {
                 )
                 modelContext.insert(capture)
 
-                if let targetSpecimen = await findMatchingUnlockedSpecimen(
+                if let targetSpecimen = findMatchingUnlockedSpecimen(
                     for: capture,
-                    in: allSpecimens,
-                    lookPrints: &lookPrints
+                    in: allSpecimens
                 ) {
                     capture.specimen = targetSpecimen
                     targetSpecimen.captures.append(capture)
@@ -615,7 +612,6 @@ public final class PhotoIngestionService {
         syncGeneration += 1
         Self.logger.info("Album sync completed: \(self.lastSyncSummary ?? "", privacy: .public)")
         writeStatusSnapshot()
-        await auditFoldsOnce()
         if enableBagML && !isScanningBagML && (!unseenAssets.isEmpty || hasUnscannedBagMLSpecimens()) {
             scanAllForBagML(publishOnCompletion: true)
         }
@@ -686,95 +682,19 @@ public final class PhotoIngestionService {
         }
     }
 
-    /// The Specimen a new Capture joins: close in time and place to its anchor,
-    /// and alike in look to at least one member. A shot that fails the look check
-    /// tries the next older anchor, then starts its own Specimen.
     func findMatchingUnlockedSpecimen(
         for capture: Capture,
-        in specimens: [Specimen],
-        lookPrints: inout [String: VNFeaturePrintObservation?]
-    ) async -> Specimen? {
+        in specimens: [Specimen]
+    ) -> Specimen? {
         let anchors: [ClusterPoint?] = specimens.map { specimen in
             guard !specimen.clusterLocked, let anchor = specimen.anchorCapture else { return nil }
             return anchor.clusterPoint
         }
-        let candidates = ClusterEngine.matchingAnchorIndices(
+        return ClusterEngine.matchingAnchorIndex(
             for: capture.clusterPoint,
             anchors: anchors,
             config: clusterConfig
-        )
-        guard !candidates.isEmpty else { return nil }
-        guard let newPrint = await lookPrint(for: capture.localIdentifier, cache: &lookPrints) else {
-            return specimens[candidates[0]]
-        }
-        for index in candidates {
-            let specimen = specimens[index]
-            var distances: [Float] = []
-            for member in specimen.captures where member.localIdentifier != capture.localIdentifier {
-                guard let memberPrint = await lookPrint(for: member.localIdentifier, cache: &lookPrints) else { continue }
-                var distance: Float = 0
-                if (try? newPrint.computeDistance(&distance, to: memberPrint)) != nil {
-                    distances.append(distance)
-                }
-            }
-            if ClusterEngine.looksAlike(distances: distances, config: clusterConfig) {
-                return specimen
-            }
-            Self.logger.info("Look gate kept \(capture.localIdentifier, privacy: .public) apart, nearest distance \(distances.min() ?? -1, privacy: .public)")
-        }
-        return nil
-    }
-
-    /// One-off, read-only: scores each existing multi-photo Specimen with the look
-    /// check and writes fold-audit.json once. Changes nothing in the library.
-    func auditFoldsOnce() async {
-        guard !Self.isRunningUnderXCTest else { return }
-        let url = DryModelContainer.appSupportDirectory().appendingPathComponent("fold-audit.json")
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
-        var cache: [String: VNFeaturePrintObservation?] = [:]
-        var rows: [[String: Any]] = []
-        for specimen in fetchAllSpecimens() where specimen.captures.count > 1 {
-            let members = specimen.captures.sorted { $0.creationDate < $1.creationDate }
-            var scores: [Any] = []
-            for i in 1..<members.count {
-                guard let p = await lookPrint(for: members[i].localIdentifier, cache: &cache) else {
-                    scores.append(NSNull()); continue
-                }
-                var nearest: Float?
-                for j in 0..<i {
-                    guard let q = await lookPrint(for: members[j].localIdentifier, cache: &cache) else { continue }
-                    var d: Float = 0
-                    if (try? p.computeDistance(&d, to: q)) != nil { nearest = min(nearest ?? d, d) }
-                }
-                scores.append(nearest.map { Double($0) } ?? NSNull())
-            }
-            rows.append(["slug": specimen.slug ?? "", "locked": specimen.clusterLocked, "scores": scores])
-        }
-        if let data = try? JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted]) {
-            try? data.write(to: url, options: .atomic)
-        }
-    }
-
-    /// Whole-frame Vision feature print of a small local thumbnail, or nil when
-    /// the photo is not on this Mac yet.
-    func lookPrint(
-        for localIdentifier: String,
-        cache: inout [String: VNFeaturePrintObservation?]
-    ) async -> VNFeaturePrintObservation? {
-        if let hit = cache[localIdentifier] { return hit }
-        var observation: VNFeaturePrintObservation?
-        if let image = await imageLoader.loadImage(
-            localIdentifier: localIdentifier,
-            targetLongEdge: 384,
-            allowNetworkAccess: false
-        ) {
-            let request = VNGenerateImageFeaturePrintRequest()
-            request.imageCropAndScaleOption = .scaleFit
-            try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-            observation = request.results?.first as? VNFeaturePrintObservation
-        }
-        cache[localIdentifier] = observation
-        return observation
+        ).map { specimens[$0] }
     }
 
     func fetchAlbum(named title: String) -> PHAssetCollection? {
