@@ -13,25 +13,19 @@ public struct ClusterConfig: Equatable, Sendable {
     public let followUpTimeDelta: TimeInterval
     /// Upper bound on the accuracy-widened radius for a follow-up shot.
     public let maxFollowUpDistanceMeters: Double
-    /// Two shots close in time and place still stay apart when their whole-frame
-    /// Vision feature prints are further apart than this. Two bikes parked side
-    /// by side, shot from each side seconds apart, otherwise fold into one.
-    public let maxLookDistance: Float
 
     public init(
         maxTimeDelta: TimeInterval = 90,
         maxDistanceMeters: Double = 15,
         missingGPSTimeDelta: TimeInterval = 15,
         followUpTimeDelta: TimeInterval = 20,
-        maxFollowUpDistanceMeters: Double = 100,
-        maxLookDistance: Float = 0.8
+        maxFollowUpDistanceMeters: Double = 100
     ) {
         self.maxTimeDelta = maxTimeDelta
         self.maxDistanceMeters = maxDistanceMeters
         self.missingGPSTimeDelta = missingGPSTimeDelta
         self.followUpTimeDelta = followUpTimeDelta
         self.maxFollowUpDistanceMeters = maxFollowUpDistanceMeters
-        self.maxLookDistance = maxLookDistance
     }
 }
 
@@ -88,27 +82,11 @@ public enum ClusterEngine {
         anchors: [ClusterPoint?],
         config: ClusterConfig = ClusterConfig()
     ) -> Int? {
-        matchingAnchorIndices(for: point, anchors: anchors, config: config).first
-    }
-
-    /// Every anchor that accepts `point` on time and place, newest first, so the
-    /// caller can skip one that fails the look check and try the next.
-    public static func matchingAnchorIndices(
-        for point: ClusterPoint,
-        anchors: [ClusterPoint?],
-        config: ClusterConfig = ClusterConfig()
-    ) -> [Int] {
-        anchors.indices.reversed().filter { index in
-            guard let anchor = anchors[index] else { return false }
-            return matches(point, anchor: anchor, config: config)
+        for index in anchors.indices.reversed() {
+            if let anchor = anchors[index], matches(point, anchor: anchor, config: config) {
+                return index
+            }
         }
-    }
-
-    /// True when a new shot looks like the Specimen it would join. `distances`
-    /// holds its feature-print distance to each member that has a print. With no
-    /// print to compare, time and place decide alone, as before.
-    public static func looksAlike(distances: [Float], config: ClusterConfig = ClusterConfig()) -> Bool {
-        guard let nearest = distances.min() else { return true }
-        return nearest <= config.maxLookDistance
+        return nil
     }
 }

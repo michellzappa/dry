@@ -51,7 +51,7 @@ dry/
 | `Types.swift` | Enums and value types: `SpecimenStatus`, `CameraProfile`, `BagIntegrity`, `BikeState`, `SaddleFacing`, `TimeOfDayBucket`, `ExtractedExif` |
 | `Taxonomy.swift` | Loads `taxonomy.json` (bundled copy of [spec/taxonomy.json](../spec/taxonomy.json)) and merges custom local values |
 | `ExifParser.swift` | Bridges ImageIO numbers through `NSNumber` and classifies `CameraProfile` |
-| `ClusterEngine.swift` | The one clustering rule: a Capture joins the newest unlocked Specimen whose anchor is within 90 s and 15 m, or within 20 s and the two fixes' combined GPS accuracy (at most 100 m), or 15 s without GPS, and that also looks like one of its members: a shot whose whole-frame Vision feature print is more than 0.8 from every member tries the next older anchor, then starts its own Specimen. Duplicate review treats shots within 20 s and 100 m as one bike. `PhotoIngestionService` calls it during sync |
+| `ClusterEngine.swift` | The one clustering rule: a Capture joins the newest unlocked Specimen whose anchor is within 90 s and 15 m, or within 20 s and the two fixes' combined GPS accuracy (at most 100 m), or 15 s without GPS. Duplicate review treats shots within 20 s and 100 m as one bike. `PhotoIngestionService` calls it during sync |
 | `AmsterdamGeoResolver.swift` | Offline point-in-polygon lookup for Buurt, Wijk and Stadsdeel |
 | `FramingMath.swift`, `CropRenderer.swift` | `AspectRatio`, `NormalizedRect`, `FramingState`, crop and rotation math, sRGB and Display P3 rendering, metadata stripping, optical-equivalent resolution |
 | `BagFraming.swift` | Bag scale in a crop, and the once-only crop move that centres the bag ([adr/0017](../adr/0017-bag-box-from-review.md)) |
@@ -127,7 +127,7 @@ Apple `CLGeocoder` returns `"Amsterdam"` for most city coordinates and does not 
 
 All core logic runs in unit tests with zero live Apple Photos dependency:
 
-- **Clustering**: Normal burst within 90s and 15m, anti-chaining walk along a street (must split rather than chain across anchors), missing-GPS 15s fallback, the time limit at the same place, locked Specimens never matching, the look check, and custom thresholds.
+- **Clustering**: Normal burst within 90s and 15m, anti-chaining walk along a street (must split rather than chain across anchors), missing-GPS 15s fallback, the time limit at the same place, locked Specimens never matching, and custom thresholds.
 - **EXIF classification**: Saved property dictionaries from real iPhone 15 Pro (5x), iPhone Air (2x), non-zoom wide shots, and EXIF orientation `5...8` portrait shots.
 - **Geo resolution**: Known Amsterdam coordinates in De Pijp, Jordaan, Oud-Zuid, IJ water (`outsideAmsterdam`), and polygons containing interior holes.
 - **Framing math**: Rotation scale margin, normalized crop bounds clamping, and optical-equivalent long-edge pixel calculation with `digitalZoomRatio`.
